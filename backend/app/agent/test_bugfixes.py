@@ -11,6 +11,8 @@ from app.agent.llm import (
     _rule_based_extract,
     _strip_budget_phrases,
 )
+from app.pricing.engine import _dish_name_matches, calculate_total
+from app.pricing.test_engine import make_dish, make_listing, make_restaurant
 
 
 def _ctx(
@@ -51,3 +53,40 @@ class TestFix1BudgetParsing:
         assert r.budget_rupees == 150.0
         assert r.dish_name == "paneer"
         assert r.quantity is None
+
+
+class TestFix2HardBudgetFilter:
+    def test_only_final_total_within_budget_passes(self):
+        # Item 120 + delivery 40 = 160 > 150 -> must NOT be within budget
+        over_bp = calculate_total(
+            make_listing(
+                id=1,
+                item_price_paise=12000,
+                delivery_fee_paise=4000,
+                platform_fee_paise=0,
+                packaging_fee_paise=0,
+                tax_paise=0,
+                dish=make_dish(name="Paneer Butter Masala", restaurant=make_restaurant(id=1, name="R1")),
+            ),
+            quantity=1,
+        )
+        # Item 110 + delivery 20 = 130 <= 150 -> within budget
+        within_bp = calculate_total(
+            make_listing(
+                id=2,
+                item_price_paise=11000,
+                delivery_fee_paise=2000,
+                platform_fee_paise=0,
+                packaging_fee_paise=0,
+                tax_paise=0,
+                dish=make_dish(name="Paneer Tikka", restaurant=make_restaurant(id=2, name="R2")),
+            ),
+            quantity=1,
+        )
+        budget_paise = 15000
+        within = [b for b in (over_bp, within_bp) if b.grand_total_paise <= budget_paise]
+        over = [b for b in (over_bp, within_bp) if b.grand_total_paise > budget_paise]
+        assert [b.dish_name for b in within] == ["Paneer Tikka"]
+        assert [b.dish_name for b in over] == ["Paneer Butter Masala"]
+        assert all(b.platform.value == "swiggy" for b in within + over)
+
