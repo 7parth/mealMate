@@ -1,13 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
   ChevronDown,
   ChevronUp,
+  MapPin,
   Mic,
   MicOff,
   RotateCcw,
   Send,
+  Square,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -35,12 +37,18 @@ import type {
   SwiggyMcpMenuItem,
 } from '../types';
 
+// Explicit single-active voice state machine:
+//   idle -> listening -> thinking -> speaking -> idle
+type VoiceState = 'idle' | 'listening' | 'thinking' | 'speaking';
+
 const SUGGESTION_CHIPS = [
-  'मला ₹२०० रुपयांमध्ये व्हेज बिर्याणी हवी आहे',
+  'मला २०० रुपयांच्या आत व्हेज बिर्याणी हवी आहे',
   'मुझे 150 के अंदर पनीर चाहिए',
-  'Veg biryani under ₹200',
-  'Dinner for two, vegetarian, under ₹400',
+  'Veg biryani under 200',
+  'I want masala dosa',
 ];
+
+const ADDRESS_CHIPS = ['Hostel', 'Home', 'Office'] as const;
 
 const LANGUAGES: { code: AppLanguage; label: string }[] = [
   { code: 'en-IN', label: 'English' },
@@ -48,11 +56,67 @@ const LANGUAGES: { code: AppLanguage; label: string }[] = [
   { code: 'mr-IN', label: 'मराठी' },
 ];
 
+const WELCOME_BY_LANG: Record<AppLanguage, string> = {
+  'en-IN':
+    'Tell me what you are hungry for, your budget, and your delivery area (e.g. Hostel, Home, or Office).',
+  'hi-IN':
+    'बताइए आप क्या खाना चाहेंगे, आपका बजट क्या है, और डिलीवरी का पता (जैसे हॉस्टल, घर या ऑफिस)।',
+  'mr-IN':
+    'तुम्हाला काय खायचे आहे, तुमचे बजेट आणि डिलिव्हरीचा पत्ता (उदा. होस्टेल, घर किंवा ऑफिस) सांगा.',
+};
+
+const PLACEHOLDER_BY_LANG: Record<AppLanguage, string> = {
+  'en-IN': 'Type your food request...',
+  'hi-IN': 'अपना ऑर्डर लिखें...',
+  'mr-IN': 'तुमची ऑर्डर टाइप करा...',
+};
+
+const getSpeechRecognitionCtor = () =>
+  window.SpeechRecognition ?? window.webkitSpeechRecognition;
+
+/**
+ * Pick the best available SpeechSynthesisVoice for the selected language.
+ * For Marathi (mr-IN), falls back to hi-IN if no mr voice is installed.
+ */
+export function pickSpeechVoice(
+  voices: SpeechSynthesisVoice[],
+  language: AppLanguage
+): SpeechSynthesisVoice | null {
+  if (!voices.length) return null;
+  const norm = (lang: string) => lang.toLowerCase().replace('_', '-');
+  const target = norm(language);
+  const prefix = target.split('-')[0];
+
+  const exact = voices.find((v) => norm(v.lang) === target);
+  if (exact) return exact;
+
+  const sameLang = voices.find((v) => norm(v.lang).startsWith(prefix));
+  if (sameLang) return sameLang;
+
+  // Marathi falls back to Hindi voice when no mr-IN voice exists on the device
+  if (language === 'mr-IN') {
+    const hiExact = voices.find((v) => norm(v.lang) === 'hi-in');
+    if (hiExact) return hiExact;
+    const hiPrefix = voices.find((v) => norm(v.lang).startsWith('hi'));
+    if (hiPrefix) return hiPrefix;
+  }
+
+  return null;
+}
+
 export default function AssistantPage() {
   const navigate = useNavigate();
   const inputRef = useRef<HTMLInputElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const recognitionRef = useRef<SpeechRecognition | null>(null);
+  const silenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const chatAbortRef = useRef<AbortController | null>(null);
+  const ttsAbortRef = useRef<AbortController | null>(null);
+  const ttsSessionRef = useRef<number>(0);
+  const lastSpokenTextRef = useRef<string>('');
+  const ttsStartedAtRef = useRef<number>(0);
+  const voicesRef = useRef<SpeechSynthesisVoice[]>([]);
 
   const [language, setLanguage] = useState<AppLanguage>('en-IN');
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -61,10 +125,15 @@ export default function AssistantPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [inputValue, setInputValue] = useState('');
-  const [isListening, setIsListening] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [interimTranscript, setInterimTranscript] = useState('');
+  const [voiceState, setVoiceState] = useState<VoiceState>('idle');
+  const voiceStateRef = useRef<VoiceState>('idle');
   const [muted, setMuted] = useState(false);
+  const mutedRef = useRef(false);
   const [downPlatform, setDownPlatform] = useState<'swiggy' | null>(null);
+
+  const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [locationStatus, setLocationStatus] = useState<'unsent' | 'pending' | 'granted' | 'denied'>('unsent');
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [results, setResults] = useState<SearchResultItem[]>([]);
@@ -72,7 +141,72 @@ export default function AssistantPage() {
   const [pendingConfirm, setPendingConfirm] = useState(false);
   const [orderId, setOrderId] = useState<number | null>(null);
   const [expandedIdx, setExpandedIdx] = useState<number | null>(0);
-  const [recognition, setRecognition] = useState<SpeechRecognition | null>(null);
+
+  const updateVoiceState = useCallback((next: VoiceState) => {
+    voiceStateRef.current = next;
+    setVoiceState(next);
+  }, []);
+
+  useEffect(() => {
+    mutedRef.current = muted;
+  }, [muted]);
+
+  // Cache speech synthesis voices when ready (Chrome populates asynchronously)
+  useEffect(() => {
+    if (!('speechSynthesis' in window)) return;
+    const loadVoices = () => {
+      voicesRef.current = window.speechSynthesis.getVoices();
+    };
+    loadVoices();
+    window.speechSynthesis.addEventListener('voiceschanged', loadVoices);
+    return () => {
+      window.speechSynthesis.removeEventListener('voiceschanged', loadVoices);
+    };
+  }, []);
+
+  const stopTTS = useCallback(() => {
+    ttsSessionRef.current += 1;
+    ttsAbortRef.current?.abort();
+    ttsAbortRef.current = null;
+    if (audioRef.current) {
+      audioRef.current.onended = null;
+      audioRef.current.onerror = null;
+      audioRef.current.pause();
+      audioRef.current = null;
+    }
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+  }, []);
+
+  const stopRecognition = useCallback(() => {
+    if (silenceTimerRef.current) {
+      clearTimeout(silenceTimerRef.current);
+      silenceTimerRef.current = null;
+    }
+    const r = recognitionRef.current;
+    if (r) {
+      r.onresult = null;
+      r.onerror = null;
+      r.onend = null;
+      try {
+        r.abort();
+      } catch {
+        // Ignore if already stopped
+      }
+      recognitionRef.current = null;
+    }
+    setInterimTranscript('');
+  }, []);
+
+  // Cleanup on unmount
+  useEffect(() => {
+    return () => {
+      chatAbortRef.current?.abort();
+      stopTTS();
+      stopRecognition();
+    };
+  }, [stopTTS, stopRecognition]);
 
   // Live Swiggy MCP mode (search & cart only; checkout remains simulated)
   const [liveMcpMode, setLiveMcpMode] = useState(false);
@@ -85,6 +219,11 @@ export default function AssistantPage() {
   // Initialize health check + session on mount or language change
   useEffect(() => {
     let cancelled = false;
+    stopTTS();
+    stopRecognition();
+    chatAbortRef.current?.abort();
+    updateVoiceState('idle');
+
     async function init() {
       setErrorMsg(null);
       try {
@@ -99,17 +238,11 @@ export default function AssistantPage() {
           setLlmProvider('offline');
         }
       }
-
       try {
         const session = await createSession(language);
         if (!cancelled) {
           setSessionId(session.session_id);
-          setMessages([
-            {
-              role: 'assistant',
-              text: 'Tell me what you are hungry for, your budget, and your delivery area (e.g. Hostel, Home, or Office).',
-            },
-          ]);
+          setMessages([{ role: 'assistant', text: WELCOME_BY_LANG[language] }]);
           setResults([]);
           setCart([]);
           setPendingConfirm(false);
@@ -125,129 +258,15 @@ export default function AssistantPage() {
         }
       }
     }
-    init();
+    void init();
     return () => {
       cancelled = true;
     };
-  }, [language]);
+  }, [language, stopTTS, stopRecognition, updateVoiceState]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
-
-  async function loadMcpAddresses() {
-    try {
-      const res = await getSwiggyMcpAddresses();
-      setMcpAddresses(res.addresses ?? []);
-      const defaultId =
-        res.resolution?.defaultAddressId ?? res.addresses?.[0]?.id ?? '';
-      setSelectedAddressId(defaultId);
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Failed to load Swiggy addresses'
-      );
-    }
-  }
-
-  // Check Live Swiggy MCP status & listen for OAuth popup completion
-  useEffect(() => {
-    getSwiggyMcpStatus()
-      .then((s) => {
-        setMcpConnected(s.connected);
-        if (s.connected) void loadMcpAddresses();
-      })
-      .catch(() => {});
-
-    function onMessage(e: MessageEvent) {
-      if (e.data?.type === 'swiggy-mcp-connected') {
-        setMcpConnected(true);
-        void loadMcpAddresses();
-      }
-    }
-    window.addEventListener('message', onMessage);
-    return () => window.removeEventListener('message', onMessage);
-  }, []);
-
-  async function handleConnectSwiggyMcp() {
-    setErrorMsg(null);
-    try {
-      const { authorize_url } = await startSwiggyMcpAuth();
-      window.open(authorize_url, 'swiggy-mcp-auth', 'width=520,height=720');
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Failed to start Swiggy OAuth'
-      );
-    }
-  }
-
-  async function handleDisconnectSwiggyMcp() {
-    await logoutSwiggyMcp().catch(() => {});
-    setMcpConnected(false);
-    setMcpAddresses([]);
-    setSelectedAddressId('');
-    setLiveResults([]);
-    setLiveCart(null);
-  }
-
-  // Load existing live Swiggy cart when address is ready
-  useEffect(() => {
-    if (!liveMcpMode || !mcpConnected || !selectedAddressId) return;
-    getSwiggyMcpCart(selectedAddressId)
-      .then((res) => setLiveCart(res.data ?? null))
-      .catch(() => {});
-  }, [liveMcpMode, mcpConnected, selectedAddressId]);
-
-  async function handleClearLiveCart() {
-    setErrorMsg(null);
-    try {
-      await flushSwiggyMcpCart();
-      setLiveCart(null);
-      setMessages((prev) => [
-        ...prev,
-        { role: 'assistant', text: 'Cleared your live Swiggy cart.' },
-      ]);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to clear Swiggy cart');
-    }
-  }
-
-  async function handleAddLiveItem(item: SwiggyMcpMenuItem, quantity = 1) {
-    if (!selectedAddressId || !item.restaurant_id || !item.menu_item_id) {
-      setErrorMsg('Missing Swiggy address, restaurant ID, or menu item ID.');
-      return;
-    }
-    setErrorMsg(null);
-    setIsSubmitting(true);
-    const priceText = item.price !== undefined ? ` (₹${item.price})` : '';
-    setMessages((prev) => [
-      ...prev,
-      { role: 'assistant', text: `Adding ${quantity}× ${item.name}${priceText} to your cart...` },
-    ]);
-    try {
-      const cartRes = await addSwiggyMcpCartItem({
-        restaurantId: item.restaurant_id,
-        restaurantName: item.restaurant_name ?? 'Swiggy Restaurant',
-        addressId: selectedAddressId,
-        menuItemId: item.menu_item_id,
-        quantity,
-      });
-      const updated = cartRes.data ?? null;
-      setLiveCart(updated);
-      const totalText =
-        updated?.pricing?.to_pay !== undefined
-          ? ` Cart total: ₹${updated.pricing.to_pay}.`
-          : '';
-      const reply = `Added ${quantity}× ${item.name}${priceText} from ${
-        item.restaurant_name ?? 'Swiggy'
-      } to your cart.${totalText} Checkout remains simulated.`;
-      setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
-      void speakReply(reply);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to update Swiggy cart');
-    } finally {
-      setIsSubmitting(false);
-    }
-  }
 
   async function speakReply(text: string) {
     if (muted || !text.trim()) return;
@@ -276,19 +295,61 @@ export default function AssistantPage() {
       return;
     }
 
-    const SR = window.SpeechRecognition ?? window.webkitSpeechRecognition;
+    const SR =
+      window.SpeechRecognition ??
+      (window as unknown as { webkitSpeechRecognition?: typeof SpeechRecognition })
+        .webkitSpeechRecognition;
     if (!SR) {
-      setErrorMsg('Browser voice recognition is unavailable here. Please type your request.');
+      setErrorMsg(
+        'Voice recognition is unsupported in this browser. Please type your request below.'
+      );
+      updateVoiceState('idle');
       return;
     }
+
+    stopRecognition();
 
     const r = new SR();
     r.lang = language;
     r.interimResults = true;
     r.continuous = false;
+    recognitionRef.current = r;
+
+    let handled = false;
+    setErrorMsg(null);
+    setInterimTranscript('');
+    updateVoiceState('listening');
+
+    const commitTranscript = (raw: string) => {
+      if (handled) return;
+      const cleaned = raw.trim();
+      if (silenceTimerRef.current) {
+        clearTimeout(silenceTimerRef.current);
+        silenceTimerRef.current = null;
+      }
+      if (cleaned.length < 2) {
+        setInterimTranscript('');
+        return;
+      }
+      handled = true;
+      r.onresult = null;
+      r.onerror = null;
+      r.onend = null;
+      try {
+        r.stop();
+      } catch {
+        // Ignore if already stopping
+      }
+      recognitionRef.current = null;
+      setInterimTranscript('');
+      setInputValue('');
+      void submitMessage(cleaned);
+    };
 
     r.onresult = (e: SpeechRecognitionEvent) => {
-      const transcript = Array.from(e.results)
+      if (handled) return;
+
+      const interim = Array.from(e.results)
         .map((res) => res[0].transcript)
         .join('');
       setInputValue(transcript);
@@ -311,83 +372,6 @@ export default function AssistantPage() {
     setInputValue('');
 
     try {
-      if (liveMcpMode) {
-        if (!mcpConnected) {
-          setErrorMsg('Please connect Swiggy MCP first using the OAuth button.');
-          return;
-        }
-        if (!selectedAddressId) {
-          setErrorMsg('Select a Swiggy delivery address first.');
-          return;
-        }
-
-        const lower = trimmed.toLowerCase();
-
-        // 1. Check clear cart command
-        if (/\b(clear|empty|flush)\b.*\bcart\b/.test(lower)) {
-          await handleClearLiveCart();
-          return;
-        }
-
-        // 2. Check ordinal selection from current results (e.g. "first", "option 2", "add 1st")
-        const ordinalPatterns: [RegExp, number][] = [
-          [/\b(first|1st|one|option\s*1)\b/, 0],
-          [/\b(second|2nd|two|option\s*2)\b/, 1],
-          [/\b(third|3rd|three|option\s*3)\b/, 2],
-          [/\b(fourth|4th|four|option\s*4)\b/, 3],
-          [/\b(fifth|5th|five|option\s*5)\b/, 4],
-        ];
-        for (const [pat, idx] of ordinalPatterns) {
-          if (pat.test(lower) && liveResults[idx]) {
-            await handleAddLiveItem(liveResults[idx], 1);
-            return;
-          }
-        }
-
-        // 3. Strip filler words to get clean dish query, always show options first
-        const cleanedQuery = trimmed
-          .replace(/\b(please|can you|i want to|i'd like to|add|order|put|get me)\b/gi, '')
-          .replace(/\b(in|to|into)\s+(my\s+)?cart\b/gi, '')
-          .replace(/^(a|an|the|some)\s+/i, '')
-          .replace(/\s+/g, ' ')
-          .trim();
-
-        const queryToSearch = cleanedQuery || trimmed;
-
-        // 4. Search live Swiggy menu and sort by lowest price, then highest rating
-        const liveRes = await searchSwiggyMcpMenu(queryToSearch, selectedAddressId);
-        const items = [...(liveRes.items ?? [])].sort((a, b) => {
-          const priceA = typeof a.price === 'number' ? a.price : Number.POSITIVE_INFINITY;
-          const priceB = typeof b.price === 'number' ? b.price : Number.POSITIVE_INFINITY;
-          if (priceA !== priceB) return priceA - priceB;
-          const ratingA = Number(a.rating) || 0;
-          const ratingB = Number(b.rating) || 0;
-          return ratingB - ratingA;
-        });
-        setLiveResults(items);
-
-        if (items.length === 0) {
-          const reply = `No live Swiggy menu items found for "${queryToSearch}".`;
-          setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
-          void speakReply(reply);
-          return;
-        }
-
-        const summaryLines = items.slice(0, 5).map((item, idx) => {
-          const price = item.price !== undefined ? ` — ₹${item.price}` : '';
-          const rest = item.restaurant_name ? ` (${item.restaurant_name})` : '';
-          return `${idx + 1}. ${item.name}${rest}${price}`;
-        });
-        const reply = `Here are Swiggy options for "${queryToSearch}":\n${summaryLines.join(
-          '\n'
-        )}\nWhich one would you like to add? Say "first", "second", or click ADD TO LIVE CART →.`;
-        setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
-        void speakReply(
-          `Found ${items.length} options for ${queryToSearch}. Which one should I add to your cart?`
-        );
-        return;
-      }
-
       let sid = sessionId;
       if (!sid) {
         const s = await createSession(language);
@@ -417,7 +401,7 @@ export default function AssistantPage() {
     setDownPlatform(next);
     if (next && sessionId) {
       try {
-        const res = await sendChatTurn(sessionId, '_noop_', next);
+        const res = await sendChatTurn(sessionId, '_noop_', next, userCoords);
         setResults(res.search_results ?? []);
       } catch {
         // Ignore if session not ready
@@ -427,15 +411,11 @@ export default function AssistantPage() {
 
   async function handleResetSession() {
     setErrorMsg(null);
+    handleStopControl();
     try {
       const s = await createSession(language);
       setSessionId(s.session_id);
-      setMessages([
-        {
-          role: 'assistant',
-          text: 'New session started. What are you hungry for?',
-        },
-      ]);
+      setMessages([{ role: 'assistant', text: WELCOME_BY_LANG[language] }]);
       setResults([]);
       setCart([]);
       setPendingConfirm(false);
@@ -445,6 +425,29 @@ export default function AssistantPage() {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to reset session');
     }
   }
+
+  const micLabel = {
+    idle: 'Start voice input',
+    listening: 'Stop listening',
+    thinking: 'Interrupt and speak',
+    speaking: 'Interrupt and speak',
+  }[voiceState];
+
+  const micIcon =
+    voiceState === 'listening' ? (
+      <MicOff size={20} />
+    ) : voiceState === 'speaking' || voiceState === 'thinking' ? (
+      <Mic size={20} />
+    ) : (
+      <Mic size={20} />
+    );
+
+  const micClass =
+    voiceState === 'listening'
+      ? 'bg-cream text-terracotta'
+      : voiceState === 'speaking' || voiceState === 'thinking'
+      ? 'bg-butter text-charcoal'
+      : 'bg-cream/15 text-cream border border-cream/35 hover:bg-cream/25';
 
   return (
     <div className="min-h-screen bg-terracotta text-cream flex flex-col">
@@ -463,11 +466,10 @@ export default function AssistantPage() {
               <span className="font-serif text-2xl font-bold leading-none">Meal</span>
               <span className="font-serif text-2xl font-normal italic leading-none">mate</span>
             </a>
-
             <span className="text-[10px] font-sans uppercase tracking-widest px-3 py-1 rounded-full bg-cream/15 text-cream/90">
               {backendOnline
                 ? llmProvider === 'none'
-                  ? 'Offline rule-based mode'
+                  ? 'Key not set · offline mode'
                   : `AI mode: ${llmProvider}`
                 : 'Backend disconnected'}
             </span>
@@ -494,7 +496,7 @@ export default function AssistantPage() {
 
             <button
               type="button"
-              onClick={() => setMuted((m) => !m)}
+              onClick={handleToggleMute}
               aria-label={muted ? 'Unmute assistant voice' : 'Mute assistant voice'}
               className="w-9 h-9 rounded-full bg-cream/10 hover:bg-cream/20 flex items-center justify-center transition-colors"
             >
@@ -544,6 +546,34 @@ export default function AssistantPage() {
             </div>
           )}
 
+          {/* Voice state bar + visible Stop control */}
+          {voiceState !== 'idle' && (
+            <div
+              role="status"
+              className="flex items-center justify-between gap-3 bg-butter/20 border border-butter/40 rounded-xl px-4 py-2.5 text-xs font-sans text-cream"
+            >
+              <div className="flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-butter animate-pulse" />
+                <span>
+                  {voiceState === 'speaking'
+                    ? 'Speaking... (tap mic or speak to interrupt)'
+                    : voiceState === 'thinking'
+                    ? 'Thinking...'
+                    : 'Listening...'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={handleStopControl}
+                aria-label="Stop"
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-cream text-terracotta font-semibold uppercase tracking-wider text-[10px] hover:bg-butter transition-colors"
+              >
+                <Square size={10} fill="currentColor" />
+                Stop
+              </button>
+            </div>
+          )}
+
           {/* Conversation log */}
           <div
             aria-live="polite"
@@ -561,9 +591,20 @@ export default function AssistantPage() {
                 {m.text}
               </div>
             ))}
-            {isSubmitting && (
-              <div className="self-start bg-cream/10 text-cream/70 rounded-2xl px-4 py-2 text-xs font-sans italic">
-                Thinking...
+            {interimTranscript && (
+              <div className="self-end bg-cream/65 text-charcoal/80 rounded-2xl px-4 py-2 text-sm font-sans italic max-w-[85%]">
+                {interimTranscript}▌
+              </div>
+            )}
+            {voiceState === 'thinking' && (
+              <div
+                aria-label="Assistant is typing"
+                className="self-start bg-cream/15 text-cream/80 rounded-2xl px-4 py-2.5 text-xs font-sans flex items-center gap-1.5"
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-cream/70 animate-bounce" />
+                <span className="w-1.5 h-1.5 rounded-full bg-cream/70 animate-bounce [animation-delay:120ms]" />
+                <span className="w-1.5 h-1.5 rounded-full bg-cream/70 animate-bounce [animation-delay:240ms]" />
+                <span className="ml-1 italic">Thinking...</span>
               </div>
             )}
             <div ref={messagesEndRef} />
@@ -579,7 +620,7 @@ export default function AssistantPage() {
           >
             <div className="flex items-center gap-3">
               <div className="relative flex-shrink-0">
-                {isListening && (
+                {voiceState === 'listening' && (
                   <span
                     className="absolute inset-0 rounded-full bg-cream/35 animate-pulse-ring"
                     aria-hidden="true"
@@ -587,16 +628,12 @@ export default function AssistantPage() {
                 )}
                 <button
                   type="button"
-                  onClick={toggleMic}
-                  aria-label={isListening ? 'Stop listening' : 'Start voice input'}
-                  aria-pressed={isListening}
-                  className={`relative z-10 w-12 h-12 rounded-full flex items-center justify-center transition-colors ${
-                    isListening
-                      ? 'bg-cream text-terracotta'
-                      : 'bg-cream/15 text-cream border border-cream/35 hover:bg-cream/25'
-                  }`}
+                  onClick={handleMicPress}
+                  aria-label={micLabel}
+                  aria-pressed={voiceState === 'listening'}
+                  className={`relative z-10 w-12 h-12 rounded-full flex items-center justify-center transition-colors ${micClass}`}
                 >
-                  {isListening ? <MicOff size={20} /> : <Mic size={20} />}
+                  {micIcon}
                 </button>
               </div>
 
@@ -605,22 +642,29 @@ export default function AssistantPage() {
                 type="text"
                 value={inputValue}
                 onChange={(e) => setInputValue(e.target.value)}
-                placeholder="Type your food request..."
+                placeholder={PLACEHOLDER_BY_LANG[language]}
                 aria-label="Food request"
                 className="flex-1 bg-cream/10 border border-cream/30 text-cream placeholder-cream/45 rounded-full px-5 py-3 text-sm font-sans focus:outline-none focus:ring-2 focus:ring-butter"
               />
 
               <button
                 type="submit"
-                disabled={isSubmitting || !inputValue.trim()}
+                disabled={voiceState === 'thinking' || !inputValue.trim()}
                 className="bg-cream text-terracotta font-sans text-xs font-semibold uppercase tracking-widest px-5 py-3.5 rounded-full hover:bg-butter disabled:opacity-45 transition-colors flex items-center gap-2 flex-shrink-0"
               >
                 <span>SEND</span>
                 <Send size={14} />
               </button>
             </div>
+
             <div className="text-xs font-sans text-cream/75 italic min-h-4 pl-2">
-              {isListening ? 'Listening...' : ''}
+              {voiceState === 'listening'
+                ? interimTranscript
+                  ? `Hearing: "${interimTranscript}"`
+                  : 'Listening... speak naturally (auto-sends after pause)'
+                : voiceState === 'speaking'
+                ? 'Speaking... tap mic to interrupt'
+                : ''}
             </div>
           </form>
 
@@ -640,88 +684,6 @@ export default function AssistantPage() {
                 {chip}
               </button>
             ))}
-          </div>
-
-          {/* Data source mode: Simulated (default) vs Live Swiggy MCP (search & cart only) */}
-          <div className="bg-chocolate/35 border border-cream/15 rounded-2xl p-3.5 flex flex-col gap-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11px] font-sans uppercase tracking-wider text-cream/75">
-                Data source:
-              </span>
-              <div className="flex items-center bg-cream/10 rounded-full p-0.5 text-[11px] font-sans">
-                <button
-                  type="button"
-                  onClick={() => setLiveMcpMode(false)}
-                  className={`px-3 py-1 rounded-full transition-colors ${
-                    !liveMcpMode
-                      ? 'bg-cream text-terracotta font-semibold'
-                      : 'text-cream/80 hover:text-cream'
-                  }`}
-                >
-                  Simulated
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLiveMcpMode(true)}
-                  className={`px-3 py-1 rounded-full transition-colors ${
-                    liveMcpMode
-                      ? 'bg-butter text-charcoal font-semibold'
-                      : 'text-cream/80 hover:text-cream'
-                  }`}
-                >
-                  Live Swiggy MCP
-                </button>
-              </div>
-            </div>
-
-            {liveMcpMode && (
-              <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-cream/10 text-xs font-sans">
-                {mcpConnected ? (
-                  <>
-                    <span className="text-[10px] uppercase tracking-wider px-2.5 py-1 rounded-full bg-lettuce/90 text-cream font-semibold">
-                      Swiggy Connected
-                    </span>
-                    {mcpAddresses.length > 0 && (
-                      <select
-                        aria-label="Swiggy delivery address"
-                        value={selectedAddressId}
-                        onChange={(e) => setSelectedAddressId(e.target.value)}
-                        className="flex-1 min-w-[180px] bg-cream/10 border border-cream/25 text-cream rounded-full px-3 py-1 text-xs focus:outline-none"
-                      >
-                        {mcpAddresses.map((addr) => (
-                          <option
-                            key={addr.id}
-                            value={addr.id}
-                            className="bg-chocolate text-cream"
-                          >
-                            {addr.addressCategory ? `[${addr.addressCategory}] ` : ''}
-                            {addr.addressLine}
-                          </option>
-                        ))}
-                      </select>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => void handleDisconnectSwiggyMcp()}
-                      className="text-[11px] underline text-cream/75 hover:text-cream"
-                    >
-                      Disconnect
-                    </button>
-                  </>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => void handleConnectSwiggyMcp()}
-                    className="bg-butter text-charcoal font-semibold text-xs uppercase tracking-wider px-4 py-1.5 rounded-full hover:opacity-90 transition-opacity"
-                  >
-                    Connect Swiggy (OAuth)
-                  </button>
-                )}
-                <span className="w-full text-[10px] text-cream/60">
-                  Search &amp; cart preview only — checkout stays simulated.
-                </span>
-              </div>
-            )}
           </div>
 
           {/* Demo platform outage toggle */}
@@ -938,6 +900,11 @@ export default function AssistantPage() {
                         <h3 className="font-serif text-xl font-bold">{item.dish}</h3>
                         <p className="text-xs font-sans text-charcoal/70">
                           {item.restaurant} · {item.delivery_time_minutes} min · ★ {item.rating}
+                          {typeof item.distance_km === 'number' && (
+                            <span className="ml-2 text-terracotta font-medium">
+                              · {item.distance_km.toFixed(1)} km away
+                            </span>
+                          )}
                         </p>
                       </div>
 

@@ -27,6 +27,7 @@ export interface SearchResultItem {
   grand_total: number;
   delivery_time_minutes: number;
   rating: number;
+  distance_km?: number | null;
 }
 
 export interface CartItem {
