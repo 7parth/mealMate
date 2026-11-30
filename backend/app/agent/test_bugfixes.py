@@ -66,6 +66,7 @@ class TestFix2HardBudgetFilter:
                 platform_fee_paise=0,
                 packaging_fee_paise=0,
                 tax_paise=0,
+                coupon_discount_paise=0,
                 dish=make_dish(name="Paneer Butter Masala", restaurant=make_restaurant(id=1, name="R1")),
             ),
             quantity=1,
@@ -89,4 +90,30 @@ class TestFix2HardBudgetFilter:
         assert [b.dish_name for b in within] == ["Paneer Tikka"]
         assert [b.dish_name for b in over] == ["Paneer Butter Masala"]
         assert all(b.platform.value == "swiggy" for b in within + over)
+
+
+class TestFix3DishSynonymsAndRelevance:
+    @pytest.mark.parametrize(
+        "query,expected",
+        [
+            ("पनीर", "paneer"),
+            ("व्हेज बिर्याणी", "veg biryani"),
+            ("पोळी", "plain roti"),
+            ("समोसा", "samosa"),
+            ("चहा", "filter coffee"),
+            ("चाय", "filter coffee"),
+            ("डोसा", "masala dosa"),
+            ("इडली", "idli sambar"),
+            ("थाळी", "gujarati thali"),
+        ],
+    )
+    def test_dish_synonyms(self, query: str, expected: str):
+        assert _extract_dish(query) == expected
+
+    def test_milk_and_raita_never_match_paneer(self):
+        assert _dish_name_matches("Paneer Tikka", "paneer") is True
+        assert _dish_name_matches("Paneer Frankie", "paneer") is True
+        assert _dish_name_matches("Boondi Raita (150g)", "paneer") is False
+        assert _dish_name_matches("Dryfruit Milk (150 ML)", "paneer") is False
+
 
