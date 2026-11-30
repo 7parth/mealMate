@@ -18,6 +18,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Optional
 
+from rapidfuzz import fuzz, process
+
 from app.config import settings
 from app.db.models import DietType, Platform, SpiceLevel
 
@@ -94,30 +96,68 @@ def _has_devanagari_word(text: str, phrase: str) -> bool:
     return bool(re.search(pattern, text))
 
 
+def _phonetic_normalize(text: str) -> str:
+    """Normalize Hinglish/Marathlish phonetic and elongation variants."""
+    t = re.sub(r"[^\w\s]", " ", text.lower()).strip()
+    t = re.sub(r"\s+", " ", t)
+    t = t.replace("ph", "f").replace("ee", "i").replace("oo", "u").replace("aa", "a")
+    # Collapse repeated adjacent letters: "haaan" -> "han", "yess" -> "yes"
+    return "".join(ch for i, ch in enumerate(t) if i == 0 or ch != t[i - 1])
+
+
 def _detect_language(text: str) -> Optional[str]:
-    """Detect Marathi vs Hindi when Devanagari script is present."""
-    if not re.search(r"[\u0900-\u097F]", text):
-        return None
-    marathi_markers = [
-        "मला", "आहे", "हवी", "हवे", "रुपयांच्या", "रुपयांमध्ये", "च्या आत",
-        "च्या खाली", "पेक्षा कमी", "नको", "नाही", "होय", "थांबा", "व्हेज",
-        "बिर्याणी", "करा", "होस्टेल", "माझ्या जवळ", "पहिला", "दुसरा", "तिसरा",
-    ]
-    for marker in marathi_markers:
-        if _has_devanagari_word(text, marker) or marker in text:
-            return "mr-IN"
-    return "hi-IN"
+    """Detect Marathi vs Hindi from Devanagari script or Romanized markers."""
+    if re.search(r"[\u0900-\u097F]", text):
+        marathi_markers = [
+            "मला", "आहे", "हवी", "हवे", "रुपयांच्या", "रुपयांमध्ये", "च्या आत",
+            "च्या खाली", "पेक्षा कमी", "नको", "नाही", "होय", "थांबा", "व्हेज",
+            "बिर्याणी", "करा", "होस्टेल", "माझ्या जवळ", "पहिला", "दुसरा", "तिसरा",
+        ]
+        for marker in marathi_markers:
+            if _has_devanagari_word(text, marker) or marker in text:
+                return "mr-IN"
+        return "hi-IN"
+
+    # Romanized Marathi / Hindi detection
+    t = f" {text.lower().strip()} "
+    mr_roman = ("mala", "havi", "hava", "hwe", "chya aat", "hoy", "nako", "aahe", "ahe", "thamba")
+    if any(re.search(rf"\b{re.escape(w)}\b", t) for w in mr_roman):
+        return "mr-IN"
+
+    hi_roman = (
+        "mujhe", "chahiye", "han", "haan", "hanji", "haanji", "nahi", "nhi",
+        "karo", "kar do", "kardo", "theek hai", "thik hai", "ke andar", "se kam", "ruko",
+    )
+    if any(re.search(rf"\b{re.escape(w)}\b", t) for w in hi_roman):
+        return "hi-IN"
+
+    return None
 
 
 # ── Confirmation / cancellation vocabulary ─────────────────────────────────────
 
 _CONFIRM_PATTERNS = [
     r"\byes\b",
+    r"\byeah\b",
+    r"\byep\b",
+    r"\bokay\b",
+    r"^\s*ok\s*$",
+    r"\bsure\b",
     r"\bhaan\b.*\border\b",   # "haan order karo"
-    r"^haan$",
+    r"\bhan\b.*\border\b",
+    r"\bkar\s*do\b",
+    r"\bkardo\b",
+    r"\border\s+karo\b",
+    r"\btheek\s+hai\b",
+    r"\bthik\s+hai\b",
+    r"^\s*(?:han|haan|ha|hanji|haanji|hoy|ho)\s*$",
 ]
 # Devanagari phrases checked with Devanagari word boundaries
-_CONFIRM_DEVANAGARI = ["हो ऑर्डर करा", "ठीक आहे", "होय", "हो", "हाँ", "हां"]
+_CONFIRM_DEVANAGARI = ["हो ऑर्डर करा", "ठीक आहे", "ठीक है", "कर दो", "होय", "हो", "हाँ", "हां"]
+_CONFIRM_COLLOQUIAL = [
+    "yes", "yeah", "ok", "okay", "sure", "han", "haan", "ha",
+    "hanji", "haanji", "hoy", "ho", "theek hai", "thik hai", "kar do", "order karo",
+]
 
 _CANCEL_PATTERNS = [
     r"\bcancel\b",
@@ -125,10 +165,15 @@ _CANCEL_PATTERNS = [
     r"\bruko\b",
     r"\bthamba\b",
     r"\bband\b.*\bkaro\b",
+    r"\bmat\s+karo\b",
+    r"\bnahi\b",
+    r"\bnhi\b",
+    r"\bnako\b",
     r"^\s*no\s*$",
 ]
 # Devanagari cancel words
-_CANCEL_DEVANAGARI = ["थांबा", "नहीं", "नाही", "नको", "रद्द"]
+_CANCEL_DEVANAGARI = ["थांबा", "नहीं", "नाही", "नको", "रद्द", "मत करो"]
+_CANCEL_COLLOQUIAL = ["no", "cancel", "stop", "ruko", "thamba", "nahi", "nhi", "nako", "mat karo"]
 
 _ALLERGY_PATTERNS = [
     r"\ballerg",
@@ -184,18 +229,32 @@ def _flag(text: str, patterns: list[str]) -> bool:
     return any(re.search(p, t) for p in patterns)
 
 
+def _fuzzy_match_phrase(text: str, targets: list[str], threshold: int = 80) -> bool:
+    """Use rapidfuzz + phonetic normalization on short Latin phrases."""
+    norm = _phonetic_normalize(text)
+    if not norm or len(norm.split()) > 4:
+        return False
+    norm_targets = [_phonetic_normalize(t) for t in targets]
+    match = process.extractOne(norm, norm_targets, scorer=fuzz.token_sort_ratio)
+    return bool(match and match[1] >= threshold)
+
+
 def _is_confirm(text: str) -> bool:
     t = text.strip()
     if _flag(t, _CONFIRM_PATTERNS):
         return True
-    return any(_has_devanagari_word(t, phrase) for phrase in _CONFIRM_DEVANAGARI)
+    if any(_has_devanagari_word(t, phrase) for phrase in _CONFIRM_DEVANAGARI):
+        return True
+    return _fuzzy_match_phrase(t, _CONFIRM_COLLOQUIAL, threshold=80)
 
 
 def _is_cancel(text: str) -> bool:
     t = text.strip()
     if _flag(t, _CANCEL_PATTERNS):
         return True
-    return any(_has_devanagari_word(t, phrase) for phrase in _CANCEL_DEVANAGARI)
+    if any(_has_devanagari_word(t, phrase) for phrase in _CANCEL_DEVANAGARI):
+        return True
+    return _fuzzy_match_phrase(t, _CANCEL_COLLOQUIAL, threshold=80)
 
 
 # ── Rule-based fallback ────────────────────────────────────────────────────────
@@ -258,10 +317,18 @@ def _extract_dish(text: str) -> Optional[str]:
         return best_eng
 
     t = text.lower()
-    # Longest match wins
+    # 2. Longest exact substring match wins
     matches = [d for d in _KNOWN_DISHES if d in t]
     if matches:
         return max(matches, key=len)
+
+    # 3. Phonetic + rapidfuzz fallback for STT typos (e.g. "veg biriyani", "paner tika")
+    norm = _phonetic_normalize(text)
+    if len(norm) >= 4 and norm not in {"hostel", "home", "office"}:
+        norm_dishes = {_phonetic_normalize(d): d for d in _KNOWN_DISHES}
+        best = process.extractOne(norm, list(norm_dishes.keys()), scorer=fuzz.WRatio)
+        if best and best[1] >= 84:
+            return norm_dishes[best[0]]
     return None
 
 

@@ -44,17 +44,27 @@ class TestMultilingualParser:
         assert r.prefer_veg is True
         assert r.detected_language == "mr-IN"
 
-    @pytest.mark.parametrize("word", ["होय", "हो", "yes"])
+    @pytest.mark.parametrize("word", ["होय", "हो", "yes", "han", "ha", "haan", "hanji", "hahn", "ok", "kar do", "theek hai"])
     def test_confirmation_words(self, word: str):
         r = _rule_based_extract(word, _ctx(pending_confirmation=True))
         assert r.intent == "confirm_order"
         assert r.is_confirmation is True
 
-    @pytest.mark.parametrize("word", ["नहीं", "नाही"])
+    @pytest.mark.parametrize("word", ["नहीं", "नाही", "nhi", "nako", "mat karo"])
     def test_cancellation_words(self, word: str):
         r = _rule_based_extract(word, _ctx(pending_confirmation=True))
         assert r.intent == "cancel"
         assert r.is_cancellation is True
+
+    def test_fuzzy_dish_typos(self):
+        assert _rule_based_extract("veg biriyani", _ctx()).dish_name == "veg biryani"
+        assert _rule_based_extract("paner tika", _ctx()).dish_name == "paneer tikka"
+
+    def test_romanized_language_detection(self):
+        r_hi = _rule_based_extract("mujhe veg biryani chahiye", _ctx())
+        assert r_hi.detected_language == "hi-IN"
+        r_mr = _rule_based_extract("mala veg biryani havi", _ctx())
+        assert r_mr.detected_language == "mr-IN"
 
     def test_hostel_devanagari_not_mistaken_for_confirm(self):
         """'होस्टेल' contains 'हो' as a substring; must extract address, not confirm."""
