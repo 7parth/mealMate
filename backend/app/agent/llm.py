@@ -138,8 +138,8 @@ _MEMBER_RE = re.compile(
     re.IGNORECASE
 )
 
-_VEG_PATTERNS = [r"\bveg\b", r"\bvegetarian\b", r"\bshakahaar\b"]
-_NONVEG_PATTERNS = [r"\bnon.?veg\b", r"\bchicken\b", r"\bmutton\b", r"\bfish\b", r"\begg\b"]
+_VEG_PATTERNS = [r"\bveg\b", r"\bvegetarian\b", r"\bshakahaar\b", r"शाकाहारी"]
+_NONVEG_PATTERNS = [r"\bnon.?veg\b", r"\bchicken\b", r"\bmutton\b", r"\bfish\b", r"\begg\b", r"चिकन", r"मटन"]
 
 
 def _flag(text: str, patterns: list[str]) -> bool:
@@ -178,13 +178,77 @@ _KNOWN_DISHES = [
     "hyderabadi dum biryani", "veg biryani", "mutton biryani", "raita", "haleem",
 ]
 
+# Devanagari → English dish name aliases (Hindi + Marathi)
+_DISH_ALIASES: dict[str, str] = {
+    # Paneer
+    "पनीर टिक्का": "paneer tikka",
+    "पनीर फ्रैंकी": "paneer frankie",
+    "पनीर फ्रेंकी": "paneer frankie",
+    "पनीर": "paneer tikka",          # generic "paneer" → paneer tikka
+    # Biryani
+    "वेज बिर्याणी": "veg biryani",
+    "वेज बिरयानी": "veg biryani",
+    "चिकन बिरयानी": "chicken biryani",
+    "मटन बिरयानी": "mutton biryani",
+    "बिर्याणी": "veg biryani",
+    "बिरयानी": "veg biryani",
+    # Butter chicken / dal
+    "बटर चिकन": "butter chicken",
+    "दाल मखनी": "dal makhani",
+    # Dosa / South Indian
+    "मसाला डोसा": "masala dosa",
+    "इडली सांभर": "idli sambar",
+    "इडली": "idli sambar",
+    # Noodles / Chinese
+    "हक्का नूडल्स": "veg hakka noodles",
+    "नूडल्स": "veg hakka noodles",
+    # Roti / Naan
+    "रोटी": "plain roti",
+    "नान": "garlic naan",
+    # Burger
+    "बर्गर": "classic veg burger",
+    # Thali
+    "थाळी": "gujarati thali",
+    "थाली": "gujarati thali",
+    # Misc
+    "ढोकळा": "dhokla",
+    "ढोकला": "dhokla",
+    "फ्रेंच फ्राईज": "french fries",
+    "मिल्कशेक": "milkshake",
+}
+
 
 def _extract_dish(text: str) -> Optional[str]:
+    # 1. Check Devanagari aliases first (longest match wins)
+    dev_matches = [(alias, eng) for alias, eng in _DISH_ALIASES.items() if alias in text]
+    if dev_matches:
+        best_alias, best_eng = max(dev_matches, key=lambda x: len(x[0]))
+        return best_eng
+
     t = text.lower()
-    # Longest match wins
+    # 2. English known dishes (longest match wins)
     matches = [d for d in _KNOWN_DISHES if d in t]
     if matches:
         return max(matches, key=len)
+
+    # 3. Transliterated Hindi keywords (paneer / biryani etc.)
+    _TRANSLIT: dict[str, str] = {
+        "paneer": "paneer tikka",
+        "biryani": "veg biryani",
+        "biriyani": "veg biryani",
+        "dosa": "masala dosa",
+        "idli": "idli sambar",
+        "noodles": "veg hakka noodles",
+        "roti": "plain roti",
+        "naan": "garlic naan",
+        "thali": "gujarati thali",
+        "dhokla": "dhokla",
+        "burger": "classic veg burger",
+    }
+    for key, dish in _TRANSLIT.items():
+        if re.search(rf'\b{key}\b', t):
+            return dish
+
     return None
 
 
@@ -193,9 +257,11 @@ def _extract_quantity(text: str) -> Optional[int]:
     # Deliberately excludes ordinals (first/second/third) which are handled
     # by _extract_result_index.
     num_map = {
-        "ek": 1, "do": 2, "dono": 2,
-        "teen": 3, "char": 4,
-        "paanch": 5, "five": 5,
+        "ek": 1, "एक": 1,
+        "do": 2, "दो": 2, "दोन": 2, "dono": 2,
+        "teen": 3, "तीन": 3,
+        "char": 4, "चार": 4,
+        "paanch": 5, "पाच": 5, "पांच": 5, "five": 5,
     }
     t = text.lower()
 
@@ -206,14 +272,22 @@ def _extract_quantity(text: str) -> Optional[int]:
         if re.search(rf'\b{ow}\b', t):
             return None
 
-    # Digit  — only treat as quantity when paired with a food word or count context
+    # Skip digits that are part of a budget phrase ("150 के अंदर", "under 200", etc.)
+    budget_num = re.search(
+        r'(\d+)\s*(?:के\s*अंदर|के\s*अन्दर|से\s*कम|रुपये|रुपयांमध्ये|ke\s+andar|se\s+kam)|'
+        r'(?:under|within|budget|max|less\s+than|rs\.?|₹)\s*(\d+)',
+        text, re.IGNORECASE
+    )
+    budget_digit = budget_num.group(1) or budget_num.group(2) if budget_num else None
+
+    # Digit — only treat as quantity when paired with a food word or count context
     m = re.search(r'\b(\d+)\b', t)
     if m:
         v = int(m.group(1))
-        if 1 <= v <= 20:
+        if 1 <= v <= 20 and str(v) != budget_digit:
             return v
     for word, val in num_map.items():
-        if re.search(rf'\b{word}\b', t):
+        if word in text or re.search(rf'\b{word}\b', t):
             return val
     # "one", "two", "three" as standalone words (not ordinals)
     standalone = {"one": 1, "two": 2, "three": 3, "four": 4}
@@ -252,21 +326,47 @@ def _looks_like_address(text: str, context: ConversationContext) -> bool:
     t = text.strip().lower()
     # Not a command or known dish
     is_command = _is_cancel(t) or _is_confirm(t)
-    has_dish = bool(_extract_dish(t))
+    has_dish = bool(_extract_dish(text))          # pass original for Devanagari
     has_ordinal = _extract_result_index(t) is not None
-    if is_command or has_dish or has_ordinal:
+    has_budget = bool(re.search(
+        r'(?:के\s*अंदर|के\s*अन्दर|से\s*कम|रुपये|ke\s+andar|se\s+kam|'
+        r'under|within|budget|max|less\s+than|rs\.?|₹)\s*\d+|\d+\s*(?:के\s*अंदर|से\s*कम)',
+        text, re.IGNORECASE
+    ))
+    has_hindi_food_word = bool(re.search(r'(?:चाहिए|खाना|मुझे|मला|हवी|हवा)', text))
+    if is_command or has_dish or has_ordinal or has_budget or has_hindi_food_word:
         return False
     # Must be at least 5 chars and look like a place (not just a number)
     return len(t) >= 5 and not t.isdigit()
 
 
 def _extract_budget(text: str) -> Optional[float]:
+    # English: "under 150", "within ₹200", "less than 300", "budget 100", "max 250"
     m = re.search(r'(?:budget|under|within|less\s+than|max)[\s:]*(?:rs\.?|₹)?\s*(\d+)', text, re.IGNORECASE)
     if m:
         return float(m.group(1))
+
+    # Hindi Devanagari: "150 के अंदर", "150 से कम", "150 रुपये में", "150 में"
+    # Pattern: digit(s) followed by Hindi budget phrase
+    m = re.search(r'(\d+)\s*(?:के\s*अंदर|के\s*अन्दर|से\s*कम|रुपये\s*में|रुपयांमध्ये|रुपयात|मध्ये|में)', text)
+    if m:
+        return float(m.group(1))
+
+    # Hindi Devanagari: "अंदर 150", "कम से कम 150"
+    m = re.search(r'(?:अंदर|अन्दर|से\s*कम|बजट)\s*(?:rs\.?|₹)?\s*(\d+)', text)
+    if m:
+        return float(m.group(1))
+
+    # Transliterated Hindi: "150 ke andar", "150 se kam"
+    m = re.search(r'(\d+)\s*(?:ke\s+andar|se\s+kam|rupaye\s+mein|mein)', text, re.IGNORECASE)
+    if m:
+        return float(m.group(1))
+
+    # Currency symbol: "₹150", "Rs.150"
     m = re.search(r'(?:rs\.?|₹)\s*(\d+)', text, re.IGNORECASE)
     if m:
         return float(m.group(1))
+
     return None
 
 
@@ -380,12 +480,12 @@ def _rule_based_extract(text: str, context: ConversationContext) -> IntentResult
 # ── LLM-backed extraction ──────────────────────────────────────────────────────
 
 _SYSTEM_PROMPT = """You are MealMate AI, a food ordering assistant for Indian users.
-Extract structured intent from the user message.
+Extract structured intent from the user message. Users speak in Hindi, Marathi, or English.
 
 Return ONLY valid JSON with these fields (omit a field if not mentioned):
 {
   "intent": "search|add_to_cart|confirm_order|cancel|set_quantity|set_address|select_result|group_order|group_add_member|greeting|unknown",
-  "dish_name": "string or null",
+  "dish_name": "string in English or null",
   "quantity": integer or null,
   "address": "string or null",
   "result_index": 0-based integer or null,
@@ -400,11 +500,20 @@ Return ONLY valid JSON with these fields (omit a field if not mentioned):
   "confidence": 0.0–1.0
 }
 
+Hindi/Marathi translation hints:
+- "पनीर" = paneer → dish_name: "paneer tikka"
+- "बिर्याणी" / "बिरयानी" = biryani → dish_name: "veg biryani"
+- "के अंदर" / "से कम" / "रुपयांमध्ये" = under/within → budget_rupees
+- "मुझे ... चाहिए" / "मला ... हवी/हवा" = "I want ..." → search intent
+- "हो ऑर्डर करा" / "हो" = yes confirm → is_confirmation: true
+- "थांबा" / "रुको" = cancel → is_cancellation: true
+
 Confirmation words: "yes", "haan order karo", "हो ऑर्डर करा" → is_confirmation: true
 Cancellation words: "cancel", "stop", "ruko", "थांबा" → is_cancellation: true
 "second one", "doosra", "दुसरा" → result_index: 1
 Quantity defaults to 1 if a dish is mentioned without a quantity.
 Never guess dish name, quantity, or address if not stated.
+Always translate dish_name to English in your output.
 
 Group order detection:
 - "group order", "order for 3 people", "we are ordering together" → intent: group_order
