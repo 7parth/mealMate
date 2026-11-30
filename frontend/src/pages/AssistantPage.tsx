@@ -80,6 +80,10 @@ const TOUR_STEPS = [
   },
 ] as const;
 
+function hasOptionList(text: string): boolean {
+  return /(?:^|\n)\s*(?:1[.)]|1️⃣)\s+/.test(text);
+}
+
 const LANGUAGES: { code: AppLanguage; label: string }[] = [
   { code: 'en-IN', label: 'English' },
   { code: 'hi-IN', label: 'हिन्दी' },
@@ -1439,18 +1443,44 @@ export default function AssistantPage() {
             aria-live="polite"
             className="bg-chocolate/35 border border-cream/15 rounded-2xl p-4 h-72 overflow-y-auto flex flex-col gap-3"
           >
-            {messages.map((m, idx) => (
-              <div
-                key={idx}
-                className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm font-sans whitespace-pre-line ${
-                  m.role === 'user'
-                    ? 'self-end bg-cream text-charcoal font-medium'
-                    : 'self-start bg-cream/15 text-cream'
-                }`}
-              >
-                {m.text}
-              </div>
-            ))}
+            {(() => {
+              const latestOptionMsgIdx = messages.reduce(
+                (last, msg, i) =>
+                  msg.role === 'assistant' && hasOptionList(msg.text) ? i : last,
+                -1
+              );
+              return messages.map((m, idx) => {
+                const isStaleOptions =
+                  m.role === 'assistant' &&
+                  hasOptionList(m.text) &&
+                  idx < latestOptionMsgIdx;
+                if (isStaleOptions) {
+                  const firstLine = m.text.split('\n')[0]?.trim() || '';
+                  return (
+                    <div
+                      key={idx}
+                      data-stale-options="true"
+                      className="max-w-[85%] self-start rounded-xl px-3 py-1.5 text-xs font-sans bg-cream/5 text-cream/50 italic truncate"
+                      title={m.text}
+                    >
+                      Outdated options — {firstLine}
+                    </div>
+                  );
+                }
+                return (
+                  <div
+                    key={idx}
+                    className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm font-sans whitespace-pre-line ${
+                      m.role === 'user'
+                        ? 'self-end bg-cream text-charcoal font-medium'
+                        : 'self-start bg-cream/15 text-cream'
+                    }`}
+                  >
+                    {m.text}
+                  </div>
+                );
+              });
+            })()}
             {interimTranscript && (
               <div className="self-end bg-cream/65 text-charcoal/80 rounded-2xl px-4 py-2 text-sm font-sans italic max-w-[85%]">
                 {interimTranscript}▌
