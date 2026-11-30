@@ -78,3 +78,111 @@ class TestFixBAddressLast:
         assert "पत्ता" not in updated["response_text"]
         assert "address" not in updated["response_text"].lower()
 
+
+class TestFixCPendingQuestionsAndFixEFuzzyAddress:
+    def test_select_option_asks_address_then_resumes_add_to_cart(self, monkeypatch):
+        from types import SimpleNamespace
+        from app.db.models import DietType, Platform, SpiceLevel
+        import app.agent.nodes as nodes_mod
+
+        fake_listing = SimpleNamespace(
+            id=1,
+            platform=Platform.swiggy,
+            is_available=True,
+            item_price_paise=15000,
+            delivery_fee_paise=2000,
+            platform_fee_paise=500,
+            packaging_fee_paise=500,
+            tax_paise=750,
+            coupon_discount_paise=0,
+            delivery_time_minutes=25,
+            dish=SimpleNamespace(
+                id=1,
+                name="Veg Biryani",
+                diet_type=DietType.veg,
+                spice_level=SpiceLevel.medium,
+                restaurant=SimpleNamespace(id=1, name="Shreyas", rating_tenths=43),
+            ),
+        )
+
+        class FakeDB:
+            def get(self, model, pk):
+                return fake_listing
+
+        state = default_state(session_id="sess-c", language="en-IN")
+        state["current_dish"] = "veg biryani"
+        state["search_results"] = [
+            {
+                "listing_id": 1,
+                "platform": "swiggy",
+                "dish": "Veg Biryani",
+                "restaurant": "Shreyas",
+                "grand_total": 187.5,
+                "delivery_time_minutes": 25,
+                "rating": 4.3,
+            }
+        ]
+
+        # Step 1: select option 1 -> asks address, stores pending_question
+        s1 = run_turn(state, "first", db=FakeDB())  # type: ignore[arg-type]
+        assert s1["pending_question"] is not None
+        assert s1["pending_question"]["type"] == "address"
+        assert "Deliver to Hostel?" in s1["response_text"]
+        assert s1["cart"] == []
+
+        # Chit-chat while pending_question is active -> short reminder, state unchanged
+        s_chat = run_turn(s1, "I am mean", db=FakeDB())  # type: ignore[arg-type]
+        assert s_chat["pending_question"] == s1["pending_question"]
+        assert "still waiting for your delivery address" in s_chat["response_text"].lower()
+
+        # Step 2: reply "hostel" -> sets address AND resumes add_to_cart
+        s2 = run_turn(s_chat, "hostel", db=FakeDB())  # type: ignore[arg-type]
+        assert s2["current_address"] == "Hostel"
+        assert s2["pending_question"] is None
+        assert len(s2["cart"]) == 1
+        assert s2["cart"][0]["dish_name"] == "Veg Biryani"
+
+        # Step 3: same session -> address is NOT asked again on checkout readback
+        s3 = run_turn(s2, "confirm order", db=FakeDB())  # type: ignore[arg-type]
+        assert s3["pending_confirmation"] is True
+        assert "Hostel" in s3["response_text"]
+        assert s3["pending_question"] is None
+
+    @pytest.mark.parametrize("variant", ["hostile", "hostal", "hosel", "होस्टेल", "हॉस्टेल"])
+    def test_fuzzy_address_aliases_resolve_to_hostel(self, variant: str):
+        assert _extract_address(variant) == "Hostel"
+
+    @pytest.mark.parametrize("variant", ["ghar", "ghari", "घर"])
+    def test_fuzzy_address_aliases_resolve_to_home(self, variant: str):
+        assert _extract_address(variant) == "Home"
+
+
+class TestFixGNoDeadEndLoops:
+    def test_three_misheard_replies_offer_buttons_and_preserve_cart(self):
+        state = default_state(session_id="sess-g", language="en-IN")
+        state["cart"] = [
+            {
+                "listing_id": 1,
+                "platform": "swiggy",
+                "dish_name": "Veg Biryani",
+                "restaurant_name": "Shreyas",
+                "quantity": 1,
+                "grand_total_paise": 18750,
+                "breakdown": {},
+                "person_name": None,
+            }
+        ]
+        s1 = run_turn(state, "Kitna picture ke video actress", db=None)  # type: ignore[arg-type]
+        assert s1["unclear_count"] == 1
+        assert "I heard" in s1["response_text"]
+
+        s2 = run_turn(s1, "zzzzz qqqqq", db=None)  # type: ignore[arg-type]
+        assert s2["unclear_count"] == 2
+        assert "tap one of the buttons" in s2["response_text"]
+
+        s3 = run_turn(s2, "blabla xyz", db=None)  # type: ignore[arg-type]
+        assert s3["unclear_count"] == 0
+        assert s3["pending_question"] is None
+        assert len(s3["cart"]) == 1  # cart preserved
+
+

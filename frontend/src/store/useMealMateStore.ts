@@ -9,9 +9,15 @@ export interface FavouriteOrder {
   address: string | null;
 }
 
+export interface SavedAddress {
+  label: string;
+  note?: string;
+}
+
 interface PrefsState {
   language: AppLanguage;
   usualAddress: string | null;
+  savedAddresses: SavedAddress[];
   vegOnly: boolean;
   jain: boolean;
   noOnionGarlic: boolean;
@@ -20,6 +26,7 @@ interface PrefsState {
   favourites: FavouriteOrder[];
   setLanguage: (language: AppLanguage) => void;
   setUsualAddress: (address: string | null) => void;
+  addSavedAddress: (label: string, note?: string) => void;
   toggleVegOnly: () => void;
   toggleJain: () => void;
   toggleNoOnionGarlic: () => void;
@@ -28,11 +35,39 @@ interface PrefsState {
   addFavourite: (fav: FavouriteOrder) => void;
 }
 
+const memoryFallbackStorage = (() => {
+  const mem: Record<string, string> = {};
+  return {
+    getItem: (name: string) => {
+      try {
+        return window.localStorage.getItem(name);
+      } catch {
+        return mem[name] ?? null;
+      }
+    },
+    setItem: (name: string, value: string) => {
+      try {
+        window.localStorage.setItem(name, value);
+      } catch {
+        mem[name] = value;
+      }
+    },
+    removeItem: (name: string) => {
+      try {
+        window.localStorage.removeItem(name);
+      } catch {
+        delete mem[name];
+      }
+    },
+  };
+})();
+
 export const usePrefsStore = create<PrefsState>()(
   persist(
     (set) => ({
       language: 'en-IN',
       usualAddress: null,
+      savedAddresses: [{ label: 'Hostel' }, { label: 'Home' }, { label: 'Office' }],
       vegOnly: false,
       jain: false,
       noOnionGarlic: false,
@@ -40,7 +75,32 @@ export const usePrefsStore = create<PrefsState>()(
       speechRate: 1.0,
       favourites: [],
       setLanguage: (language) => set({ language }),
-      setUsualAddress: (usualAddress) => set({ usualAddress }),
+      setUsualAddress: (usualAddress) =>
+        set((s) => {
+          if (!usualAddress) return { usualAddress };
+          const existing = s.savedAddresses.find(
+            (a) => a.label.toLowerCase() === usualAddress.toLowerCase()
+          );
+          const rest = s.savedAddresses.filter(
+            (a) => a.label.toLowerCase() !== usualAddress.toLowerCase()
+          );
+          return {
+            usualAddress,
+            savedAddresses: [existing ?? { label: usualAddress }, ...rest],
+          };
+        }),
+      addSavedAddress: (label, note) =>
+        set((s) => {
+          const clean = label.trim();
+          if (!clean) return s;
+          const rest = s.savedAddresses.filter(
+            (a) => a.label.toLowerCase() !== clean.toLowerCase()
+          );
+          return {
+            usualAddress: clean,
+            savedAddresses: [{ label: clean, note: note?.trim() || undefined }, ...rest],
+          };
+        }),
       toggleVegOnly: () => set((s) => ({ vegOnly: !s.vegOnly })),
       toggleJain: () => set((s) => ({ jain: !s.jain })),
       toggleNoOnionGarlic: () => set((s) => ({ noOnionGarlic: !s.noOnionGarlic })),
@@ -56,7 +116,17 @@ export const usePrefsStore = create<PrefsState>()(
           ].slice(0, 8),
         })),
     }),
-    { name: 'mealmate-prefs-v1' }
+    {
+      name: 'mealmate-prefs-v1',
+      storage: {
+        getItem: (n) => {
+          const v = memoryFallbackStorage.getItem(n);
+          return v ? JSON.parse(v) : null;
+        },
+        setItem: (n, v) => memoryFallbackStorage.setItem(n, JSON.stringify(v)),
+        removeItem: (n) => memoryFallbackStorage.removeItem(n),
+      },
+    }
   )
 );
 

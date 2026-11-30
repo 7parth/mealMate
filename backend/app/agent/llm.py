@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 from rapidfuzz import fuzz, process
+from rapidfuzz.distance import Levenshtein
 
 from app.config import settings
 from app.db.models import DietType, Platform, SpiceLevel
@@ -124,7 +125,10 @@ def _detect_language(text: str) -> Optional[str]:
 
     # Romanized Marathi / Hindi detection
     t = f" {text.lower().strip()} "
-    mr_roman = ("mala", "havi", "hava", "hwe", "chya aat", "hoy", "nako", "aahe", "ahe", "thamba")
+    mr_roman = (
+        "mala", "havi", "hava", "have", "ave", "hwe", "pahije",
+        "madhe", "chya aat", "hoy", "nako", "aahe", "ahe", "thamba",
+    )
     if any(re.search(rf"\b{re.escape(w)}\b", t) for w in mr_roman):
         return "mr-IN"
 
@@ -425,8 +429,24 @@ def _extract_quantity(text: str) -> Optional[int]:
     return None
 
 
-def _extract_address(text: str) -> Optional[str]:
+_ADDRESS_ALIASES: dict[str, list[str]] = {
+    "Hostel": ["hostel", "hostal", "hostile", "hosel", "hostle", "होस्टेल", "हॉस्टेल", "वसतिगृह"],
+    "Home": ["home", "ghar", "ghari", "घर", "घरी"],
+    "Office": ["office", "ofice", "ऑफिस", "आफिस", "कार्यालय"],
+}
+
+
+def _extract_address(text: str, current_address: Optional[str] = None) -> Optional[str]:
     t = text.strip()
+    lower = t.lower()
+
+    # "same as before", "the same address", "पहिला", "वही वाला"
+    if current_address and (
+        re.search(r'\b(same\s+as\s+before|the\s+same\s+address|same\s+address)\b', lower)
+        or any(p in t for p in ("वही वाला", "पहिलाच"))
+    ):
+        return current_address
+
     # Explicit address trigger phrases and structural patterns
     triggers = [
         r"deliver\s+to\s+(.+)",
@@ -441,16 +461,39 @@ def _extract_address(text: str) -> Optional[str]:
         if m:
             if m.lastindex and pattern.startswith(("deliver", "address", "send")):
                 captured = m.group(1).strip()
-                return captured if len(captured) >= 4 else t
+                if captured:
+                    # Check if captured part matches a saved alias (e.g. "deliver to hostile")
+                    alias_hit = _extract_address(captured, current_address=current_address)
+                    return alias_hit or (captured if len(captured) >= 4 else t)
             return t if len(t) > 4 else None
 
-    # Quick address chips / short names (Hostel, Home, Office, and Marathi/Hindi equivalents)
-    m_chip = re.search(r"\b(hostel|home|office)\b", t, re.IGNORECASE)
-    if m_chip:
-        return m_chip.group(1).title()
-    for dev_addr, label in (("होस्टेल", "Hostel"), ("घर", "Home"), ("ऑफिस", "Office")):
-        if _has_devanagari_word(t, dev_addr):
-            return label
+    # Exact & Devanagari alias check
+    for label, aliases in _ADDRESS_ALIASES.items():
+        for alias in aliases:
+            if re.search(r'[\u0900-\u097F]', alias):
+                if _has_devanagari_word(t, alias):
+                    return label
+            elif re.search(rf'\b{re.escape(alias)}\b', lower):
+                return label
+
+    # Fuzzy Levenshtein against saved address labels & aliases
+    # (require <= 1 for short 4-char words like "home" so "have" doesn't match "home", and <= 2 for 5+ chars)
+    _NON_ADDRESS_WORDS = {
+        "have", "hava", "havi", "make", "some", "more", "none", "meal", "food",
+        "want", "need", "like", "give", "good", "best", "fast", "time", "with",
+    }
+    tokens = [re.sub(r'[^\w\u0900-\u097F]', '', w) for w in lower.split()]
+    for tok in tokens:
+        if len(tok) < 4 or tok in _NON_ADDRESS_WORDS:
+            continue
+        for label, aliases in _ADDRESS_ALIASES.items():
+            for alias in aliases:
+                if len(alias) < 4:
+                    continue
+                max_dist = 1 if min(len(tok), len(alias)) <= 4 else 2
+                if Levenshtein.distance(tok, alias.lower()) <= max_dist:
+                    return label
+
     return None
 
 
@@ -675,7 +718,7 @@ def _rule_based_extract(text: str, context: ConversationContext) -> IntentResult
         result.quantity = word_vals[m_qty_word.group(1)] if m_qty_word else None
     elif result.result_index is None:
         result.quantity = _extract_quantity(t)
-    result.address = _extract_address(t)
+    result.address = _extract_address(t, current_address=context.current_address)
     result.budget_rupees = _extract_budget(t)
 
     # Fallback: if we have a dish but no address yet, treat this input as an address
@@ -705,6 +748,12 @@ def _rule_based_extract(text: str, context: ConversationContext) -> IntentResult
         result.intent = "set_quantity"
     elif result.sort_by and context.current_dish:
         result.intent = "search"
+    elif re.search(
+        r'\b(sorry|thank\s+you|thanks|i\s+am\s+mean|what\s+would\s+you\s+like)\b',
+        t,
+        re.IGNORECASE,
+    ):
+        result.intent = "chitchat"
     elif re.search(r'\b(hi|hello|hey|namaste|namaskar)\b', t, re.IGNORECASE) or any(
         _has_devanagari_word(t, g) for g in ("नमस्ते", "नमस्कार", "हाय", "हेलो")
     ):

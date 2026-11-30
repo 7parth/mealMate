@@ -789,24 +789,40 @@ def node_allergy_disclaimer(state: ConversationState, db: Session) -> dict:
 def node_unclear(state: ConversationState, db: Session) -> dict:
     lang = _lang(state)
     count = state.get("unclear_count", 0) + 1
-    if count >= 2:
+    last_msg = next(
+        (m["content"] for m in reversed(state.get("messages", [])) if m.get("role") == "user"),
+        "",
+    ).strip()
+    heard_snippet = f'"{last_msg[:60]}"' if last_msg else ""
+
+    if count >= 3:
+        return {
+            "unclear_count": 0,
+            "pending_question": None,
+            "response_text": {
+                "hi-IN": "ठीक है, चलिए इस स्टेप को रीसेट करते हैं (आपका कार्ट सुरक्षित है)। अब बताइए आप क्या करना चाहेंगे?",
+                "mr-IN": "ठीक आहे, हा टप्पा रीसेट करूया (तुमचे कार्ट सुरक्षित आहे). आता तुम्हाला काय करायचे आहे ते सांगा.",
+                "en-IN": "Let's reset this step — your cart is saved. What would you like to do next?",
+            }[lang],
+        }
+    if count == 2:
         return {
             "unclear_count": count,
             "response_text": {
-                "hi-IN": "समझने में दिक्कत हो रही है। आप नीचे टाइप कर सकते हैं या दिए गए विकल्प चुन सकते हैं।",
-                "mr-IN": "समजण्यात अडचण येत आहे. तुम्ही खाली टाइप करू शकता किंवा दिलेले पर्याय निवडू शकता.",
+                "hi-IN": "समझने में दिक्कत हो रही है। आप नीचे टाइप कर सकते हैं या दिए गए बटन/विकल्प चुन सकते हैं।",
+                "mr-IN": "समजण्यात अडचण येत आहे. तुम्ही खाली टाइप करू शकता किंवा दिलेले बटण/पर्याय निवडू शकता.",
                 "en-IN": (
                     "I'm having trouble understanding. "
-                    "You can type your order below, or tap one of the options shown."
+                    "You can type below, or tap one of the buttons shown (address chips, option 1/2/3, or Yes/No)."
                 ),
             }[lang],
         }
     return {
         "unclear_count": count,
         "response_text": {
-            "hi-IN": "माफ़ कीजिए, समझ नहीं आया। कृपया दोबारा बोलें।",
-            "mr-IN": "माफ करा, नीट समजले नाही. कृपया पुन्हा सांगा.",
-            "en-IN": "Sorry, I didn't catch that. Could you say it again?",
+            "hi-IN": f"मैंने {heard_snippet} सुना — कृपया दोबारा बोलें।".strip(),
+            "mr-IN": f"मला {heard_snippet} ऐकू आले — कृपया पुन्हा सांगा.".strip(),
+            "en-IN": f"I heard {heard_snippet} — could you say that again?".strip() if heard_snippet else "Sorry, I didn't catch that. Could you say it again?",
         }[lang],
     }
 

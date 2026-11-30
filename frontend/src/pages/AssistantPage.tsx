@@ -57,8 +57,6 @@ const SUGGESTION_CHIPS = [
   'I want masala dosa',
 ];
 
-const ADDRESS_CHIPS = ['Hostel', 'Home', 'Office'] as const;
-
 const TOUR_STEPS = [
   {
     target: 'language',
@@ -202,7 +200,13 @@ export default function AssistantPage() {
     toggleNoOnionGarlic,
     usualAddress,
     setUsualAddress,
+    savedAddresses,
+    addSavedAddress,
   } = usePrefsStore();
+  const [confirmedAddress, setConfirmedAddress] = useState<string | null>(null);
+  const [showMyAddresses, setShowMyAddresses] = useState(false);
+  const [newAddrLabel, setNewAddrLabel] = useState('');
+  const [newAddrNote, setNewAddrNote] = useState('');
 
   const { cart, results, pendingConfirm, setCartState, clearCartState } = useCartStore();
   const setResults = useCallback(
@@ -1157,6 +1161,10 @@ export default function AssistantPage() {
         res.search_results ?? [],
         Boolean(res.pending_confirmation)
       );
+      const snapAddr = res.state_snapshot?.current_address;
+      if (typeof snapAddr === 'string' && snapAddr.trim()) {
+        setConfirmedAddress(snapAddr);
+      }
       if (res.order_placed && res.order_id) {
         setOrderId(res.order_id);
       }
@@ -1455,6 +1463,12 @@ export default function AssistantPage() {
                   {alwaysOnMic ? <MicOff size={20} /> : micIcon}
                 </button>
               </div>
+              <span
+                aria-label="Speech recognition language"
+                className="text-[10px] font-sans uppercase tracking-wider px-2 py-1 rounded-full bg-cream/10 text-cream/85 border border-cream/20 flex-shrink-0"
+              >
+                {language}
+              </span>
 
               <input
                 ref={inputRef}
@@ -1533,24 +1547,69 @@ export default function AssistantPage() {
                 ? 'Location active'
                 : 'Use my location'}
             </button>
-            {ADDRESS_CHIPS.map((area) => (
+            {savedAddresses.map((addr) => (
               <button
-                key={area}
+                key={addr.label}
                 type="button"
+                title={addr.note || addr.label}
                 onClick={() => {
-                  setUsualAddress(area);
-                  void submitMessage(area);
+                  setUsualAddress(addr.label);
+                  void submitMessage(addr.note ? `${addr.label}: ${addr.note}` : addr.label);
                 }}
                 className={`px-3 py-1.5 rounded-full border transition-colors ${
-                  usualAddress === area
+                  (confirmedAddress ?? usualAddress) === addr.label
                     ? 'border-butter bg-butter/25 text-cream font-semibold'
                     : 'border-cream/25 bg-chocolate/40 text-cream/85 hover:bg-cream/15'
                 }`}
               >
-                {area}
+                {addr.label}
               </button>
             ))}
+            <button
+              type="button"
+              onClick={() => setShowMyAddresses((v) => !v)}
+              className="px-3 py-1.5 rounded-full border border-dashed border-cream/35 text-cream/80 hover:bg-cream/10 transition-colors"
+            >
+              {showMyAddresses ? 'Close addresses' : '+ My addresses'}
+            </button>
           </div>
+
+          {showMyAddresses && (
+            <div className="bg-chocolate/45 border border-cream/20 rounded-2xl p-3.5 flex flex-col gap-2 text-xs font-sans">
+              <p className="text-[10px] uppercase tracking-wider text-cream/70">
+                My addresses (saved on this device only)
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <input
+                  type="text"
+                  value={newAddrLabel}
+                  onChange={(e) => setNewAddrLabel(e.target.value)}
+                  placeholder="Label (e.g. Hostel)"
+                  className="flex-1 min-w-[110px] bg-cream/10 border border-cream/25 rounded-full px-3 py-1.5 text-cream placeholder-cream/45 focus:outline-none"
+                />
+                <input
+                  type="text"
+                  value={newAddrNote}
+                  onChange={(e) => setNewAddrNote(e.target.value)}
+                  placeholder="Optional street/room note"
+                  className="flex-1 min-w-[150px] bg-cream/10 border border-cream/25 rounded-full px-3 py-1.5 text-cream placeholder-cream/45 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!newAddrLabel.trim()) return;
+                    addSavedAddress(newAddrLabel, newAddrNote);
+                    setNewAddrLabel('');
+                    setNewAddrNote('');
+                    setShowMyAddresses(false);
+                  }}
+                  className="px-4 py-1.5 rounded-full bg-butter text-charcoal font-semibold hover:opacity-90"
+                >
+                  Save
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Device-only dietary preferences (saved in localStorage) */}
           <div className="flex flex-wrap items-center gap-2 text-[11px] font-sans">
@@ -1954,9 +2013,23 @@ export default function AssistantPage() {
           {cart.length > 0 && (
             <div className="bg-cream text-charcoal rounded-2xl p-5 shadow-lg">
               <div className="flex items-center justify-between mb-3">
-                <p className="text-xs font-sans font-semibold uppercase tracking-widest text-terracotta">
-                  YOUR CART
-                </p>
+                <div>
+                  <p className="text-xs font-sans font-semibold uppercase tracking-widest text-terracotta">
+                    YOUR CART
+                  </p>
+                  {confirmedAddress && (
+                    <p className="text-xs font-sans text-charcoal/70 mt-0.5">
+                      Delivering to: <span className="font-semibold">{confirmedAddress}</span>{' '}
+                      <button
+                        type="button"
+                        onClick={() => setShowMyAddresses(true)}
+                        className="underline text-terracotta hover:opacity-80"
+                      >
+                        (change)
+                      </button>
+                    </p>
+                  )}
+                </div>
                 <button
                   type="button"
                   onClick={() => void submitMessage('undo')}

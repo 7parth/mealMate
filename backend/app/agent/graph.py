@@ -119,9 +119,82 @@ def run_turn(
 
     # ── Step 2: route ─────────────────────────────────────────────────────────
     result_updates: dict = {}
+    pq = state.get("pending_question")
+    lang = state.get("language", "en-IN")
 
     if allergy:
         result_updates = node_allergy_disclaimer(state, db)
+
+    elif intent is not None and intent.is_cancellation:
+        result_updates = node_cancel(state, db)
+        result_updates["pending_question"] = None
+
+    elif pq and pq.get("type") == "address" and intent is not None and (
+        intent.address or intent.is_confirmation
+    ):
+        # Fix C: answer to pending address question -> set address and resume stored intent
+        chosen_addr = intent.address or "Hostel"
+        state["current_address"] = chosen_addr
+        state["pending_question"] = None
+        resume = pq.get("resume_intent")
+        if resume == "add_to_cart":
+            if pq.get("resume_quantity"):
+                state["current_quantity"] = pq["resume_quantity"]
+            result_updates = node_add_to_cart(
+                state,
+                db,
+                result_index=pq.get("resume_index", 0),
+                person_name=pq.get("person_name"),
+            )
+            result_updates["current_address"] = chosen_addr
+            result_updates["pending_question"] = None
+        elif resume == "confirm_order":
+            result_updates = node_readback_cart(state, db)
+            result_updates["current_address"] = chosen_addr
+            result_updates["pending_question"] = None
+        else:
+            result_updates = {
+                "current_address": chosen_addr,
+                "pending_question": None,
+                "response_text": f"Delivery address set to {chosen_addr}.",
+            }
+
+    elif intent is not None and intent.intent in ("chitchat", "greeting") and (
+        pq or state.get("search_results") or state.get("cart")
+    ):
+        # Fix H: chit-chat/greeting must not reset active state
+        if pq and pq.get("type") == "address":
+            result_updates = {
+                "response_text": {
+                    "hi-IN": "मैं अभी भी आपके डिलीवरी पते का इंतज़ार कर रहा हूँ: हॉस्टल, घर या ऑफिस?",
+                    "mr-IN": "मी अजूनही तुमच्या डिलिव्हरी पत्त्याची वाट पाहत आहे: होस्टेल, घर की ऑफिस?",
+                    "en-IN": "I'm still waiting for your delivery address: Hostel, Home or Office?",
+                }.get(lang, "I'm still waiting for your delivery address: Hostel, Home or Office?")
+            }
+        elif state.get("pending_confirmation"):
+            result_updates = {
+                "response_text": {
+                    "hi-IN": "ऑर्डर कन्फर्म करने के लिए हाँ बोलें, या रद्द करने के लिए नहीं बोलें।",
+                    "mr-IN": "ऑर्डर कन्फर्म करण्यासाठी होय म्हणा किंवा रद्द करण्यासाठी नाही म्हणा.",
+                    "en-IN": "Say yes to confirm your order, or cancel to stop.",
+                }.get(lang, "Say yes to confirm your order, or cancel to stop.")
+            }
+        elif state.get("search_results"):
+            result_updates = {
+                "response_text": {
+                    "hi-IN": "ये विकल्प अभी भी उपलब्ध हैं। पहला, दूसरा या तीसरा चुनें।",
+                    "mr-IN": "हे पर्याय अजूनही उपलब्ध आहेत. पहिला, दुसरा किंवा तिसरा निवडा.",
+                    "en-IN": "Still showing these options — say first, second, or third to pick one.",
+                }.get(lang, "Still showing these options — say first, second, or third to pick one.")
+            }
+        else:
+            result_updates = {
+                "response_text": {
+                    "hi-IN": "आपका कार्ट तैयार है। confirm order बोलें या और आइटम जोड़ें।",
+                    "mr-IN": "तुमचे कार्ट तयार आहे. confirm order म्हणा किंवा आणखी काही जोडा.",
+                    "en-IN": "Your cart is ready. Say confirm order to review, or add another item.",
+                }.get(lang, "Your cart is ready. Say confirm order to review, or add another item.")
+            }
 
     elif intent is None or intent.intent == "unknown":
         # Check for special demo/admin commands before giving up
@@ -209,6 +282,16 @@ def run_turn(
         elif intent.is_confirmation and not state.get("cart"):
             # bare "yes" with empty cart — ask for a dish
             result_updates = node_ask_missing(state, db, "dish")
+        elif state.get("cart") and not state.get("current_address"):
+            # Fix B/C: ask for delivery address at checkout and store pending_question
+            result_updates = {
+                "pending_question": {"type": "address", "resume_intent": "confirm_order"},
+                "response_text": {
+                    "hi-IN": "क्या हॉस्टल पर डिलीवर करें? हाँ बोलें, या दूसरा पता चुनें (हॉस्टल, घर, ऑफिस)।",
+                    "mr-IN": "होस्टेलवर डिलिव्हर करू का? होय म्हणा किंवा दुसरा पत्ता निवडा (होस्टेल, घर, ऑफिस).",
+                    "en-IN": "Deliver to Hostel? Say yes, or choose another (Hostel, Home, Office).",
+                }.get(lang, "Deliver to Hostel? Say yes, or choose another (Hostel, Home, Office)."),
+            }
         elif state.get("cart"):
             # They asked to confirm or said yes without prior read-back — read back first
             result_updates = node_readback_cart(state, db)
@@ -224,7 +307,23 @@ def run_turn(
         idx = intent.result_index if intent.result_index is not None else 0
         if idx == -1 and results:
             idx = len(results) - 1
-        if state.get("is_group_order"):
+        if not state.get("current_address"):
+            # Fix B/C: ask for delivery address on selection and resume add_to_cart once answered
+            result_updates = {
+                "pending_question": {
+                    "type": "address",
+                    "resume_intent": "add_to_cart",
+                    "resume_index": idx,
+                    "resume_quantity": intent.quantity or state.get("current_quantity", 1),
+                    "person_name": intent.person_name,
+                },
+                "response_text": {
+                    "hi-IN": "क्या हॉस्टल पर डिलीवर करें? हाँ बोलें, या दूसरा पता चुनें (हॉस्टल, घर, ऑफिस)।",
+                    "mr-IN": "होस्टेलवर डिलिव्हर करू का? होय म्हणा किंवा दुसरा पत्ता निवडा (होस्टेल, घर, ऑफिस).",
+                    "en-IN": "Deliver to Hostel? Say yes, or choose another (Hostel, Home, Office).",
+                }.get(lang, "Deliver to Hostel? Say yes, or choose another (Hostel, Home, Office)."),
+            }
+        elif state.get("is_group_order"):
             result_updates = node_add_to_cart(state, db, result_index=idx,
                                                person_name=intent.person_name)
         else:
