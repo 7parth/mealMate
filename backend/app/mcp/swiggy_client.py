@@ -252,7 +252,7 @@ async def call_food_tool(
     async def _invoke(token: str) -> Any:
         headers = {"Authorization": f"Bearer {token}"}
         async with httpx.AsyncClient(headers=headers, timeout=30.0) as http_client:
-            async with streamable_http_client(SWIGGY_FOOD_MCP_URL, http_client=http_client) as (read, write, _):
+            async with streamable_http_client(SWIGGY_FOOD_MCP_URL, http_client=http_client) as (read, write):
                 async with ClientSession(read, write) as session:
                     await session.initialize()
                     result = await session.call_tool(tool_name, arguments=arguments)
