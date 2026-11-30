@@ -60,6 +60,8 @@ class ConversationState(TypedDict):
 
     # Cart
     cart: list[CartItemState]
+    cart_history: list[list[CartItemState]]
+    sort_by: str                              # "cheapest" | "fastest" | "rating"
     # True after the agent has read back the full cart and is awaiting "yes"
     pending_confirmation: bool
     # Prevents double-confirmation: cleared by any cart change
@@ -72,9 +74,12 @@ class ConversationState(TypedDict):
 
     # Silence / retry tracking
     unclear_count: int                        # consecutive unclear turns
+    # Pending question awaiting an answer: {"type": "address"|"confirm"|"quantity", "resume_intent": str, ...}
+    pending_question: Optional[dict]
 
     # Final response to send back to the user
     response_text: str
     # Whether the order was placed this turn
     order_placed: bool
     order_id: Optional[int]
+    last_order_at: Optional[float]

@@ -7,6 +7,7 @@ app.pricing.engine.
 
 from __future__ import annotations
 
+import time
 from typing import Optional
 
 from sqlalchemy.orm import Session
@@ -14,6 +15,7 @@ from sqlalchemy.orm import Session
 from app.agent.llm import ConversationContext, extract_intent
 from app.agent.state import CartItemState, ConversationState, GroupMemberState
 from app.db.models import DietType, Platform, SpiceLevel
+from app.lang import reply_text
 from app.pricing.engine import (
     GroupMemberOrder,
     SearchRequest,
@@ -117,6 +119,9 @@ def node_extract_intent(state: ConversationState, db: Session) -> dict:
     if intent.allergy_mentioned:
         updates["_allergy"] = True
 
+    if getattr(intent, "sort_by", None):
+        updates["sort_by"] = intent.sort_by
+
     return updates
 
 
@@ -152,9 +157,10 @@ def node_search(
         address_update["current_address"] = effective_address
 
     spice_val = state.get("max_spice")
+    # Fix 2: Option cards ALWAYS show unit price (quantity=1); cart applies user's quantity
     req = SearchRequest(
         dish_query=state["current_dish"] or "",
-        quantity=state.get("current_quantity", 1),
+        quantity=1,
         address=effective_address,
         budget_paise=state.get("budget_paise"),
         prefer_veg=state.get("prefer_veg"),
@@ -173,6 +179,11 @@ def node_search(
         results = [bp.to_rupees() for bp in within]
         for bp_obj, rd in zip(within, results):
             rd["listing_id"] = bp_obj.listing_id
+        sort_by = state.get("sort_by", "cheapest")
+        if sort_by == "fastest":
+            results.sort(key=lambda r: (r["delivery_time_minutes"], r["grand_total"], -r["rating"]))
+        elif sort_by == "rating":
+            results.sort(key=lambda r: (-r["rating"], r["grand_total"], r["delivery_time_minutes"]))
         response = _format_results(results, state)
     elif over:
         results = [bp.to_rupees() for bp in over]
@@ -212,13 +223,17 @@ def node_search(
     else:
         results = []
         dish = state["current_dish"]
-        response = {
-            "hi-IN": f'अभी "{dish}" नहीं मिला। कृपया कोई और डिश बताएं।',
-            "mr-IN": f'सध्या "{dish}" मिळाले नाही. कृपया दुसरी डिश सांगा.',
-            "en-IN": f'I couldn\'t find "{dish}" right now. Could you try a different dish name?',
-        }[lang]
+        response = reply_text(lang, "not_found", query=dish)
 
     return {"search_results": results, "response_text": response, **address_update}
+
+
+def _selection_hint(lang: str, count: int) -> str:
+    if count <= 1:
+        return reply_text(lang, "select_one")
+    if count == 2:
+        return reply_text(lang, "select_two")
+    return reply_text(lang, "select_three")
 
 
 def _format_results(results: list[dict], state: ConversationState) -> str:
@@ -240,7 +255,7 @@ def _format_results(results: list[dict], state: ConversationState) -> str:
                 f"{i}. {r['restaurant']} (Swiggy डेमो) — कुल ₹{r['grand_total']:.0f}, "
                 f"{r['delivery_time_minutes']} मिनट{dist}।"
             )
-        lines.append("कार्ट में जोड़ने के लिए पहला, दूसरा या तीसरा बोलें।")
+        lines.append(_selection_hint(lang, len(results)))
         return "\n".join(lines)
 
     if lang == "mr-IN":
@@ -251,7 +266,7 @@ def _format_results(results: list[dict], state: ConversationState) -> str:
                 f"{i}. {r['restaurant']} (Swiggy डेमो) — एकूण ₹{r['grand_total']:.0f}, "
                 f"{r['delivery_time_minutes']} मिनिटे{dist}."
             )
-        lines.append("कार्टमध्ये जोडण्यासाठी पहिला, दुसरा किंवा तिसरा असे म्हणा.")
+        lines.append(_selection_hint(lang, len(results)))
         return "\n".join(lines)
 
     lines = [f"Here are the best options for {state['current_dish']}:\n"]
@@ -261,7 +276,25 @@ def _format_results(results: list[dict], state: ConversationState) -> str:
         lines.append(_breakdown_summary(r))
         lines.append("")
 
-    lines.append('Say "first one", "second one", or "third one" to add to cart.')
+    lines.append(_selection_hint(lang, len(results)))
+    # Honest trade-off callout when a faster or higher-rated option exists
+    if len(results) >= 2:
+        top = results[0]
+        fastest = min(results, key=lambda r: r["delivery_time_minutes"])
+        best_rated = max(results, key=lambda r: r["rating"])
+        if fastest is not top and (top["delivery_time_minutes"] - fastest["delivery_time_minutes"]) >= 5:
+            diff = round(fastest["grand_total"] - top["grand_total"])
+            if diff > 0:
+                lines.append(
+                    f"\n💡 Trade-off: {fastest['restaurant']} is ₹{diff} more "
+                    f"but arrives {top['delivery_time_minutes'] - fastest['delivery_time_minutes']} min sooner."
+                )
+        elif best_rated is not top and (best_rated["rating"] - top["rating"]) >= 0.3:
+            diff = round(best_rated["grand_total"] - top["grand_total"])
+            lines.append(
+                f"\n💡 Trade-off: {top['restaurant']} is cheaper, while {best_rated['restaurant']} "
+                f"is higher rated (★ {best_rated['rating']}) for ₹{max(0, diff)} more."
+            )
     if partial_note:
         lines.append(partial_note)
     return "\n".join(lines)
@@ -301,39 +334,105 @@ def node_add_to_cart(
             }[lang]
         }
 
-    bp = calculate_total(listing, state.get("current_quantity", 1))
-    item: CartItemState = {
-        "listing_id": listing_id,
-        "platform": bp.platform.value,
-        "dish_name": bp.dish_name,
-        "restaurant_name": bp.restaurant_name,
-        "quantity": bp.quantity,
-        "grand_total_paise": bp.grand_total_paise,
-        "breakdown": bp.to_rupees(),
-        "person_name": person_name,
-    }
+    prev_cart = list(state.get("cart", []))
+    add_qty = max(1, state.get("current_quantity", 1))
 
-    new_cart = list(state.get("cart", [])) + [item]
+    # Fix 6: One restaurant per cart — ask before replacing instead of silently wiping
+    if prev_cart and prev_cart[0]["restaurant_name"] != listing.dish.restaurant.name:
+        summary = ", ".join(f"{c['quantity']} {c['dish_name']} ({c['restaurant_name']})" for c in prev_cart)
+        return {
+            "pending_question": {
+                "type": "replace_cart",
+                "listing_id": listing_id,
+                "quantity": add_qty,
+                "person_name": person_name,
+                "new_item": listing.dish.name,
+                "new_restaurant": listing.dish.restaurant.name,
+            },
+            "response_text": reply_text(
+                lang,
+                "replace_cart",
+                summary=summary,
+                new_item=listing.dish.name,
+                new_restaurant=listing.dish.restaurant.name,
+            ),
+        }
+
+    existing_idx = next(
+        (
+            i
+            for i, c in enumerate(prev_cart)
+            if c["listing_id"] == listing_id and c.get("person_name") == person_name
+        ),
+        None,
+    )
+
+    if existing_idx is not None:
+        old_qty = prev_cart[existing_idx]["quantity"]
+        new_qty = min(10, old_qty + add_qty)
+        cap_note = (
+            " (capped at 10 per item)"
+            if old_qty + add_qty > 10
+            else ""
+        )
+        bp = calculate_total(listing, new_qty)
+        merged_item: CartItemState = {
+            **prev_cart[existing_idx],
+            "quantity": bp.quantity,
+            "grand_total_paise": bp.grand_total_paise,
+            "breakdown": bp.to_rupees(),
+        }
+        new_cart = prev_cart[:existing_idx] + [merged_item] + prev_cart[existing_idx + 1:]
+    else:
+        capped_qty = min(10, add_qty)
+        cap_note = " (capped at 10 per item)" if add_qty > 10 else ""
+        bp = calculate_total(listing, capped_qty)
+        item: CartItemState = {
+            "listing_id": listing_id,
+            "platform": bp.platform.value,
+            "dish_name": bp.dish_name,
+            "restaurant_name": bp.restaurant_name,
+            "quantity": bp.quantity,
+            "grand_total_paise": bp.grand_total_paise,
+            "breakdown": bp.to_rupees(),
+            "person_name": person_name,
+        }
+        new_cart = prev_cart + [item]
+
+    new_history = (list(state.get("cart_history", [])) + [prev_cart])[-10:]
+    cart_total_paise = sum(c["grand_total_paise"] for c in new_cart)
     total_str = _rupees(bp.grand_total_paise)
+
+    budget_paise = state.get("budget_paise")
+    guardrail_note = ""
+    if budget_paise and cart_total_paise > budget_paise:
+        over_str = _rupees(cart_total_paise - budget_paise)
+        budget_str = _rupees(budget_paise)
+        guardrail_note = (
+            f"\n⚠️ Budget guardrail: your cart ({_rupees(cart_total_paise)}) is {over_str} "
+            f"over your {budget_str} budget. Say \"undo\" or \"remove {bp.dish_name}\" to adjust."
+        )
 
     response = {
         "hi-IN": (
-            f"{bp.quantity} {bp.dish_name}, {bp.restaurant_name} से कार्ट में जोड़ दिया है। "
-            f"कुल {total_str}। ऑर्डर पक्का करने के लिए confirm order बोलें।"
+            f"{bp.quantity} {bp.dish_name}, {bp.restaurant_name} से कार्ट में अपडेट कर दिया है{cap_note}। "
+            f"कुल {total_str}। ऑर्डर पक्का करने के लिए confirm order बोलें।{guardrail_note}"
         ),
         "mr-IN": (
-            f"{bp.quantity} {bp.dish_name}, {bp.restaurant_name} मधून कार्टमध्ये जोडले आहे. "
-            f"एकूण {total_str}. ऑर्डर तपासण्यासाठी confirm order म्हणा."
+            f"{bp.quantity} {bp.dish_name}, {bp.restaurant_name} मधून कार्टमध्ये अपडेट केले आहे{cap_note}. "
+            f"एकूण {total_str}. ऑर्डर तपासण्यासाठी confirm order म्हणा.{guardrail_note}"
         ),
         "en-IN": (
             f"Added {bp.quantity} × {bp.dish_name} from {bp.restaurant_name} "
-            f"({_platform_label(bp.platform.value)}) — {total_str}.\n"
+            f"({_platform_label(bp.platform.value)}) — {total_str}{cap_note}.{guardrail_note}\n"
             'Say "confirm order" to review and place, or keep adding items.'
         ),
     }[lang]
 
     return {
         "cart": new_cart,
+        "cart_history": new_history,
+        "search_results": [],
         "pending_confirmation": False,
         "confirmation_read_back": False,
         "response_text": response,
@@ -500,8 +599,150 @@ def node_confirm_order(state: ConversationState, db: Session) -> dict:
         "confirmation_read_back": False,
         "order_placed": True,
         "order_id": order.id,
+        "last_order_at": time.time(),
         "response_text": resp,
     }
+
+
+# ── Node: undo / remove / quantity correction / order status ──────────────────
+
+def node_undo(state: ConversationState, db: Session) -> dict:
+    """Restore the previous cart snapshot from cart_history."""
+    history = list(state.get("cart_history", []))
+    if not history:
+        return {"response_text": "Nothing to undo in your cart yet."}
+    prev_cart = history.pop()
+    return {
+        "cart": prev_cart,
+        "cart_history": history,
+        "pending_confirmation": False,
+        "confirmation_read_back": False,
+        "response_text": f"Undone! Your cart now has {len(prev_cart)} item(s).",
+    }
+
+
+def node_remove_from_cart(state: ConversationState, db: Session, dish_query: str) -> dict:
+    """Remove a matching item from the cart by dish name."""
+    cart = list(state.get("cart", []))
+    if not cart:
+        return {"response_text": "Your cart is already empty."}
+    q = dish_query.lower().strip()
+    idx = next((i for i, c in enumerate(cart) if q in c["dish_name"].lower()), None)
+    if idx is None:
+        return {"response_text": f'I couldn\'t find "{dish_query}" in your cart.'}
+    removed = cart[idx]
+    new_cart = cart[:idx] + cart[idx + 1:]
+    new_history = (list(state.get("cart_history", [])) + [cart])[-10:]
+    return {
+        "cart": new_cart,
+        "cart_history": new_history,
+        "pending_confirmation": False,
+        "confirmation_read_back": False,
+        "response_text": f"Removed {removed['dish_name']} from your cart.",
+    }
+
+
+def node_update_cart_quantity(
+    state: ConversationState,
+    db: Session,
+    new_qty: int,
+    item_index: int = -1,
+) -> dict:
+    """Update the quantity of a cart item (capped at 10) and recalculate totals."""
+    cart = list(state.get("cart", []))
+    if not cart:
+        return {"response_text": "Your cart is empty."}
+    from app.db.models import PlatformListing
+    idx = item_index if 0 <= item_index < len(cart) else len(cart) - 1
+    target = cart[idx]
+    listing = db.get(PlatformListing, target["listing_id"])
+    if not listing:
+        return {"response_text": "Could not update that item right now."}
+
+    capped = max(1, min(10, new_qty))
+    cap_note = " (maximum 10 per item)" if new_qty > 10 else ""
+    bp = calculate_total(listing, capped)
+    updated_item: CartItemState = {
+        **target,
+        "quantity": bp.quantity,
+        "grand_total_paise": bp.grand_total_paise,
+        "breakdown": bp.to_rupees(),
+    }
+    new_cart = cart[:idx] + [updated_item] + cart[idx + 1:]
+    new_history = (list(state.get("cart_history", [])) + [cart])[-10:]
+    cart_total = sum(c["grand_total_paise"] for c in new_cart)
+    budget_paise = state.get("budget_paise")
+    guardrail = ""
+    if budget_paise and cart_total > budget_paise:
+        guardrail = (
+            f"\n⚠️ Budget guardrail: cart total {_rupees(cart_total)} exceeds your "
+            f"{_rupees(budget_paise)} budget."
+        )
+    return {
+        "cart": new_cart,
+        "cart_history": new_history,
+        "pending_confirmation": False,
+        "confirmation_read_back": False,
+        "response_text": (
+            f"Updated {bp.dish_name} to {bp.quantity}× — {_rupees(bp.grand_total_paise)}"
+            f"{cap_note}. Cart total: {_rupees(cart_total)}.{guardrail}"
+        ),
+    }
+
+
+def node_add_more(
+    state: ConversationState,
+    db: Session,
+    delta: int = 1,
+    dish_query: Optional[str] = None,
+) -> dict:
+    """Increment quantity of matching or last cart item."""
+    cart = list(state.get("cart", []))
+    if not cart:
+        return {"response_text": "Your cart is empty. What would you like to order?"}
+    idx = len(cart) - 1
+    if dish_query:
+        q = dish_query.lower().strip()
+        found = next((i for i, c in enumerate(cart) if q in c["dish_name"].lower()), None)
+        if found is None:
+            names = ", ".join(c["dish_name"] for c in cart)
+            return {"response_text": f"Which item? In your cart: {names}"}
+        idx = found
+    new_qty = cart[idx]["quantity"] + delta
+    return node_update_cart_quantity(state, db, new_qty, item_index=idx)
+
+
+def node_remove_one(state: ConversationState, db: Session, dish_query: str) -> dict:
+    """Decrease quantity of matching cart item by 1, or remove if at 1."""
+    cart = list(state.get("cart", []))
+    if not cart:
+        return {"response_text": "Your cart is empty."}
+    q = dish_query.lower().strip()
+    idx = (
+        next((i for i, c in enumerate(cart) if q in c["dish_name"].lower()), None)
+        if q
+        else len(cart) - 1
+    )
+    if idx is None:
+        return {"response_text": f'I couldn\'t find "{dish_query}" in your cart.'}
+    if cart[idx]["quantity"] <= 1:
+        return node_remove_from_cart(state, db, cart[idx]["dish_name"])
+    return node_update_cart_quantity(state, db, cart[idx]["quantity"] - 1, item_index=idx)
+
+
+def node_order_status(state: ConversationState, db: Session) -> dict:
+    """Simulated order status tracker based on elapsed time since confirmation."""
+    last_at = state.get("last_order_at")
+    if not last_at:
+        return {"response_text": "You haven't placed a demo order in this session yet."}
+    elapsed = time.time() - last_at
+    if elapsed < 20:
+        status_text = "Preparing your food at the restaurant (simulated)."
+    elif elapsed < 45:
+        status_text = "Out for delivery — rider is on the way (simulated)."
+    else:
+        status_text = "Arrived at your delivery address! Enjoy your meal (simulated)."
+    return {"response_text": f"Demo Order Status: {status_text}"}
 
 
 # ── Node: cancel ───────────────────────────────────────────────────────────────
@@ -577,24 +818,40 @@ def node_allergy_disclaimer(state: ConversationState, db: Session) -> dict:
 def node_unclear(state: ConversationState, db: Session) -> dict:
     lang = _lang(state)
     count = state.get("unclear_count", 0) + 1
-    if count >= 2:
+    last_msg = next(
+        (m["content"] for m in reversed(state.get("messages", [])) if m.get("role") == "user"),
+        "",
+    ).strip()
+    heard_snippet = f'"{last_msg[:60]}"' if last_msg else ""
+
+    if count >= 3:
+        return {
+            "unclear_count": 0,
+            "pending_question": None,
+            "response_text": {
+                "hi-IN": "ठीक है, चलिए इस स्टेप को रीसेट करते हैं (आपका कार्ट सुरक्षित है)। अब बताइए आप क्या करना चाहेंगे?",
+                "mr-IN": "ठीक आहे, हा टप्पा रीसेट करूया (तुमचे कार्ट सुरक्षित आहे). आता तुम्हाला काय करायचे आहे ते सांगा.",
+                "en-IN": "Let's reset this step — your cart is saved. What would you like to do next?",
+            }[lang],
+        }
+    if count == 2:
         return {
             "unclear_count": count,
             "response_text": {
-                "hi-IN": "समझने में दिक्कत हो रही है। आप नीचे टाइप कर सकते हैं या दिए गए विकल्प चुन सकते हैं।",
-                "mr-IN": "समजण्यात अडचण येत आहे. तुम्ही खाली टाइप करू शकता किंवा दिलेले पर्याय निवडू शकता.",
+                "hi-IN": "समझने में दिक्कत हो रही है। आप नीचे टाइप कर सकते हैं या दिए गए बटन/विकल्प चुन सकते हैं।",
+                "mr-IN": "समजण्यात अडचण येत आहे. तुम्ही खाली टाइप करू शकता किंवा दिलेले बटण/पर्याय निवडू शकता.",
                 "en-IN": (
                     "I'm having trouble understanding. "
-                    "You can type your order below, or tap one of the options shown."
+                    "You can type below, or tap one of the buttons shown (address chips, option 1/2/3, or Yes/No)."
                 ),
             }[lang],
         }
     return {
         "unclear_count": count,
         "response_text": {
-            "hi-IN": "माफ़ कीजिए, समझ नहीं आया। कृपया दोबारा बोलें।",
-            "mr-IN": "माफ करा, नीट समजले नाही. कृपया पुन्हा सांगा.",
-            "en-IN": "Sorry, I didn't catch that. Could you say it again?",
+            "hi-IN": f"मैंने {heard_snippet} सुना — कृपया दोबारा बोलें।".strip(),
+            "mr-IN": f"मला {heard_snippet} ऐकू आले — कृपया पुन्हा सांगा.".strip(),
+            "en-IN": f"I heard {heard_snippet} — could you say that again?".strip() if heard_snippet else "Sorry, I didn't catch that. Could you say it again?",
         }[lang],
     }
 

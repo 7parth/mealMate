@@ -30,7 +30,13 @@ export default function MobileMenu({ open, onClose, onNavigate }: MobileMenuProp
 
   const links = [
     { label: 'HOME', action: () => onNavigate('section-ask') },
-    { label: 'HOW IT WORKS', action: () => onNavigate('section-intelligence') },
+    {
+      label: 'HOW IT WORKS',
+      action: () => {
+        onClose();
+        navigate('/assistant?tour=1');
+      },
+    },
     { label: 'STORY', action: () => onNavigate('section-best-choice') },
     {
       label: 'OPEN ASSISTANT',

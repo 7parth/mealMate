@@ -49,6 +49,7 @@ export interface ChatResponse {
   pending_confirmation: boolean;
   order_placed: boolean;
   order_id: number | null;
+  lang?: AppLanguage;
   state_snapshot: Record<string, unknown>;
 }
 

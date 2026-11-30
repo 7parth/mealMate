@@ -19,9 +19,11 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 from rapidfuzz import fuzz, process
+from rapidfuzz.distance import Levenshtein
 
 from app.config import settings
 from app.db.models import DietType, Platform, SpiceLevel
+from app.lang import LEXICONS, normalize_text
 
 
 # ── Shared data structures ─────────────────────────────────────────────────────
@@ -59,6 +61,10 @@ class IntentResult:
     budget_rupees: Optional[float] = None
     person_name: Optional[str] = None    # group orders — which person this item is for
     detected_language: Optional[str] = None  # "mr-IN" | "hi-IN" | "en-IN" | None
+    sort_by: Optional[str] = None            # "cheapest" | "fastest" | "rating"
+    vague_suggestion: Optional[str] = None   # disambiguation prompt for vague queries
+    remove_dish: Optional[str] = None        # dish to remove ("forget the roti")
+    delta_quantity: Optional[int] = None     # relative qty change (+1 for "one more", -1 for "remove one")
 
     # Group order: pre-parsed list of members (LLM only)
     group_members: list[dict] = field(default_factory=list)
@@ -120,7 +126,10 @@ def _detect_language(text: str) -> Optional[str]:
 
     # Romanized Marathi / Hindi detection
     t = f" {text.lower().strip()} "
-    mr_roman = ("mala", "havi", "hava", "hwe", "chya aat", "hoy", "nako", "aahe", "ahe", "thamba")
+    mr_roman = (
+        "mala", "havi", "hava", "have", "ave", "hwe", "pahije",
+        "madhe", "chya aat", "hoy", "nako", "aahe", "ahe", "thamba",
+    )
     if any(re.search(rf"\b{re.escape(w)}\b", t) for w in mr_roman):
         return "mr-IN"
 
@@ -184,9 +193,10 @@ _ALLERGY_PATTERNS = [
 ]
 
 _ORDINAL_MAP = {
-    "first one": 0, "first": 0, "1st": 0, "pehla": 0, "पहिला": 0, "पहला": 0,
-    "second one": 1, "second": 1, "2nd": 1, "doosra": 1, "दुसरा": 1, "दूसरा": 1,
-    "third one": 2, "third": 2, "3rd": 2, "teesra": 2, "तिसरा": 2, "तीसरा": 2,
+    "first one": 0, "first": 0, "1st": 0, "pehla": 0, "पहिला": 0, "पहला": 0, "पहली वाली": 0, "पहला वाला": 0,
+    "second one": 1, "second": 1, "2nd": 1, "doosra": 1, "दुसरा": 1, "दूसरा": 1, "दुसरा वाला": 1, "दूसरा वाला": 1, "दूसरी वाली": 1,
+    "third one": 2, "third": 2, "3rd": 2, "teesra": 2, "तिसरा": 2, "तीसरा": 2, "तीसरा वाला": 2, "तिसरा वाला": 2,
+    "last one": -1, "last": -1, "आखिरी": -1, "शेवटचा": -1,
 }
 
 _SPICE_MAP = {
@@ -297,8 +307,14 @@ _DISH_ALIASES: dict[str, str] = {
     "इडली": "idli sambar",
     "हक्का नूडल्स": "veg hakka noodles",
     "नूडल्स": "veg hakka noodles",
+    "पोळ्या": "plain roti",
+    "पोळी": "plain roti",
     "रोटी": "plain roti",
     "नान": "garlic naan",
+    "समोसा": "samosa",
+    "चहा": "filter coffee",
+    "चाय": "filter coffee",
+    "रायता": "raita",
     "बर्गर": "classic veg burger",
     "थाळी": "gujarati thali",
     "थाली": "gujarati thali",
@@ -322,6 +338,26 @@ def _extract_dish(text: str) -> Optional[str]:
     if matches:
         return max(matches, key=len)
 
+    # 2b. Short / plural English aliases ("rotis" -> "plain roti", "biryani" -> "veg biryani")
+    _SHORT_ALIASES = {
+        "rotis": "plain roti",
+        "roti": "plain roti",
+        "naans": "garlic naan",
+        "naan": "garlic naan",
+        "paneer": "paneer",
+        "biryani": "veg biryani",
+        "dosa": "masala dosa",
+        "idli": "idli sambar",
+        "thali": "gujarati thali",
+        "samosa": "samosa",
+        "tea": "filter coffee",
+        "chai": "filter coffee",
+        "fries": "french fries",
+    }
+    for word, canonical in _SHORT_ALIASES.items():
+        if re.search(rf"\b{word}\b", t):
+            return canonical
+
     # 3. Phonetic + rapidfuzz fallback for STT typos (e.g. "veg biriyani", "paner tika")
     norm = _phonetic_normalize(text)
     if len(norm) >= 4 and norm not in {"hostel", "home", "office"}:
@@ -333,35 +369,23 @@ def _extract_dish(text: str) -> Optional[str]:
 
 
 def _strip_budget_phrases(text: str) -> str:
-    """Remove budget expressions before quantity extraction so budget numbers aren't parsed as qty."""
+    """Remove budget expressions and standalone numbers so budget numbers aren't parsed as qty or dish."""
     t = _normalize_digits(text)
     t = re.sub(
-        r'(?:budget|under|below|within|less\s+than|max)[\s:]*(?:rs\.?|₹)?\s*\d+',
+        r'(?:budget|under|below|within|less\s+than|max)[\s:]*(?:rs\.?|₹)?\s*\d+(?:\s*(?:rupees|rs\.?|रुपये|रुपयों|रुपयां))?',
         ' ', t, flags=re.IGNORECASE
     )
     t = re.sub(
-        r'\d+\s*(?:रुपये|रुपयों|रुपयांच्या|रुपयांमध्ये|रुपयांत|rupees|rs\.?|₹)?\s*'
-        r'(?:के\s*अंदर|के\s*नीचे|तक|च्या\s*आत|च्या\s*खाली|पेक्षा\s*कमी|आत|खाली|मध्ये)',
+        r'(?:rs\.?|₹)?\s*\d+\s*(?:रुपये|रुपयों|रुपयां|रुपयांच्या|रुपयांमध्ये|रुपयांत|रुपयात|rupees|rs\.?|₹)?\s*'
+        r'(?:के\s*अंदर|के\s*अन्दर|के\s*नीचे|तक|से\s*कम|च्या\s*आत|च्या\s*खाली|पेक्षा\s*कमी|आत|खाली|मध्ये|में)',
         ' ', t, flags=re.IGNORECASE
     )
     t = re.sub(r'(?:rs\.?|₹)\s*\d+', ' ', t, flags=re.IGNORECASE)
-    return t
+    return re.sub(r'\s+', ' ', t).strip()
 
 
 def _extract_quantity(text: str) -> Optional[int]:
-    # "2 rotis", "two naans", "ek biryani", "dinner for two" etc.
-    # Deliberately excludes ordinals (first/second/third) which are handled
-    # by _extract_result_index.
-    num_map = {
-        "ek": 1, "एक": 1,
-        "do": 2, "दो": 2, "दोन": 2, "dono": 2,
-        "teen": 3, "तीन": 3,
-        "char": 4, "चार": 4,
-        "paanch": 5, "पाच": 5, "पांच": 5, "five": 5,
-    }
-    dev_num_map = {
-        "एक": 1, "दो": 2, "दोन": 2, "तीन": 3, "चार": 4, "पाच": 5, "पाँच": 5,
-    }
+    """Extract quantity (1..10) from digits, Devanagari digits, or lexicon number words."""
     t = _strip_budget_phrases(text).lower()
 
     # If this looks like an ordinal selection, don't extract a quantity
@@ -370,32 +394,57 @@ def _extract_quantity(text: str) -> Optional[int]:
     for ow in ordinal_words:
         if re.search(rf'\b{ow}\b', t):
             return None
-    for ow_dev in ("पहिला", "दुसरा", "तिसरा", "पहला", "दूसरा", "तीसरा"):
+    for ow_dev in ("पहिला", "दुसरा", "तिसरा", "पहला", "दूसरा", "तीसरा", "फर्स्ट", "सेकंड", "थर्ड"):
         if _has_devanagari_word(text, ow_dev):
             return None
 
-    # Digit — only treat as quantity when paired with a food word or count context
     m = re.search(r'\b(\d+)\b', t)
     if m:
         v = int(m.group(1))
         if 1 <= v <= 20:
             return v
-    for word, val in num_map.items():
-        if re.search(rf'\b{word}\b', t):
-            return val
-    for word, val in dev_num_map.items():
-        if _has_devanagari_word(text, word):
-            return val
-    # "one", "two", "three", "four" as standalone words
-    standalone = {"one": 1, "two": 2, "three": 3, "four": 4}
-    for word, val in standalone.items():
-        if re.search(rf'\b{word}\b', t):
-            return val
+
+    # Read number words (1..10) from all language lexicons
+    for lex in LEXICONS.values():
+        for word, val in lex["numbers"].items():
+            if re.search(r'[\u0900-\u097F]', word):
+                if _has_devanagari_word(text, word):
+                    return val
+            elif re.search(rf'\b{re.escape(word)}\b', t):
+                return val
     return None
 
 
-def _extract_address(text: str) -> Optional[str]:
+def _has_add_command(text: str) -> bool:
+    norm = normalize_text(text)
+    for lex in LEXICONS.values():
+        for word in lex["add"]:
+            if re.search(r'[\u0900-\u097F]', word):
+                if _has_devanagari_word(text, word) or word in norm:
+                    return True
+            elif re.search(rf'\b{re.escape(word)}\b', norm):
+                return True
+    return False
+
+
+_ADDRESS_ALIASES: dict[str, list[str]] = {
+    "Hostel": ["hostel", "hostal", "hostile", "hosel", "hostle", "होस्टेल", "हॉस्टेल", "वसतिगृह"],
+    "Home": ["home", "ghar", "ghari", "घर", "घरी"],
+    "Office": ["office", "ofice", "ऑफिस", "आफिस", "कार्यालय"],
+}
+
+
+def _extract_address(text: str, current_address: Optional[str] = None) -> Optional[str]:
     t = text.strip()
+    lower = t.lower()
+
+    # "same as before", "the same address", "पहिला", "वही वाला"
+    if current_address and (
+        re.search(r'\b(same\s+as\s+before|the\s+same\s+address|same\s+address)\b', lower)
+        or any(p in t for p in ("वही वाला", "पहिलाच"))
+    ):
+        return current_address
+
     # Explicit address trigger phrases and structural patterns
     triggers = [
         r"deliver\s+to\s+(.+)",
@@ -410,36 +459,45 @@ def _extract_address(text: str) -> Optional[str]:
         if m:
             if m.lastindex and pattern.startswith(("deliver", "address", "send")):
                 captured = m.group(1).strip()
-                return captured if len(captured) >= 4 else t
+                if captured:
+                    # Check if captured part matches a saved alias (e.g. "deliver to hostile")
+                    alias_hit = _extract_address(captured, current_address=current_address)
+                    return alias_hit or (captured if len(captured) >= 4 else t)
             return t if len(t) > 4 else None
 
-    # Quick address chips / short names (Hostel, Home, Office, and Marathi/Hindi equivalents)
-    m_chip = re.search(r"\b(hostel|home|office)\b", t, re.IGNORECASE)
-    if m_chip:
-        return m_chip.group(1).title()
-    for dev_addr, label in (("होस्टेल", "Hostel"), ("घर", "Home"), ("ऑफिस", "Office")):
-        if _has_devanagari_word(t, dev_addr):
-            return label
+    # Exact & Devanagari alias check
+    for label, aliases in _ADDRESS_ALIASES.items():
+        for alias in aliases:
+            if re.search(r'[\u0900-\u097F]', alias):
+                if _has_devanagari_word(t, alias):
+                    return label
+            elif re.search(rf'\b{re.escape(alias)}\b', lower):
+                return label
+
+    # Fuzzy Levenshtein against saved address labels & aliases
+    # (require <= 1 for short 4-char words like "home" so "have" doesn't match "home", and <= 2 for 5+ chars)
+    _NON_ADDRESS_WORDS = {
+        "have", "hava", "havi", "make", "some", "more", "none", "meal", "food",
+        "want", "need", "like", "give", "good", "best", "fast", "time", "with",
+    }
+    tokens = [re.sub(r'[^\w\u0900-\u097F]', '', w) for w in lower.split()]
+    for tok in tokens:
+        if len(tok) < 4 or tok in _NON_ADDRESS_WORDS:
+            continue
+        for label, aliases in _ADDRESS_ALIASES.items():
+            for alias in aliases:
+                if len(alias) < 4:
+                    continue
+                max_dist = 1 if min(len(tok), len(alias)) <= 4 else 2
+                if Levenshtein.distance(tok, alias.lower()) <= max_dist:
+                    return label
+
     return None
 
 
 def _looks_like_address(text: str, context: ConversationContext) -> bool:
-    """
-    When the agent has a dish but no address, treat any input that isn't a
-    command, dish name, or ordinal as a likely address.
-    This handles bare locality names like "Koregaon Park Pune" or "Home".
-    """
-    if not context.current_dish or context.current_address:
-        return False
-    t = text.strip().lower()
-    # Not a command or known dish
-    is_command = _is_cancel(t) or _is_confirm(t)
-    has_dish = bool(_extract_dish(t))
-    has_ordinal = _extract_result_index(t) is not None
-    if is_command or has_dish or has_ordinal:
-        return False
-    # Must be at least 5 chars and look like a place (not just a number)
-    return len(t) >= 5 and not t.isdigit()
+    """Fix 3: Only accept addresses from known saved labels/aliases or explicit triggers."""
+    return False
 
 
 def _extract_budget(text: str) -> Optional[float]:
@@ -448,9 +506,9 @@ def _extract_budget(text: str) -> Optional[float]:
     m = re.search(r'(?:budget|under|below|within|less\s+than|max)[\s:]*(?:rs\.?|₹)?\s*(\d+)', t, re.IGNORECASE)
     if m:
         return float(m.group(1))
-    # Hindi & Marathi post-positional: "150 के अंदर", "200 रुपयांच्या आत", "200 रुपयांमध्ये", "150 से कम"
+    # Hindi & Marathi post-positional: "150 के अंदर", "200 रुपयांच्या आत", "₹200 च्या आत", "150 में"
     m = re.search(
-        r'(\d+)\s*(?:रुपये|रुपयों|रुपयांच्या|रुपयांमध्ये|रुपयांत|रुपयात|rupees|rs\.?|₹)?\s*'
+        r'(?:rs\.?|₹)?\s*(\d+)\s*(?:रुपये|रुपयों|रुपयां|रुपयांच्या|रुपयांमध्ये|रुपयांत|रुपयात|rupees|rs\.?|₹)?\s*'
         r'(?:के\s*अंदर|के\s*अन्दर|के\s*नीचे|तक|से\s*कम|च्या\s*आत|च्या\s*खाली|पेक्षा\s*कमी|आत|खाली|मध्ये|में)',
         t, re.IGNORECASE,
     )
@@ -472,25 +530,30 @@ def _extract_budget(text: str) -> Optional[float]:
 
 
 def _extract_result_index(text: str) -> Optional[int]:
+    norm = normalize_text(text)
     t = _normalize_digits(text).lower().strip()
-    # Try longest key first (so "second one" matches before "second")
-    for word in sorted(_ORDINAL_MAP.keys(), key=len, reverse=True):
-        if re.search(r'[\u0900-\u097F]', word):
-            if _has_devanagari_word(text, word):
-                return _ORDINAL_MAP[word]
-        elif re.search(rf'\b{re.escape(word)}\b', t):
-            return _ORDINAL_MAP[word]
-    # "option 2", "result 3"
+    # Check lexicon ordinals across all languages (including transliterated "सेकंड", "फर्स्ट", "थर्ड")
+    for lex in LEXICONS.values():
+        for word, idx in sorted(lex["ordinals"].items(), key=lambda x: len(x[0]), reverse=True):
+            if re.search(r'[\u0900-\u097F]', word):
+                if _has_devanagari_word(text, word) or word in norm:
+                    return idx
+            elif re.search(rf'\b{re.escape(word)}\b', t):
+                return idx
+    # "option 2", "result 3", "number 2", or bare "1" / "2" / "3"
     m = re.search(r'(?:option|result|number|no\.?)\s*(\d)', t)
     if m:
         v = int(m.group(1)) - 1
         if 0 <= v <= 2:
             return v
+    if re.fullmatch(r'[123]', t):
+        return int(t) - 1
     return None
 
 
 def _rule_based_extract(text: str, context: ConversationContext) -> IntentResult:
     t = text.strip()
+    norm = normalize_text(t)
     result = IntentResult(
         debug_note="rule-based fallback",
         detected_language=_detect_language(t),
@@ -502,26 +565,118 @@ def _rule_based_extract(text: str, context: ConversationContext) -> IntentResult
         result.is_cancellation = True
         return result
 
-    # --- Explicit confirmation phrases ---
+    # --- Explicit confirmation / checkout phrases (including transliterated Devanagari) ---
     _EXPLICIT_CONFIRM = [
         r'\bconfirm\s+order\b',
         r'\bplace\s+order\b',
         r'\bcheckout\b',
     ]
-    if _flag(t, _EXPLICIT_CONFIRM):
+    lex_confirm_phrases = [
+        p
+        for lex in LEXICONS.values()
+        for p in (lex["confirmOrder"] + lex["checkout"])
+    ]
+    if _flag(t, _EXPLICIT_CONFIRM) or any(p in norm for p in lex_confirm_phrases):
         result.intent = "confirm_order"
         return result
 
-    # --- Confirmation ---
-    if context.pending_confirmation and _is_confirm(t):
+    # --- Confirmation ("yes", "हाँ", "होय", "येस", "ओके", "han") ---
+    lex_yes = [w for lex in LEXICONS.values() for w in lex["yes"] if re.search(r'[\u0900-\u097F]', w)]
+    is_dev_yes = any(_has_devanagari_word(t, w) for w in lex_yes)
+    if context.pending_confirmation and (_is_confirm(t) or is_dev_yes):
         result.intent = "confirm_order"
         result.is_confirmation = True
         return result
+    if _is_confirm(t) or is_dev_yes:
+        result.is_confirmation = True
 
     # --- Allergy mention ---
     if _flag(t, _ALLERGY_PATTERNS):
         result.allergy_mentioned = True
         result.debug_note += " | allergy detected"
+
+    # --- Undo / Read cart / Order status / Remove item / Vague query ---
+    lower = t.lower()
+    if re.search(r'\b(undo|revert|wapas)\b', lower) or "मागे जा" in t:
+        result.intent = "undo"
+        return result
+
+    if re.search(r"\b(what'?s|what\s+is|show|read)\b.*\b(cart|order)\b", lower) or "कार्ट में क्या" in t:
+        result.intent = "read_cart"
+        return result
+
+    if re.search(r"\b(where'?s|where\s+is|track)\b.*\border\b|\border\s+status\b", lower):
+        result.intent = "order_status"
+        return result
+
+    m_rem_one = re.search(r'\b(?:remove|drop|minus)\s+(?:one|1)\s+(?:of\s+)?(.+)', lower)
+    if m_rem_one or "एक कम" in t or "एक हटाओ" in t:
+        rem_target = (
+            (_extract_dish(m_rem_one.group(1)) or m_rem_one.group(1).strip())
+            if m_rem_one
+            else (_extract_dish(t) or "")
+        )
+        result.intent = "remove_one"
+        result.remove_dish = rem_target
+        result.delta_quantity = -1
+        return result
+
+    m_rem = re.search(r'\b(?:forget|remove|delete|drop)\s+(?:the\s+)?(.+)', lower)
+    if m_rem or "हटाओ" in t or "काढून टाक" in t:
+        rem_text = m_rem.group(1) if m_rem else t
+        rem_dish = _extract_dish(rem_text) or rem_text.strip()
+        result.intent = "remove_item"
+        result.remove_dish = rem_dish
+        return result
+
+    # --- Relative quantity adjustments ("add one more", "double it", "एक और", "आणखी एक", "३ कर") ---
+    if re.search(r'\bdouble\s+it\b', lower):
+        result.intent = "double_qty"
+        return result
+
+    if re.search(r'\b(?:add\s+)?(?:one\s+more|another)\b', lower) or any(
+        p in t for p in ("एक और", "आणखी एक", "अजून एक")
+    ):
+        result.intent = "add_more"
+        result.delta_quantity = 1
+        result.dish_name = _extract_dish(t)
+        return result
+
+    if "दो और" in t or re.search(r'\b(?:add\s+)?(?:two|2)\s+more\b', lower):
+        result.intent = "add_more"
+        result.delta_quantity = 2
+        result.dish_name = _extract_dish(t)
+        return result
+
+    m_make = re.search(r'\b(?:make\s+it|change\s+to|set\s+to)\s+(\d+|one|two|three|four|five)\b', lower)
+    if m_make or re.search(r'^[\s]*([०-९\d]+)\s*कर\s*$', _normalize_digits(t)):
+        qty_val = _extract_quantity(t)
+        if qty_val is not None:
+            result.intent = "set_quantity"
+            result.quantity = qty_val
+            return result
+
+    # --- Sort preference ---
+    if re.search(r'\b(fastest|quickest|soonest|jaldi|fast)\b', lower):
+        result.sort_by = "fastest"
+    elif re.search(r'\b(best\s+rated|highest\s+rated|top\s+rated|best\s+rating)\b', lower):
+        result.sort_by = "rating"
+    elif re.search(r'\b(cheapest|lowest\s+price|sasta)\b', lower):
+        result.sort_by = "cheapest"
+
+    # --- Vague query disambiguation (only when no specific dish is found) ---
+    if not _extract_dish(t):
+        _VAGUE_PROMPTS = [
+            (r'\b(light|healthy|soup|salad|khichdi)\b', "Looking for something light? Try soup, salad, or raita — or tell me a dish name!"),
+            (r'\b(breakfast|nashta|morning)\b', "Want breakfast? Masala dosa, idli sambar, or dhokla are popular right now. Which one?"),
+            (r'\b(snack|snacks|evening|quick\s+bite)\b', "In the mood for snacks? Paneer frankie, dhokla, or french fries?"),
+            (r'\b(sweet|dessert|meetha)\b', "Craving something sweet? Shrikhand or tiramisu?"),
+        ]
+        for pat, prompt in _VAGUE_PROMPTS:
+            if re.search(pat, lower):
+                result.intent = "vague_query"
+                result.vague_suggestion = prompt
+                return result
 
     # --- Group order detection ---
     member_matches = list(_MEMBER_RE.finditer(t))
@@ -544,17 +699,28 @@ def _rule_based_extract(text: str, context: ConversationContext) -> IntentResult
         return result
 
     # --- Slots ---
-    result.dish_name = _extract_dish(t)
-    result.quantity = _extract_quantity(t)
-    result.address = _extract_address(t)
+    dish_source = _strip_budget_phrases(t)
+    result.dish_name = _extract_dish(dish_source)
     result.result_index = _extract_result_index(t)
+    # Only extract quantity if not a bare "1"/"2"/"3" or "number 2" selection;
+    # still supports "second one, two of them" via word numbers ("two").
+    if result.result_index is not None and re.search(r'\b(one|two|three|four|five)\b', t.lower()):
+        m_qty_word = re.search(r'\b(two|three|four|five)\b', t.lower())
+        word_vals = {"two": 2, "three": 3, "four": 4, "five": 5}
+        result.quantity = word_vals[m_qty_word.group(1)] if m_qty_word else None
+    elif result.result_index is None:
+        result.quantity = _extract_quantity(t)
+    result.address = _extract_address(t, current_address=context.current_address)
     result.budget_rupees = _extract_budget(t)
 
     # Fallback: if we have a dish but no address yet, treat this input as an address
     if result.address is None and _looks_like_address(t, context):
         result.address = t.strip()
 
-    if _flag(t, _VEG_PATTERNS) or any(w in t for w in _VEG_DEVANAGARI):
+    # Note: veg dish words ("veg biryani", "व्हेज", "वेज", "पनीर") enforce veg filter when not non-veg
+    if _flag(t, _VEG_PATTERNS) or any(w in t for w in _VEG_DEVANAGARI) or (
+        result.dish_name and ("veg" in result.dish_name or result.dish_name == "paneer")
+    ):
         result.prefer_veg = True
     elif (_flag(t, _NONVEG_PATTERNS) or any(w in t for w in _NONVEG_DEVANAGARI)) and not result.dish_name:
         result.prefer_veg = False
@@ -565,8 +731,12 @@ def _rule_based_extract(text: str, context: ConversationContext) -> IntentResult
             break
 
     # --- Intent classification ---
-    if result.result_index is not None and not result.dish_name:
+    if result.result_index is not None and (
+        not result.dish_name or result.dish_name == context.current_dish
+    ):
         result.intent = "select_result"
+    elif result.dish_name and _has_add_command(t) and not result.budget_rupees:
+        result.intent = "add_to_cart"
     elif result.dish_name and result.address:
         result.intent = "search"
     elif result.dish_name:
@@ -575,6 +745,14 @@ def _rule_based_extract(text: str, context: ConversationContext) -> IntentResult
         result.intent = "set_address"
     elif result.quantity and context.current_dish:
         result.intent = "set_quantity"
+    elif result.sort_by and context.current_dish:
+        result.intent = "search"
+    elif re.search(
+        r'\b(sorry|thank\s+you|thanks|i\s+am\s+mean|what\s+would\s+you\s+like)\b',
+        t,
+        re.IGNORECASE,
+    ):
+        result.intent = "chitchat"
     elif re.search(r'\b(hi|hello|hey|namaste|namaskar)\b', t, re.IGNORECASE) or any(
         _has_devanagari_word(t, g) for g in ("नमस्ते", "नमस्कार", "हाय", "हेलो")
     ):

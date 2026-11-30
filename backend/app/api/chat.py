@@ -42,6 +42,7 @@ class CartItemOut(BaseModel):
 
 class ChatResponse(BaseModel):
     session_id: str
+    lang: str = "en-IN"
     response_text: str
     search_results: list[dict]
     cart: list[CartItemOut]
@@ -77,10 +78,12 @@ def chat_turn(
         if db_session.status == SessionStatus.cancelled:
             raise HTTPException(status_code=400, detail="Session is cancelled")
 
-    # Rehydrate state
+    # Rehydrate state (merge with default_state so new keys never KeyError)
     if db_session.state_json:
         raw = json.loads(db_session.state_json)
-        state = ConversationState(**raw)
+        base = dict(default_state(session_id=sid, language=body.language or db_session.language))
+        base.update(raw)
+        state = ConversationState(**base)
     else:
         state = default_state(session_id=sid, language=body.language or db_session.language)
 
@@ -101,6 +104,7 @@ def chat_turn(
         db.commit()
         return ChatResponse(
             session_id=sid,
+            lang=state.get("language", "en-IN"),
             response_text="",
             search_results=state.get("search_results", []),
             cart=[
@@ -148,6 +152,7 @@ def chat_turn(
 
     return ChatResponse(
         session_id=sid,
+        lang=updated_state.get("language", "en-IN"),
         response_text=updated_state["response_text"],
         search_results=updated_state.get("search_results", []),
         cart=cart_out,

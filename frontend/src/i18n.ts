@@ -1,0 +1,476 @@
+import type { AppLanguage } from './types';
+
+export interface TourStepText {
+  target: string;
+  title: string;
+  body: string;
+}
+
+export interface UIStrings {
+  welcome: string;
+  offlineMode: string;
+  aiModePrefix: string;
+  backendDisconnected: string;
+  muteVoice: string;
+  unmuteVoice: string;
+  normalSpeed: string;
+  slowerSpeed: string;
+  newSession: string;
+  tourAria: string;
+  tour: string;
+  backToMealmate: string;
+  eyebrow: string;
+  headline: string;
+  speakingMicOpen: string;
+  speakingTapToInterrupt: string;
+  thinking: string;
+  listeningHandsFree: string;
+  listening: string;
+  stop: string;
+  outdatedOptions: string;
+  turnOffHandsFree: string;
+  speechLangAria: string;
+  placeholder: string;
+  foodRequestAria: string;
+  send: string;
+  hearingPrefix: string;
+  micHandsFreeHint: string;
+  micListeningHint: string;
+  handsFreeOpen: string;
+  suggestionChipsAria: string;
+  suggestionChips: string[];
+  locating: string;
+  locationActive: string;
+  useMyLocation: string;
+  closeAddresses: string;
+  addAddressesBtn: string;
+  myAddressesTitle: string;
+  labelPlaceholder: string;
+  notePlaceholder: string;
+  save: string;
+  prefsLabel: string;
+  vegOnly: string;
+  jain: string;
+  noOnionGarlic: string;
+  dataSource: string;
+  simulated: string;
+  liveSwiggyMcp: string;
+  swiggyConnected: string;
+  disconnect: string;
+  connectSwiggy: string;
+  liveCheckoutNote: string;
+  demoOutage: string;
+  swiggyDown: string;
+  swiggyUp: string;
+  demoOrderPlaced: string;
+  orderLabel: string;
+  noRealOrderNote: string;
+  swiggyOptionsTitle: string;
+  foundSuffix: string;
+  cheapest: string;
+  simulatedTag: string;
+  minUnit: string;
+  kmAway: string;
+  breakdown: string;
+  foodLabel: string;
+  delivery: string;
+  platformFee: string;
+  packaging: string;
+  taxGst: string;
+  discount: string;
+  selectOption: string;
+  simulatedResultsTitle: string;
+  simulatedResultsHint: string;
+  replaceCartPrompt: string;
+  confirmAddressPrompt: string;
+  yes: string;
+  keep: string;
+  change: string;
+  yourCart: string;
+  deliveringTo: string;
+  changeLink: string;
+  undo: string;
+  total: string;
+  itemsSuffix: string;
+  simulatedDemoCheckout: string;
+  selectAddressBelow: string;
+  placeBtn: string;
+  addHint: string;
+  confirmBtn: string;
+  cancelBtn: string;
+  noReal: string;
+  footerDisclaimer: string;
+  tourSteps: TourStepText[];
+}
+
+export const UI_STRINGS: Record<AppLanguage, UIStrings> = {
+  'en-IN': {
+    welcome: 'What would you like to eat?',
+    offlineMode: 'Key not set · offline mode',
+    aiModePrefix: 'AI mode',
+    backendDisconnected: 'Backend disconnected',
+    muteVoice: 'Mute assistant voice',
+    unmuteVoice: 'Unmute assistant voice',
+    normalSpeed: 'Normal speech speed',
+    slowerSpeed: 'Slower speech speed',
+    newSession: 'Start new session',
+    tourAria: 'How it works tour',
+    tour: 'Tour',
+    backToMealmate: 'BACK TO MEALMATE',
+    eyebrow: 'YOUR FOOD ASSISTANT',
+    headline: "TELL US WHAT YOU'RE HUNGRY FOR.",
+    speakingMicOpen: 'Speaking... (mic open — speak anytime to interrupt)',
+    speakingTapToInterrupt: 'Speaking... (tap mic or speak to interrupt)',
+    thinking: 'Thinking...',
+    listeningHandsFree: 'Hands-free mic open — speak naturally',
+    listening: 'Listening...',
+    stop: 'Stop',
+    outdatedOptions: 'Outdated options',
+    turnOffHandsFree: 'Turn off always-open voice mode',
+    speechLangAria: 'Speech recognition language',
+    placeholder: 'Type your food request...',
+    foodRequestAria: 'Food request',
+    send: 'SEND',
+    hearingPrefix: 'Hearing',
+    micHandsFreeHint: 'Hands-free mic open — speak naturally (auto-sends after pause)',
+    micListeningHint: 'Listening... speak naturally (auto-sends after pause)',
+    handsFreeOpen: 'Hands-free mic open',
+    suggestionChipsAria: 'Suggestion chips',
+    suggestionChips: [
+      'Veg biryani under 200',
+      'I want masala dosa',
+      'Paneer butter masala under 250',
+      'Add 2 veg biryani to cart',
+    ],
+    locating: 'Locating...',
+    locationActive: 'Location active',
+    useMyLocation: 'Use my location',
+    closeAddresses: 'Close addresses',
+    addAddressesBtn: '+ My addresses',
+    myAddressesTitle: 'My addresses (saved on this device only)',
+    labelPlaceholder: 'Label (e.g. Hostel)',
+    notePlaceholder: 'Optional street/room note',
+    save: 'Save',
+    prefsLabel: 'Prefs:',
+    vegOnly: 'Veg only',
+    jain: 'Jain',
+    noOnionGarlic: 'No onion-garlic',
+    dataSource: 'Data source:',
+    simulated: 'Simulated',
+    liveSwiggyMcp: 'Live Swiggy MCP',
+    swiggyConnected: 'Swiggy Connected',
+    disconnect: 'Disconnect',
+    connectSwiggy: 'Connect Swiggy (OAuth)',
+    liveCheckoutNote: 'Search & cart preview only — checkout stays simulated.',
+    demoOutage: 'Demo outage:',
+    swiggyDown: 'Swiggy down',
+    swiggyUp: 'Swiggy up',
+    demoOrderPlaced: 'DEMO ORDER PLACED',
+    orderLabel: 'Order',
+    noRealOrderNote: 'No real order or payment takes place. Simulated confirmation only.',
+    swiggyOptionsTitle: 'SWIGGY OPTIONS (SIMULATED)',
+    foundSuffix: 'found',
+    cheapest: 'CHEAPEST',
+    simulatedTag: 'SIMULATED',
+    minUnit: 'min',
+    kmAway: 'km away',
+    breakdown: 'Breakdown',
+    foodLabel: 'Food',
+    delivery: 'Delivery',
+    platformFee: 'Platform fee',
+    packaging: 'Packaging',
+    taxGst: 'Tax (GST)',
+    discount: 'Discount',
+    selectOption: 'SELECT OPTION',
+    simulatedResultsTitle: 'SIMULATED SWIGGY RESULTS',
+    simulatedResultsHint:
+      'Ask for a dish (and your delivery area like Hostel or Home) to see ranked Swiggy options with final prices here.',
+    replaceCartPrompt: 'Replace your current cart with the new restaurant?',
+    confirmAddressPrompt: 'Confirm delivery address?',
+    yes: 'Yes',
+    keep: 'Keep',
+    change: 'Change',
+    yourCart: 'YOUR CART',
+    deliveringTo: 'Delivering to:',
+    changeLink: '(change)',
+    undo: 'Undo',
+    total: 'Total',
+    itemsSuffix: 'item(s)',
+    simulatedDemoCheckout: 'SIMULATED DEMO CHECKOUT',
+    selectAddressBelow: 'Select an address below',
+    placeBtn: 'PLACE DEMO ORDER',
+    addHint: 'Add an item first',
+    confirmBtn: 'CONFIRM DEMO ORDER',
+    cancelBtn: 'CANCEL',
+    noReal: 'No real order or payment takes place.',
+    footerDisclaimer: 'All restaurants, dishes and prices are simulated. Not real Swiggy data.',
+    tourSteps: [
+      {
+        target: 'language',
+        title: '1. Speak or type in 3 languages',
+        body: 'Switch between English, हिन्दी, or मराठी — or speak naturally in Hinglish/Marathlish and MealMate auto-detects it.',
+      },
+      {
+        target: 'mic',
+        title: '2. Hands-free voice & barge-in',
+        body: 'Tap the mic once to keep it open. Speak naturally (auto-sends after a pause), or speak anytime while MealMate talks to interrupt.',
+      },
+      {
+        target: 'location',
+        title: '3. Prompts & location ranking',
+        body: 'Tap a sample prompt or Use my location (falls back to Hostel, Home, or Office) to rank nearby restaurants.',
+      },
+      {
+        target: 'datasource',
+        title: '4. Simulated vs Live Swiggy MCP',
+        body: 'Browse simulated Pune options with full fee breakdowns, or connect Swiggy OAuth for live search & cart preview. Checkout stays simulated.',
+      },
+    ],
+  },
+  'hi-IN': {
+    welcome: 'आप क्या खाना चाहेंगे?',
+    offlineMode: 'कुंजी सेट नहीं · ऑफ़लाइन मोड',
+    aiModePrefix: 'AI मोड',
+    backendDisconnected: 'बैकएंड कनेक्ट नहीं है',
+    muteVoice: 'सहायक आवाज़ म्यूट करें',
+    unmuteVoice: 'सहायक आवाज़ चालू करें',
+    normalSpeed: 'सामान्य बोलने की गति',
+    slowerSpeed: 'धीमी बोलने की गति',
+    newSession: 'नया सत्र शुरू करें',
+    tourAria: 'यह कैसे काम करता है टूर',
+    tour: 'टूर',
+    backToMealmate: 'मीलमेट पर वापस जाएं',
+    eyebrow: 'आपका फ़ूड असिस्टेंट',
+    headline: 'बताइए आपको क्या खाने का मन है।',
+    speakingMicOpen: 'बोल रहे हैं... (माइक चालू है — रोकने के लिए कभी भी बोलें)',
+    speakingTapToInterrupt: 'बोल रहे हैं... (रोकने के लिए माइक दबाएं या बोलें)',
+    thinking: 'सोच रहे हैं...',
+    listeningHandsFree: 'हैंड्स-फ़्री माइक चालू है — स्वाभाविक रूप से बोलें',
+    listening: 'सुन रहे हैं...',
+    stop: 'रोकें',
+    outdatedOptions: 'पुराने विकल्प',
+    turnOffHandsFree: 'ऑलवेज़-ओपन वॉइस मोड बंद करें',
+    speechLangAria: 'बोलने की पहचान भाषा',
+    placeholder: 'अपना ऑर्डर लिखें...',
+    foodRequestAria: 'खाने का अनुरोध',
+    send: 'भेजें',
+    hearingPrefix: 'सुनाई दिया',
+    micHandsFreeHint: 'हैंड्स-फ़्री माइक चालू — बोलें (रुकने पर अपने-आप भेजेगा)',
+    micListeningHint: 'सुन रहे हैं... बोलें (रुकने पर अपने-आप भेजेगा)',
+    handsFreeOpen: 'हैंड्स-फ़्री माइक चालू',
+    suggestionChipsAria: 'सुझाव प्रॉम्प्ट',
+    suggestionChips: [
+      'मुझे 150 के अंदर पनीर चाहिए',
+      '200 रुपये के अंदर वेज बिरयानी',
+      'मुझे मसाला डोसा चाहिए',
+      'कार्ट में दो बिरयानी जोड़ें',
+    ],
+    locating: 'लोकेशन ढूंढ रहे हैं...',
+    locationActive: 'लोकेशन सक्रिय',
+    useMyLocation: 'मेरी लोकेशन इस्तेमाल करें',
+    closeAddresses: 'पते बंद करें',
+    addAddressesBtn: '+ मेरे पते',
+    myAddressesTitle: 'मेरे पते (केवल इसी डिवाइस पर सहेजे गए)',
+    labelPlaceholder: 'लेबल (जैसे Hostel)',
+    notePlaceholder: 'गली/कमरे का नोट (वैकल्पिक)',
+    save: 'सहेजें',
+    prefsLabel: 'पसंद:',
+    vegOnly: 'सिर्फ़ वेज',
+    jain: 'जैन',
+    noOnionGarlic: 'बिना प्याज़-लहसुन',
+    dataSource: 'डेटा स्रोत:',
+    simulated: 'सिमुलेटेड',
+    liveSwiggyMcp: 'लाइव स्विगी MCP',
+    swiggyConnected: 'स्विगी कनेक्टेड',
+    disconnect: 'डिस्कनेक्ट',
+    connectSwiggy: 'स्विगी कनेक्ट करें (OAuth)',
+    liveCheckoutNote: 'केवल खोज और कार्ट पूर्वावलोकन — चेकआउट सिमुलेटेड रहेगा।',
+    demoOutage: 'डेमो आउटेज:',
+    swiggyDown: 'स्विगी बंद',
+    swiggyUp: 'स्विगी चालू',
+    demoOrderPlaced: 'डेमो ऑर्डर हो गया',
+    orderLabel: 'ऑर्डर',
+    noRealOrderNote: 'कोई असली ऑर्डर या पेमेंट नहीं होता है। केवल सिमुलेटेड पुष्टि।',
+    swiggyOptionsTitle: 'स्विगी विकल्प (सिमुलेटेड)',
+    foundSuffix: 'मिले',
+    cheapest: 'सबसे सस्ता',
+    simulatedTag: 'सिमुलेटेड',
+    minUnit: 'मिनट',
+    kmAway: 'किमी दूर',
+    breakdown: 'शुल्क विवरण',
+    foodLabel: 'खाना',
+    delivery: 'डिलीवरी',
+    platformFee: 'प्लेटफ़ॉर्म शुल्क',
+    packaging: 'पैकेजिंग',
+    taxGst: 'टैक्स (GST)',
+    discount: 'छूट',
+    selectOption: 'विकल्प चुनें',
+    simulatedResultsTitle: 'सिमुलेटेड स्विगी परिणाम',
+    simulatedResultsHint:
+      'अंतिम कीमतों के साथ रैंक किए गए स्विगी विकल्प देखने के लिए किसी डिश (और Hostel या Home जैसा डिलीवरी पता) के बारे में पूछें।',
+    replaceCartPrompt: 'क्या मौजूदा कार्ट को नए रेस्टोरेंट से बदलें?',
+    confirmAddressPrompt: 'डिलीवरी का पता कन्फर्म करें?',
+    yes: 'हाँ',
+    keep: 'रखें',
+    change: 'बदलें',
+    yourCart: 'आपका कार्ट',
+    deliveringTo: 'डिलीवरी पता:',
+    changeLink: '(बदलें)',
+    undo: 'वापस लें',
+    total: 'कुल',
+    itemsSuffix: 'आइटम',
+    simulatedDemoCheckout: 'सिमुलेटेड डेमो चेकआउट',
+    selectAddressBelow: 'नीचे से एक पता चुनें',
+    placeBtn: 'डेमो ऑर्डर करें',
+    addHint: 'पहले कोई आइटम जोड़ें',
+    confirmBtn: 'ऑर्डर कन्फर्म करें',
+    cancelBtn: 'रद्द करें',
+    noReal: 'कोई असली ऑर्डर या पेमेंट नहीं होता है।',
+    footerDisclaimer: 'सभी रेस्टोरेंट, डिश और कीमतें सिमुलेटेड हैं। यह असली स्विगी डेटा नहीं है।',
+    tourSteps: [
+      {
+        target: 'language',
+        title: '1. 3 भाषाओं में बोलें या लिखें',
+        body: 'English, हिन्दी या मराठी चुनें — या हिंग्लिश में स्वाभाविक रूप से बोलें, मीलमेट अपने-आप समझ जाएगा।',
+      },
+      {
+        target: 'mic',
+        title: '2. हैंड्स-फ़्री वॉइस और इंटरप्ट',
+        body: 'माइक को एक बार टैप करके खुला रखें। रुकने पर संदेश अपने-आप जाता है, या बोलते समय बीच में रोक सकते हैं।',
+      },
+      {
+        target: 'location',
+        title: '3. प्रॉम्प्ट और लोकेशन रैंकिंग',
+        body: 'कोई सैंपल प्रॉम्प्ट चुनें या मेरी लोकेशन इस्तेमाल करें (Hostel, Home या Office पर भी काम करता है)।',
+      },
+      {
+        target: 'datasource',
+        title: '4. सिमुलेटेड बनाम लाइव स्विगी MCP',
+        body: 'पूरे शुल्क विवरण के साथ सिमुलेटेड विकल्प देखें, या लाइव खोज के लिए स्विगी OAuth कनेक्ट करें।',
+      },
+    ],
+  },
+  'mr-IN': {
+    welcome: 'तुम्हाला काय खायचे आहे?',
+    offlineMode: 'की सेट नाही · ऑफलाइन मोड',
+    aiModePrefix: 'AI मोड',
+    backendDisconnected: 'बॅकएंड कनेक्ट नाही',
+    muteVoice: 'सहायक आवाज म्यूट करा',
+    unmuteVoice: 'सहायक आवाज चालू करा',
+    normalSpeed: 'सामान्य बोलण्याचा वेग',
+    slowerSpeed: 'हळू बोलण्याचा वेग',
+    newSession: 'नवीन सत्र सुरू करा',
+    tourAria: 'हे कसे काम करते टूर',
+    tour: 'टूर',
+    backToMealmate: 'मीलमेटवर परत जा',
+    eyebrow: 'तुमचा फूड असिस्टंट',
+    headline: 'तुम्हाला काय खायचे आहे ते सांगा.',
+    speakingMicOpen: 'बोलत आहे... (माइक चालू — थांबवण्यासाठी कधीही बोला)',
+    speakingTapToInterrupt: 'बोलत आहे... (थांबवण्यासाठी माइक दाबा किंवा बोला)',
+    thinking: 'विचार करत आहे...',
+    listeningHandsFree: 'हँड्स-फ्री माइक चालू — सहज बोला',
+    listening: 'ऐकत आहे...',
+    stop: 'थांबवा',
+    outdatedOptions: 'जुने पर्याय',
+    turnOffHandsFree: 'ऑलवेज-ओपन व्हॉइस मोड बंद करा',
+    speechLangAria: 'बोलण्याची ओळख भाषा',
+    placeholder: 'तुमची ऑर्डर टाइप करा...',
+    foodRequestAria: 'जेवणाची विनंती',
+    send: 'पाठवा',
+    hearingPrefix: 'ऐकू आले',
+    micHandsFreeHint: 'हँड्स-फ्री माइक चालू — बोला (थांबल्यावर आपोआप पाठवले जाईल)',
+    micListeningHint: 'ऐकत आहे... बोला (थांबल्यावर आपोआप पाठवले जाईल)',
+    handsFreeOpen: 'हँड्स-फ्री माइक चालू',
+    suggestionChipsAria: 'नमुना सूचना',
+    suggestionChips: [
+      'मला २०० रुपयांच्या आत व्हेज बिर्याणी हवी आहे',
+      '१५० रुपयांच्या आत पनीर हवे आहे',
+      'मला मसाला डोसा हवा आहे',
+      'कार्टमध्ये दोन बिर्याणी जोडा',
+    ],
+    locating: 'लोकेशन शोधत आहे...',
+    locationActive: 'लोकेशन सक्रिय',
+    useMyLocation: 'माझे लोकेशन वापरा',
+    closeAddresses: 'पत्ते बंद करा',
+    addAddressesBtn: '+ माझे पत्ते',
+    myAddressesTitle: 'माझे पत्ते (फक्त याच डिव्हाइसवर जतन)',
+    labelPlaceholder: 'लेबल (उदा. Hostel)',
+    notePlaceholder: 'रस्ता/खोलीची टीप (ऐच्छिक)',
+    save: 'जतन करा',
+    prefsLabel: 'आवड:',
+    vegOnly: 'फक्त व्हेज',
+    jain: 'जैन',
+    noOnionGarlic: 'कांदा-लसूण विरहित',
+    dataSource: 'डेटा स्रोत:',
+    simulated: 'सिमुलेटेड',
+    liveSwiggyMcp: 'लाइव्ह स्विगी MCP',
+    swiggyConnected: 'स्विगी कनेक्टेड',
+    disconnect: 'डिस्कनेक्ट',
+    connectSwiggy: 'स्विगी कनेक्ट करा (OAuth)',
+    liveCheckoutNote: 'फक्त शोध आणि कार्ट पाहण्यासाठी — चेकआउट सिमुलेटेड राहील.',
+    demoOutage: 'डेमो आउटेज:',
+    swiggyDown: 'स्विगी बंद',
+    swiggyUp: 'स्विगी चालू',
+    demoOrderPlaced: 'डेमो ऑर्डर झाली',
+    orderLabel: 'ऑर्डर',
+    noRealOrderNote: 'कोणतीही खरी ऑर्डर किंवा पेमेंट होत नाही. फक्त सिमुलेटेड पुष्टी.',
+    swiggyOptionsTitle: 'स्विगी पर्याय (सिमुलेटेड)',
+    foundSuffix: 'सापडले',
+    cheapest: 'सर्वात स्वस्त',
+    simulatedTag: 'सिमुलेटेड',
+    minUnit: 'मिनिटे',
+    kmAway: 'किमी दूर',
+    breakdown: 'खर्चाचा तपशील',
+    foodLabel: 'जेवण',
+    delivery: 'डिलिव्हरी',
+    platformFee: 'प्लॅटफॉर्म शुल्क',
+    packaging: 'पॅकेजिंग',
+    taxGst: 'कर (GST)',
+    discount: 'सवलत',
+    selectOption: 'पर्याय निवडा',
+    simulatedResultsTitle: 'सिमुलेटेड स्विगी परिणाम',
+    simulatedResultsHint:
+      'अंतिम किमतींसह रँक केलेले स्विगी पर्याय पाहण्यासाठी डिश (आणि Hostel किंवा Home सारखा डिलिव्हरी पत्ता) विचारा.',
+    replaceCartPrompt: 'सध्याच्या कार्टऐवजी नवीन रेस्टॉरंटचे आयटम ठेवायचे का?',
+    confirmAddressPrompt: 'डिलिव्हरीचा पत्ता नक्की करायचा का?',
+    yes: 'होय',
+    keep: 'ठेवा',
+    change: 'बदला',
+    yourCart: 'तुमचे कार्ट',
+    deliveringTo: 'डिलिव्हरी पत्ता:',
+    changeLink: '(बदला)',
+    undo: 'मागे घ्या',
+    total: 'एकूण',
+    itemsSuffix: 'आयटम',
+    simulatedDemoCheckout: 'सिमुलेटेड डेमो चेकआउट',
+    selectAddressBelow: 'खालीलपैकी एक पत्ता निवडा',
+    placeBtn: 'डेमो ऑर्डर करा',
+    addHint: 'आधी एखादा आयटम जोडा',
+    confirmBtn: 'ऑर्डर कन्फर्म करा',
+    cancelBtn: 'रद्द करा',
+    noReal: 'कोणतीही खरी ऑर्डर किंवा पेमेंट होत नाही.',
+    footerDisclaimer: 'सर्व रेस्टॉरंट, डिश आणि किमती सिमुलेटेड आहेत. हा खरा स्विगी डेटा नाही.',
+    tourSteps: [
+      {
+        target: 'language',
+        title: '1. ३ भाषांमध्ये बोला किंवा टाइप करा',
+        body: 'English, हिन्दी किंवा मराठी निवडा — किंवा सहज बोला, मीलमेट भाषा आपोआप ओळखते.',
+      },
+      {
+        target: 'mic',
+        title: '2. हँड्स-फ्री व्हॉइस आणि इंटरप्ट',
+        body: 'माइक एकदा दाबून चालू ठेवा. बोलून थांबल्यावर संदेश आपोआप जातो, किंवा बोलताना मध्येच थांबवता येते.',
+      },
+      {
+        target: 'location',
+        title: '3. सूचना आणि लोकेशन रँकिंग',
+        body: 'नमुना सूचना दाबा किंवा माझे लोकेशन वापरा (Hostel, Home किंवा Office वरही चालते).',
+      },
+      {
+        target: 'datasource',
+        title: '4. सिमुलेटेड आणि लाइव्ह स्विगी MCP',
+        body: 'पूर्ण शुल्कासह सिमुलेटेड पर्याय पहा, किंवा लाइव्ह शोधासाठी स्विगी OAuth कनेक्ट करा.',
+      },
+    ],
+  },
+};

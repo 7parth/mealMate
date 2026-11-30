@@ -1,18 +1,29 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   ChevronDown,
   ChevronUp,
+  HelpCircle,
+  Loader2,
   MapPin,
   Mic,
-  MicOff,
   RotateCcw,
   Send,
   Square,
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import SpotlightTour from '../components/SpotlightTour';
+import { UI_STRINGS } from '../i18n';
+import { useCartStore, usePrefsStore } from '../store/useMealMateStore';
+import {
+  detectLiveLanguage,
+  extractLiveBudget,
+  extractLiveDishQuery,
+  extractLiveOrdinal,
+  filterAndSortLiveItems,
+} from '../utils/liveMcpHelper';
 import {
   addSwiggyMcpCartItem,
   createSession,
@@ -29,7 +40,6 @@ import {
 } from '../api';
 import type {
   AppLanguage,
-  CartItem,
   ChatMessage,
   SearchResultItem,
   SwiggyMcpAddress,
@@ -41,35 +51,15 @@ import type {
 //   idle -> listening -> thinking -> speaking -> idle
 type VoiceState = 'idle' | 'listening' | 'thinking' | 'speaking';
 
-const SUGGESTION_CHIPS = [
-  'मला २०० रुपयांच्या आत व्हेज बिर्याणी हवी आहे',
-  'मुझे 150 के अंदर पनीर चाहिए',
-  'Veg biryani under 200',
-  'I want masala dosa',
-];
-
-const ADDRESS_CHIPS = ['Hostel', 'Home', 'Office'] as const;
+function hasOptionList(text: string): boolean {
+  return /(?:^|\n)\s*(?:1[.)]|1️⃣)\s+/.test(text);
+}
 
 const LANGUAGES: { code: AppLanguage; label: string }[] = [
   { code: 'en-IN', label: 'English' },
   { code: 'hi-IN', label: 'हिन्दी' },
   { code: 'mr-IN', label: 'मराठी' },
 ];
-
-const WELCOME_BY_LANG: Record<AppLanguage, string> = {
-  'en-IN':
-    'Tell me what you are hungry for, your budget, and your delivery area (e.g. Hostel, Home, or Office).',
-  'hi-IN':
-    'बताइए आप क्या खाना चाहेंगे, आपका बजट क्या है, और डिलीवरी का पता (जैसे हॉस्टल, घर या ऑफिस)।',
-  'mr-IN':
-    'तुम्हाला काय खायचे आहे, तुमचे बजेट आणि डिलिव्हरीचा पत्ता (उदा. होस्टेल, घर किंवा ऑफिस) सांगा.',
-};
-
-const PLACEHOLDER_BY_LANG: Record<AppLanguage, string> = {
-  'en-IN': 'Type your food request...',
-  'hi-IN': 'अपना ऑर्डर लिखें...',
-  'mr-IN': 'तुमची ऑर्डर टाइप करा...',
-};
 
 const getSpeechRecognitionCtor = () =>
   window.SpeechRecognition ?? window.webkitSpeechRecognition;
@@ -104,10 +94,47 @@ export function pickSpeechVoice(
   return null;
 }
 
+function getTimeGreetingHint(lang: AppLanguage): string {
+  const hr = new Date().getHours();
+  // Between 11 pm and 5 am: no time-based food suggestions
+  if (hr >= 23 || hr < 5) return '';
+  if (lang === 'hi-IN') {
+    return hr < 11
+      ? 'सुबह का नाश्ता: इडली या मसाला डोसा?'
+      : hr < 16
+      ? 'दोपहर का खाना: बिरयानी या थाली?'
+      : 'रात का खाना: पनीर या बिरयानी?';
+  }
+  if (lang === 'mr-IN') {
+    return hr < 11
+      ? 'सकाळचा नाश्ता: इडली किंवा मसाला डोसा?'
+      : hr < 16
+      ? 'दुपारचे जेवण: बिर्याणी किंवा थाळी?'
+      : 'रात्रीचे जेवण: पनीर किंवा बिर्याणी?';
+  }
+  return hr < 11
+    ? 'Good morning — idli sambar or masala dosa?'
+    : hr < 16
+    ? 'Lunchtime — veg biryani or thali?'
+    : 'Dinner time — paneer tikka, biryani or noodles?';
+}
+
+/** Strip emoji and markdown, and keep spoken TTS replies to 1-2 short sentences. */
+function stripForTTS(raw: string): string {
+  const noEmoji = raw
+    .replace(/[\p{Emoji_Presentation}\p{Extended_Pictographic}]/gu, '')
+    .replace(/[*_`#>•]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const sentences = noEmoji.split(/(?<=[.!?।])\s+/).filter(Boolean);
+  return sentences.slice(0, 2).join(' ').trim();
+}
+
 export default function AssistantPage() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const inputRef = useRef<HTMLInputElement>(null);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const chatLogRef = useRef<HTMLDivElement>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const recognitionRef = useRef<SpeechRecognition | null>(null);
   const silenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -123,7 +150,36 @@ export default function AssistantPage() {
   const vadIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const restartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const [language, setLanguage] = useState<AppLanguage>('en-IN');
+  const {
+    language,
+    setLanguage,
+    speechRate,
+    setSpeechRate,
+    vegOnly,
+    toggleVegOnly,
+    jain,
+    toggleJain,
+    noOnionGarlic,
+    toggleNoOnionGarlic,
+    usualAddress,
+    setUsualAddress,
+    savedAddresses,
+    addSavedAddress,
+  } = usePrefsStore();
+  const [confirmedAddress, setConfirmedAddress] = useState<string | null>(null);
+  const [showMyAddresses, setShowMyAddresses] = useState(false);
+  const [newAddrLabel, setNewAddrLabel] = useState('');
+  const [newAddrNote, setNewAddrNote] = useState('');
+  const [checkoutModalOpen, setCheckoutModalOpen] = useState(false);
+  const [pendingQuestionType, setPendingQuestionType] = useState<string | null>(null);
+
+  const { cart, results, pendingConfirm, setCartState, clearCartState } = useCartStore();
+  const t = UI_STRINGS[language];
+  const setResults = useCallback(
+    (next: SearchResultItem[]) => setCartState(useCartStore.getState().cart, next),
+    [setCartState]
+  );
+
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [llmProvider, setLlmProvider] = useState<string>('none');
   const [backendOnline, setBackendOnline] = useState<boolean>(true);
@@ -142,11 +198,42 @@ export default function AssistantPage() {
   const [locationStatus, setLocationStatus] = useState<'unsent' | 'pending' | 'granted' | 'denied'>('unsent');
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [results, setResults] = useState<SearchResultItem[]>([]);
-  const [cart, setCart] = useState<CartItem[]>([]);
-  const [pendingConfirm, setPendingConfirm] = useState(false);
   const [orderId, setOrderId] = useState<number | null>(null);
   const [expandedIdx, setExpandedIdx] = useState<number | null>(0);
+  const [tourStep, setTourStep] = useState<number | null>(() =>
+    searchParams.get('tour') === '1' ? 0 : null
+  );
+
+  // Sync ?tour=1 query param if navigated from landing page while mounted
+  useEffect(() => {
+    if (searchParams.get('tour') === '1') {
+      setTourStep(0);
+    }
+  }, [searchParams]);
+
+  // Escape closes tour; scroll active target into view
+  useEffect(() => {
+    if (tourStep === null) return;
+    const step = t.tourSteps[tourStep];
+    if (step) {
+      document
+        .querySelector(`[data-tour="${step.target}"]`)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeTour();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [tourStep]);
+
+  function closeTour() {
+    setTourStep(null);
+    if (searchParams.has('tour')) {
+      searchParams.delete('tour');
+      setSearchParams(searchParams, { replace: true });
+    }
+  }
 
   const updateVoiceState = useCallback((next: VoiceState) => {
     voiceStateRef.current = next;
@@ -170,7 +257,13 @@ export default function AssistantPage() {
     };
   }, []);
 
+  const ttsSafetyTimerRef = useRef<number | null>(null);
+
   const stopTTS = useCallback(() => {
+    if (ttsSafetyTimerRef.current) {
+      clearTimeout(ttsSafetyTimerRef.current);
+      ttsSafetyTimerRef.current = null;
+    }
     ttsSessionRef.current += 1;
     ttsAbortRef.current?.abort();
     ttsAbortRef.current = null;
@@ -299,10 +392,14 @@ export default function AssistantPage() {
         const session = await createSession(language);
         if (!cancelled) {
           setSessionId(session.session_id);
-          setMessages([{ role: 'assistant', text: WELCOME_BY_LANG[language] }]);
-          setResults([]);
-          setCart([]);
-          setPendingConfirm(false);
+          const hint = getTimeGreetingHint(language);
+          setMessages([
+            {
+              role: 'assistant',
+              text: hint ? `${UI_STRINGS[language].welcome}\n${hint}` : UI_STRINGS[language].welcome,
+            },
+          ]);
+          clearCartState();
           setOrderId(null);
         }
       } catch (err) {
@@ -322,11 +419,43 @@ export default function AssistantPage() {
   }, [language, stopTTS, stopRecognition, updateVoiceState]);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, []);
+
+  useEffect(() => {
+    const el = chatLogRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
   }, [messages]);
 
-  async function speakReply(text: string) {
-    const clean = text.trim();
+  // 15-second silence handling when hands-free mic is listening with no speech
+  useEffect(() => {
+    if (!alwaysOnMic || voiceState !== 'listening' || interimTranscript) return;
+    let closeTimer: ReturnType<typeof setTimeout> | null = null;
+    const promptTimer = setTimeout(() => {
+      if (alwaysOnMicRef.current && voiceStateRef.current === 'listening') {
+        setMessages((prev) => [
+          ...prev,
+          { role: 'assistant', text: 'Are you still there? Tap the mic anytime.' },
+        ]);
+        void speakReply('Are you still there?');
+        closeTimer = setTimeout(() => {
+          if (alwaysOnMicRef.current && voiceStateRef.current !== 'thinking') {
+            handleStopControl();
+          }
+        }, 8000);
+      }
+    }, 15000);
+    return () => {
+      clearTimeout(promptTimer);
+      if (closeTimer) clearTimeout(closeTimer);
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [alwaysOnMic, voiceState, interimTranscript]);
+
+  async function speakReply(text: string, rateOverride?: number, langOverride?: AppLanguage) {
+    const clean = stripForTTS(text);
     if (mutedRef.current || !clean) {
       if (voiceStateRef.current === 'thinking' || voiceStateRef.current === 'speaking') {
         updateVoiceState(alwaysOnMicRef.current ? 'listening' : 'idle');
@@ -334,6 +463,8 @@ export default function AssistantPage() {
       return;
     }
 
+    const rate = rateOverride ?? speechRate;
+    const activeLang = langOverride ?? language;
     stopTTS();
     const mySession = ttsSessionRef.current;
     const controller = new AbortController();
@@ -343,17 +474,25 @@ export default function AssistantPage() {
     updateVoiceState('speaking');
 
     const finishSpeaking = () => {
+      if (ttsSafetyTimerRef.current) {
+        clearTimeout(ttsSafetyTimerRef.current);
+        ttsSafetyTimerRef.current = null;
+      }
       if (ttsSessionRef.current === mySession && voiceStateRef.current === 'speaking') {
         updateVoiceState(alwaysOnMicRef.current ? 'listening' : 'idle');
       }
     };
 
-    const blob = await speakWithSarvam(clean, language, controller.signal);
+    const safetyMs = Math.max(3000, clean.length * 90 + 3000);
+    ttsSafetyTimerRef.current = window.setTimeout(finishSpeaking, safetyMs);
+
+    const blob = await speakWithSarvam(clean, activeLang, controller.signal);
     if (ttsSessionRef.current !== mySession || controller.signal.aborted) return;
 
     if (blob) {
       const url = URL.createObjectURL(blob);
       const audio = new Audio(url);
+      audio.playbackRate = rate;
       audioRef.current = audio;
       audio.onended = () => {
         URL.revokeObjectURL(url);
@@ -370,12 +509,13 @@ export default function AssistantPage() {
     if ('speechSynthesis' in window) {
       window.speechSynthesis.cancel();
       const utt = new SpeechSynthesisUtterance(clean);
-      const voice = pickSpeechVoice(voicesRef.current, language);
+      utt.rate = rate;
+      const voice = pickSpeechVoice(voicesRef.current, activeLang);
       if (voice) {
         utt.voice = voice;
         utt.lang = voice.lang;
       } else {
-        utt.lang = language;
+        utt.lang = activeLang;
       }
       utt.onend = finishSpeaking;
       utt.onerror = finishSpeaking;
@@ -699,18 +839,24 @@ export default function AssistantPage() {
     }
   }
 
-  async function handleAddLiveItem(item: SwiggyMcpMenuItem, quantity = 1) {
+  async function handleAddLiveItem(
+    item: SwiggyMcpMenuItem,
+    quantity = 1,
+    absolute = false,
+    replyLang?: AppLanguage
+  ) {
     if (!selectedAddressId || !item.restaurant_id || !item.menu_item_id) {
       setErrorMsg('Missing Swiggy address, restaurant ID, or menu item ID.');
       return;
     }
     setErrorMsg(null);
     updateVoiceState('thinking');
+
+    const existing = liveCart?.items?.find((c) => c.menu_item_id === item.menu_item_id);
+    const targetQty = Math.min(10, Math.max(1, absolute ? quantity : (existing?.quantity ?? 0) + quantity));
+    const capNote = (!absolute && (existing?.quantity ?? 0) + quantity > 10) ? ' (max 10 per item)' : '';
+
     const priceText = item.price !== undefined ? ` (₹${item.price})` : '';
-    setMessages((prev) => [
-      ...prev,
-      { role: 'assistant', text: `Adding ${quantity}× ${item.name}${priceText} to your cart...` },
-    ]);
     let spoke = false;
     try {
       const cartRes = await addSwiggyMcpCartItem({
@@ -718,21 +864,27 @@ export default function AssistantPage() {
         restaurantName: item.restaurant_name ?? 'Swiggy Restaurant',
         addressId: selectedAddressId,
         menuItemId: item.menu_item_id,
-        quantity,
+        quantity: targetQty,
       });
       const updated = cartRes.data ?? null;
       setLiveCart(updated);
       const totalText = updated?.pricing?.to_pay !== undefined
         ? ` Cart total: ₹${updated.pricing.to_pay}.` : '';
-      const reply = `Added ${quantity}× ${item.name}${priceText} from ${item.restaurant_name ?? 'Swiggy'} to your cart.${totalText} Checkout remains simulated.`;
+      const lang = replyLang ?? language;
+      const reply =
+        lang === 'hi-IN'
+          ? `${targetQty}× ${item.name} कार्ट में अपडेट हो गया${capNote}।${totalText} चेकआउट सिमुलेटेड है।`
+          : lang === 'mr-IN'
+          ? `${targetQty}× ${item.name} कार्टमध्ये अपडेट झाले${capNote}.${totalText} चेकआउट सिम्युलेटेड आहे.`
+          : `Added ${targetQty}× ${item.name}${priceText} from ${item.restaurant_name ?? 'Swiggy'} to your cart${capNote}.${totalText} Checkout remains simulated.`;
       setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
       spoke = true;
-      void speakReply(reply);
+      void speakReply(reply, undefined, lang);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to update Swiggy cart');
     } finally {
       if (!spoke && voiceStateRef.current === 'thinking') {
-        updateVoiceState('idle');
+        updateVoiceState(alwaysOnMicRef.current ? 'listening' : 'idle');
       }
     }
   }
@@ -753,6 +905,46 @@ export default function AssistantPage() {
 
     let spoke = false;
     try {
+      const lowerCmd = trimmed.toLowerCase();
+
+      // Local voice UX commands: repeat, slower, show breakdown
+      if (/\b(say\s+that\s+again|repeat|pardon)\b/.test(lowerCmd)) {
+        const lastText =
+          lastSpokenTextRef.current ||
+          messages.filter((m) => m.role === 'assistant').slice(-1)[0]?.text ||
+          UI_STRINGS[language].welcome;
+        setMessages((prev) => [...prev, { role: 'assistant', text: lastText }]);
+        spoke = true;
+        void speakReply(lastText);
+        return;
+      }
+
+      if (/\b(slower|speak\s+slowly|slow\s+down)\b/.test(lowerCmd)) {
+        setSpeechRate(0.75);
+        const lastText =
+          lastSpokenTextRef.current ||
+          messages.filter((m) => m.role === 'assistant').slice(-1)[0]?.text ||
+          UI_STRINGS[language].welcome;
+        setMessages((prev) => [
+          ...prev,
+          { role: 'assistant', text: `Speaking slower (0.75x): ${lastText}` },
+        ]);
+        spoke = true;
+        void speakReply(lastText, 0.75);
+        return;
+      }
+
+      if (/\b(show\s+(?:the\s+)?breakdown|price\s+breakdown)\b/.test(lowerCmd)) {
+        setExpandedIdx(0);
+        const reply = results.length
+          ? 'Opened the price breakdown on screen.'
+          : 'Ask for a dish first so I can show the price breakdown.';
+        setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
+        spoke = true;
+        void speakReply(reply);
+        return;
+      }
+
       if (liveMcpMode) {
         if (!mcpConnected) {
           setErrorMsg('Please connect Swiggy MCP first using the OAuth button.');
@@ -764,6 +956,7 @@ export default function AssistantPage() {
         }
 
         const lower = trimmed.toLowerCase();
+        const replyLang = detectLiveLanguage(trimmed, language);
 
         // 1. Check clear cart command
         if (/\b(clear|empty|flush)\b.*\bcart\b/.test(lower)) {
@@ -771,66 +964,155 @@ export default function AssistantPage() {
           return;
         }
 
-        // 2. Check ordinal selection from current results
-        const ordinalPatterns: [RegExp, number][] = [
-          [/\b(first|1st|one|option\s*1)\b/, 0],
-          [/\b(second|2nd|two|option\s*2)\b/, 1],
-          [/\b(third|3rd|three|option\s*3)\b/, 2],
-          [/\b(fourth|4th|four|option\s*4)\b/, 3],
-          [/\b(fifth|5th|five|option\s*5)\b/, 4],
-        ];
-        for (const [pat, idx] of ordinalPatterns) {
-          if (pat.test(lower) && liveResults[idx]) {
-            await handleAddLiveItem(liveResults[idx], 1);
+        // 2. Check "add one more" / "एक और" / "आणखी एक" on live cart
+        if (
+          /\b(?:add\s+)?(?:one\s+more|another)\b/.test(lower) ||
+          trimmed.includes('एक और') ||
+          trimmed.includes('आणखी एक')
+        ) {
+          const lastCartItem = liveCart?.items?.[liveCart.items.length - 1];
+          const matchedRes =
+            (lastCartItem &&
+              liveResults.find((r) => r.menu_item_id === lastCartItem.menu_item_id)) ||
+            (lastCartItem && liveCart?.restaurant
+              ? {
+                  name: lastCartItem.name,
+                  menu_item_id: lastCartItem.menu_item_id,
+                  restaurant_id: liveCart.restaurant.id,
+                  restaurant_name: liveCart.restaurant.name,
+                }
+              : liveResults[0]);
+          if (matchedRes) {
+            await handleAddLiveItem(matchedRes, 1, false, replyLang);
             spoke = true;
             return;
           }
         }
 
-        // 3. Strip filler words to get clean dish query, always show options first
-        const cleanedQuery = trimmed
-          .replace(/\b(please|can you|i want to|i'd like to|add|order|put|get me)\b/gi, '')
-          .replace(/\b(in|to|into)\s+(my\s+)?cart\b/gi, '')
-          .replace(/^(a|an|the|some)\s+/i, '')
-          .replace(/\s+/g, ' ')
-          .trim();
+        // 3. Check ordinal / position selection from current live results
+        const { index: ordIdx, quantity: ordQty } = extractLiveOrdinal(trimmed);
+        if (ordIdx !== null && liveResults.length > 0) {
+          const resolvedIdx = ordIdx === -1 ? Math.min(4, liveResults.length - 1) : ordIdx;
+          if (liveResults[resolvedIdx]) {
+            await handleAddLiveItem(liveResults[resolvedIdx], ordQty, false, replyLang);
+            spoke = true;
+            return;
+          }
+        }
 
-        const queryToSearch = cleanedQuery || trimmed;
+        // 4. Match by restaurant or dish name from already-shown liveResults
+        if (liveResults.length > 0 && lower.length >= 3) {
+          const byName = liveResults
+            .slice(0, 5)
+            .find(
+              (r) =>
+                (r.restaurant_name && lower.includes(r.restaurant_name.toLowerCase())) ||
+                (r.name && lower === r.name.toLowerCase())
+            );
+          if (byName) {
+            await handleAddLiveItem(byName, 1, false, replyLang);
+            spoke = true;
+            return;
+          }
+        }
 
-        // 4. Search live Swiggy menu and sort by lowest price, then highest rating
-        const liveRes = await searchSwiggyMcpMenu(queryToSearch, selectedAddressId);
-        if (controller.signal.aborted) return;
+        // 5. Extract canonical dish query + budget (no raw numbers or Hindi/Marathi filler sent to Swiggy)
+        const budget = extractLiveBudget(trimmed);
+        const { query: queryToSearch, canonicalTerms, isVague } = extractLiveDishQuery(trimmed);
 
-        const items = [...(liveRes.items ?? [])].sort((a, b) => {
-          const priceA = typeof a.price === 'number' ? a.price : Number.POSITIVE_INFINITY;
-          const priceB = typeof b.price === 'number' ? b.price : Number.POSITIVE_INFINITY;
-          if (priceA !== priceB) return priceA - priceB;
-          const ratingA = Number(a.rating) || 0;
-          const ratingB = Number(b.rating) || 0;
-          return ratingB - ratingA;
-        });
-        setLiveResults(items);
-
-        if (items.length === 0) {
-          const reply = `No live Swiggy menu items found for "${queryToSearch}".`;
+        // 6. Context retention: vague/gibberish ("food food") keeps existing liveResults
+        if (isVague && liveResults.length > 0) {
+          const header =
+            replyLang === 'hi-IN'
+              ? 'अभी भी ये विकल्प दिखा रहा हूँ। इनमें से एक चुनें, या कुछ नया बताएं:\n'
+              : replyLang === 'mr-IN'
+              ? 'अजूनही हेच पर्याय दाखवत आहे. यातील एक निवडा किंवा काहीतरी नवीन सांगा:\n'
+              : 'Still showing these options. Pick one, or tell me something new:\n';
+          const brief = liveResults
+            .slice(0, 3)
+            .map((item, idx) => `${idx + 1}. ${item.name} (${item.restaurant_name ?? 'Swiggy'}) — ₹${item.price ?? '?'}`)
+            .join('\n');
+          const reply = header + brief;
           setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
           spoke = true;
-          void speakReply(reply);
+          void speakReply(header.trim(), undefined, replyLang);
           return;
         }
 
-        const summaryLines = items.slice(0, 5).map((item, idx) => {
+        if (!queryToSearch) {
+          const askDish =
+            replyLang === 'hi-IN'
+              ? 'आप क्या खाना चाहेंगे?'
+              : replyLang === 'mr-IN'
+              ? 'तुम्हाला काय खायचे आहे?'
+              : 'What would you like to eat?';
+          setMessages((prev) => [...prev, { role: 'assistant', text: askDish }]);
+          spoke = true;
+          void speakReply(askDish, undefined, replyLang);
+          return;
+        }
+
+        // 7. Search live Swiggy menu, then filter by relevance + hard budget + sort by price & rating
+        const liveRes = await searchSwiggyMcpMenu(queryToSearch, selectedAddressId);
+        if (controller.signal.aborted) return;
+
+        const { within, nearestOver } = filterAndSortLiveItems(
+          liveRes.items ?? [],
+          canonicalTerms,
+          budget
+        );
+
+        if (within.length === 0 && nearestOver.length > 0 && budget !== null) {
+          setLiveResults(nearestOver);
+          const nearest = nearestOver[0];
+          const reply =
+            replyLang === 'hi-IN'
+              ? `₹${budget} के अंदर कुछ नहीं मिला; सबसे पास ${nearest.name} (${nearest.restaurant_name ?? 'Swiggy'}) ₹${nearest.price} का है। क्या इसे दिखाऊँ?`
+              : replyLang === 'mr-IN'
+              ? `₹${budget} च्या आत काही मिळाले नाही; सर्वात जवळचा ${nearest.name} (${nearest.restaurant_name ?? 'Swiggy'}) ₹${nearest.price} चा आहे. दाखवू का?`
+              : `Under ₹${budget} I found nothing; nearest is ${nearest.name} at ₹${nearest.price}. Show it?`;
+          setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
+          spoke = true;
+          void speakReply(reply, undefined, replyLang);
+          return;
+        }
+
+        setLiveResults(within);
+
+        if (within.length === 0) {
+          const reply =
+            replyLang === 'hi-IN'
+              ? `Swiggy पर "${queryToSearch}" के लिए कोई विकल्प नहीं मिला।`
+              : replyLang === 'mr-IN'
+              ? `Swiggy वर "${queryToSearch}" साठी कोणतेही पर्याय मिळाले नाहीत.`
+              : `No live Swiggy menu items found for "${queryToSearch}".`;
+          setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
+          spoke = true;
+          void speakReply(reply, undefined, replyLang);
+          return;
+        }
+
+        const summaryLines = within.slice(0, 5).map((item, idx) => {
           const price = item.price !== undefined ? ` — ₹${item.price}` : '';
           const rest = item.restaurant_name ? ` (${item.restaurant_name})` : '';
           return `${idx + 1}. ${item.name}${rest}${price}`;
         });
-        const reply = `Here are Swiggy options for "${queryToSearch}":\n${summaryLines.join(
-          '\n'
-        )}\nWhich one would you like to add? Say "first", "second", or click ADD TO LIVE CART →.`;
+        const reply =
+          replyLang === 'hi-IN'
+            ? `"${queryToSearch}" के लिए Swiggy विकल्प:\n${summaryLines.join('\n')}\nपहला, दूसरा बोलें या ADD TO LIVE CART पर क्लिक करें।`
+            : replyLang === 'mr-IN'
+            ? `"${queryToSearch}" साठी Swiggy पर्याय:\n${summaryLines.join('\n')}\nपहिला, दुसरा म्हणा किंवा ADD TO LIVE CART वर क्लिक करा.`
+            : `Here are Swiggy options for "${queryToSearch}":\n${summaryLines.join('\n')}\nWhich one would you like to add? Say "first", "second", or click ADD TO LIVE CART.`;
         setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
         spoke = true;
         void speakReply(
-          `Found ${items.length} options for ${queryToSearch}. Which one should I add to your cart?`
+          replyLang === 'hi-IN'
+            ? `${queryToSearch} के ${within.length} विकल्प मिले हैं। कौन सा जोड़ें?`
+            : replyLang === 'mr-IN'
+            ? `${queryToSearch} साठी ${within.length} पर्याय मिळाले आहेत. कोणता जोडू?`
+            : `Found ${within.length} options for ${queryToSearch}. Which one should I add?`,
+          undefined,
+          replyLang
         );
         return;
       }
@@ -853,14 +1135,26 @@ export default function AssistantPage() {
       if (controller.signal.aborted) return;
 
       setMessages((prev) => [...prev, { role: 'assistant', text: res.response_text }]);
-      setResults(res.search_results ?? []);
-      setCart(res.cart ?? []);
-      setPendingConfirm(Boolean(res.pending_confirmation));
+      setCartState(
+        res.cart ?? [],
+        res.search_results ?? [],
+        Boolean(res.pending_confirmation)
+      );
+      const snapAddr = res.state_snapshot?.current_address;
+      if (typeof snapAddr === 'string' && snapAddr.trim()) {
+        setConfirmedAddress(snapAddr);
+      }
+      const pq = res.state_snapshot?.pending_question as { type?: string } | null | undefined;
+      setPendingQuestionType(pq?.type ?? null);
+      if (res.pending_confirmation && (res.cart?.length ?? 0) > 0) {
+        setCheckoutModalOpen(true);
+      }
       if (res.order_placed && res.order_id) {
         setOrderId(res.order_id);
+        setCheckoutModalOpen(false);
       }
       spoke = true;
-      void speakReply(res.response_text);
+      void speakReply(res.response_text, undefined, res.lang);
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
         return;
@@ -896,10 +1190,14 @@ export default function AssistantPage() {
     try {
       const s = await createSession(language);
       setSessionId(s.session_id);
-      setMessages([{ role: 'assistant', text: WELCOME_BY_LANG[language] }]);
-      setResults([]);
-      setCart([]);
-      setPendingConfirm(false);
+      const hint = getTimeGreetingHint(language);
+      setMessages([
+        {
+          role: 'assistant',
+          text: hint ? `${UI_STRINGS[language].welcome}\n${hint}` : UI_STRINGS[language].welcome,
+        },
+      ]);
+      clearCartState();
       setOrderId(null);
       setDownPlatform(null);
     } catch (err) {
@@ -915,10 +1213,10 @@ export default function AssistantPage() {
   }[voiceState];
 
   const micIcon =
-    voiceState === 'listening' ? (
-      <MicOff size={20} />
-    ) : voiceState === 'speaking' || voiceState === 'thinking' ? (
-      <Mic size={20} />
+    voiceState === 'thinking' ? (
+      <Loader2 size={20} className="animate-spin" />
+    ) : voiceState === 'speaking' ? (
+      <Volume2 size={20} />
     ) : (
       <Mic size={20} />
     );
@@ -950,15 +1248,18 @@ export default function AssistantPage() {
             <span className="text-[10px] font-sans uppercase tracking-widest px-3 py-1 rounded-full bg-cream/15 text-cream/90">
               {backendOnline
                 ? llmProvider === 'none'
-                  ? 'Key not set · offline mode'
-                  : `AI mode: ${llmProvider}`
-                : 'Backend disconnected'}
+                  ? t.offlineMode
+                  : `${t.aiModePrefix}: ${llmProvider}`
+                : t.backendDisconnected}
             </span>
           </div>
 
           <div className="flex items-center gap-3">
             {/* Language switcher */}
-            <div className="flex items-center bg-cream/10 rounded-full p-1">
+            <div
+              data-tour="language"
+              className="flex items-center bg-cream/10 rounded-full p-1"
+            >
               {LANGUAGES.map((l) => (
                 <button
                   key={l.code}
@@ -978,7 +1279,7 @@ export default function AssistantPage() {
             <button
               type="button"
               onClick={handleToggleMute}
-              aria-label={muted ? 'Unmute assistant voice' : 'Mute assistant voice'}
+              aria-label={muted ? t.unmuteVoice : t.muteVoice}
               className="w-9 h-9 rounded-full bg-cream/10 hover:bg-cream/20 flex items-center justify-center transition-colors"
             >
               {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
@@ -986,11 +1287,34 @@ export default function AssistantPage() {
 
             <button
               type="button"
+              onClick={() => setSpeechRate(speechRate < 0.9 ? 1.0 : 0.75)}
+              aria-label={speechRate < 0.9 ? t.normalSpeed : t.slowerSpeed}
+              className={`px-2.5 h-9 rounded-full text-[11px] font-sans transition-colors ${
+                speechRate < 0.9
+                  ? 'bg-butter text-charcoal font-semibold'
+                  : 'bg-cream/10 hover:bg-cream/20 text-cream/85'
+              }`}
+            >
+              {speechRate < 0.9 ? '0.75x' : '1x'}
+            </button>
+
+            <button
+              type="button"
               onClick={handleResetSession}
-              aria-label="Start new session"
+              aria-label={t.newSession}
               className="w-9 h-9 rounded-full bg-cream/10 hover:bg-cream/20 flex items-center justify-center transition-colors"
             >
               <RotateCcw size={16} />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTourStep((prev) => (prev === null ? 0 : null))}
+              aria-label={t.tourAria}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-cream/10 hover:bg-cream/20 text-xs font-sans text-cream/90 transition-colors"
+            >
+              <HelpCircle size={14} />
+              <span>{t.tour}</span>
             </button>
 
             <button
@@ -999,22 +1323,22 @@ export default function AssistantPage() {
               className="flex items-center gap-1.5 text-xs font-sans uppercase tracking-widest text-cream/80 hover:text-cream transition-colors ml-2"
             >
               <ArrowLeft size={14} />
-              BACK TO MEALMATE
+              {t.backToMealmate}
             </button>
           </div>
         </div>
       </header>
 
       {/* ── Main two-column workspace ──────────────────────────────────────── */}
-      <main className="flex-1 page-content py-8 grid lg:grid-cols-2 gap-10 items-start">
+      <main className="flex-1 page-content py-8 pb-28 md:pb-8 grid lg:grid-cols-2 gap-10 items-start">
         {/* Left: Conversation + Input */}
         <section className="flex flex-col gap-5">
           <div>
             <p className="text-xs font-sans uppercase tracking-[0.22em] text-cream/65 mb-2">
-              YOUR FOOD ASSISTANT
+              {t.eyebrow}
             </p>
             <h1 className="font-serif text-3xl sm:text-4xl font-bold uppercase leading-tight">
-              TELL US WHAT YOU&apos;RE HUNGRY FOR.
+              {t.headline}
             </h1>
           </div>
 
@@ -1038,44 +1362,71 @@ export default function AssistantPage() {
                 <span>
                   {voiceState === 'speaking'
                     ? alwaysOnMic
-                      ? 'Speaking... (mic open — speak anytime to interrupt)'
-                      : 'Speaking... (tap mic or speak to interrupt)'
+                      ? t.speakingMicOpen
+                      : t.speakingTapToInterrupt
                     : voiceState === 'thinking'
-                    ? 'Thinking...'
+                    ? t.thinking
                     : alwaysOnMic
-                    ? 'Hands-free mic open — speak naturally'
-                    : 'Listening...'}
+                    ? t.listeningHandsFree
+                    : t.listening}
                 </span>
               </div>
               <button
                 type="button"
                 onClick={handleStopControl}
-                aria-label="Stop"
+                aria-label={t.stop}
                 className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-cream text-terracotta font-semibold uppercase tracking-wider text-[10px] hover:bg-butter transition-colors"
               >
                 <Square size={10} fill="currentColor" />
-                Stop
+                {t.stop}
               </button>
             </div>
           )}
 
           {/* Conversation log */}
           <div
+            ref={chatLogRef}
             aria-live="polite"
             className="bg-chocolate/35 border border-cream/15 rounded-2xl p-4 h-72 overflow-y-auto flex flex-col gap-3"
           >
-            {messages.map((m, idx) => (
-              <div
-                key={idx}
-                className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm font-sans whitespace-pre-line ${
-                  m.role === 'user'
-                    ? 'self-end bg-cream text-charcoal font-medium'
-                    : 'self-start bg-cream/15 text-cream'
-                }`}
-              >
-                {m.text}
-              </div>
-            ))}
+            {(() => {
+              const latestOptionMsgIdx = messages.reduce(
+                (last, msg, i) =>
+                  msg.role === 'assistant' && hasOptionList(msg.text) ? i : last,
+                -1
+              );
+              return messages.map((m, idx) => {
+                const isStaleOptions =
+                  m.role === 'assistant' &&
+                  hasOptionList(m.text) &&
+                  idx < latestOptionMsgIdx;
+                if (isStaleOptions) {
+                  const firstLine = m.text.split('\n')[0]?.trim() || '';
+                  return (
+                    <div
+                      key={idx}
+                      data-stale-options="true"
+                      className="max-w-[85%] self-start rounded-xl px-3 py-1.5 text-xs font-sans bg-cream/5 text-cream/50 italic truncate"
+                      title={m.text}
+                    >
+                      {t.outdatedOptions} — {firstLine}
+                    </div>
+                  );
+                }
+                return (
+                  <div
+                    key={idx}
+                    className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm font-sans whitespace-pre-line ${
+                      m.role === 'user'
+                        ? 'self-end bg-cream text-charcoal font-medium'
+                        : 'self-start bg-cream/15 text-cream'
+                    }`}
+                  >
+                    {m.text}
+                  </div>
+                );
+              });
+            })()}
             {interimTranscript && (
               <div className="self-end bg-cream/65 text-charcoal/80 rounded-2xl px-4 py-2 text-sm font-sans italic max-w-[85%]">
                 {interimTranscript}▌
@@ -1089,10 +1440,9 @@ export default function AssistantPage() {
                 <span className="w-1.5 h-1.5 rounded-full bg-cream/70 animate-bounce" />
                 <span className="w-1.5 h-1.5 rounded-full bg-cream/70 animate-bounce [animation-delay:120ms]" />
                 <span className="w-1.5 h-1.5 rounded-full bg-cream/70 animate-bounce [animation-delay:240ms]" />
-                <span className="ml-1 italic">Thinking...</span>
+                <span className="ml-1 italic">{t.thinking}</span>
               </div>
             )}
-            <div ref={messagesEndRef} />
           </div>
 
           {/* Input form */}
@@ -1104,8 +1454,11 @@ export default function AssistantPage() {
             className="flex flex-col gap-2"
           >
             <div className="flex items-center gap-3">
-              <div className="relative flex-shrink-0">
-                {(voiceState === 'listening' || alwaysOnMic) && (
+              <div
+                data-tour="mic"
+                className="relative flex-shrink-0 rounded-full"
+              >
+                {(voiceState === 'listening') && (
                   <span
                     className="absolute inset-0 rounded-full bg-cream/35 animate-pulse-ring"
                     aria-hidden="true"
@@ -1114,21 +1467,27 @@ export default function AssistantPage() {
                 <button
                   type="button"
                   onClick={handleMicPress}
-                  aria-label={alwaysOnMic ? 'Turn off always-open voice mode' : micLabel}
+                  aria-label={alwaysOnMic ? t.turnOffHandsFree : micLabel}
                   aria-pressed={alwaysOnMic}
                   className={`relative z-10 w-12 h-12 rounded-full flex items-center justify-center transition-colors ${micClass}`}
                 >
-                  {alwaysOnMic ? <MicOff size={20} /> : micIcon}
+                  {micIcon}
                 </button>
               </div>
+              <span
+                aria-label={t.speechLangAria}
+                className="text-[10px] font-sans uppercase tracking-wider px-2 py-1 rounded-full bg-cream/10 text-cream/85 border border-cream/20 flex-shrink-0"
+              >
+                {language}
+              </span>
 
               <input
                 ref={inputRef}
                 type="text"
                 value={inputValue}
                 onChange={(e) => setInputValue(e.target.value)}
-                placeholder={PLACEHOLDER_BY_LANG[language]}
-                aria-label="Food request"
+                placeholder={t.placeholder}
+                aria-label={t.foodRequestAria}
                 className="flex-1 bg-cream/10 border border-cream/30 text-cream placeholder-cream/45 rounded-full px-5 py-3 text-sm font-sans focus:outline-none focus:ring-2 focus:ring-butter"
               />
 
@@ -1137,7 +1496,7 @@ export default function AssistantPage() {
                 disabled={voiceState === 'thinking' || !inputValue.trim()}
                 className="bg-cream text-terracotta font-sans text-xs font-semibold uppercase tracking-widest px-5 py-3.5 rounded-full hover:bg-butter disabled:opacity-45 transition-colors flex items-center gap-2 flex-shrink-0"
               >
-                <span>SEND</span>
+                <span>{t.send}</span>
                 <Send size={14} />
               </button>
             </div>
@@ -1145,23 +1504,19 @@ export default function AssistantPage() {
             <div className="text-xs font-sans text-cream/75 italic min-h-4 pl-2">
               {voiceState === 'listening'
                 ? interimTranscript
-                  ? `Hearing: "${interimTranscript}"`
+                  ? `${t.hearingPrefix}: "${interimTranscript}"`
                   : alwaysOnMic
-                  ? 'Hands-free mic open — speak naturally (auto-sends after pause)'
-                  : 'Listening... speak naturally (auto-sends after pause)'
-                : voiceState === 'speaking'
-                ? alwaysOnMic
-                  ? 'Speaking... speak anytime to interrupt'
-                  : 'Speaking... tap mic to interrupt'
-                : alwaysOnMic
-                ? 'Hands-free mic open'
+                  ? t.micHandsFreeHint
+                  : t.micListeningHint
+                : voiceState === 'idle' && alwaysOnMic
+                ? t.handsFreeOpen
                 : ''}
             </div>
           </form>
 
           {/* Suggestion chips */}
-          <div className="flex flex-wrap gap-2" role="list" aria-label="Suggestion chips">
-            {SUGGESTION_CHIPS.map((chip) => (
+          <div className="flex flex-wrap gap-2" role="list" aria-label={t.suggestionChipsAria}>
+            {t.suggestionChips.map((chip) => (
               <button
                 key={chip}
                 type="button"
@@ -1178,7 +1533,10 @@ export default function AssistantPage() {
           </div>
 
           {/* Geolocation & Address fallback chips */}
-          <div className="flex flex-wrap items-center gap-2 text-xs font-sans">
+          <div
+            data-tour="location"
+            className="flex flex-wrap items-center gap-2 text-xs font-sans rounded-xl p-1"
+          >
             <button
               type="button"
               onClick={handleUseMyLocation}
@@ -1191,28 +1549,121 @@ export default function AssistantPage() {
             >
               <MapPin size={13} />
               {locationStatus === 'pending'
-                ? 'Locating...'
+                ? t.locating
                 : locationStatus === 'granted'
-                ? 'Location active'
-                : 'Use my location'}
+                ? t.locationActive
+                : t.useMyLocation}
             </button>
-            {ADDRESS_CHIPS.map((area) => (
+            {savedAddresses.map((addr) => (
               <button
-                key={area}
+                key={addr.label}
                 type="button"
-                onClick={() => void submitMessage(area)}
-                className="px-3 py-1.5 rounded-full border border-cream/25 bg-chocolate/40 text-cream/85 hover:bg-cream/15 transition-colors"
+                title={addr.note || addr.label}
+                onClick={() => {
+                  setUsualAddress(addr.label);
+                  void submitMessage(addr.note ? `${addr.label}: ${addr.note}` : addr.label);
+                }}
+                className={`px-3 py-1.5 rounded-full border transition-colors ${
+                  (confirmedAddress ?? usualAddress) === addr.label
+                    ? 'border-butter bg-butter/25 text-cream font-semibold'
+                    : 'border-cream/25 bg-chocolate/40 text-cream/85 hover:bg-cream/15'
+                }`}
               >
-                {area}
+                {addr.label}
               </button>
             ))}
+            <button
+              type="button"
+              onClick={() => setShowMyAddresses((v) => !v)}
+              className="px-3 py-1.5 rounded-full border border-dashed border-cream/35 text-cream/80 hover:bg-cream/10 transition-colors"
+            >
+              {showMyAddresses ? t.closeAddresses : t.addAddressesBtn}
+            </button>
+          </div>
+
+          {showMyAddresses && (
+            <div className="bg-chocolate/45 border border-cream/20 rounded-2xl p-3.5 flex flex-col gap-2 text-xs font-sans">
+              <p className="text-[10px] uppercase tracking-wider text-cream/70">
+                {t.myAddressesTitle}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <input
+                  type="text"
+                  value={newAddrLabel}
+                  onChange={(e) => setNewAddrLabel(e.target.value)}
+                  placeholder={t.labelPlaceholder}
+                  className="flex-1 min-w-[110px] bg-cream/10 border border-cream/25 rounded-full px-3 py-1.5 text-cream placeholder-cream/45 focus:outline-none"
+                />
+                <input
+                  type="text"
+                  value={newAddrNote}
+                  onChange={(e) => setNewAddrNote(e.target.value)}
+                  placeholder={t.notePlaceholder}
+                  className="flex-1 min-w-[150px] bg-cream/10 border border-cream/25 rounded-full px-3 py-1.5 text-cream placeholder-cream/45 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!newAddrLabel.trim()) return;
+                    addSavedAddress(newAddrLabel, newAddrNote);
+                    setNewAddrLabel('');
+                    setNewAddrNote('');
+                    setShowMyAddresses(false);
+                  }}
+                  className="px-4 py-1.5 rounded-full bg-butter text-charcoal font-semibold hover:opacity-90"
+                >
+                  {t.save}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Device-only dietary preferences (saved in localStorage) */}
+          <div className="flex flex-wrap items-center gap-2 text-[11px] font-sans">
+            <span className="uppercase tracking-wider text-cream/60">{t.prefsLabel}</span>
+            <button
+              type="button"
+              onClick={toggleVegOnly}
+              className={`px-2.5 py-1 rounded-full border transition-colors ${
+                vegOnly
+                  ? 'bg-lettuce text-cream border-lettuce font-semibold'
+                  : 'border-cream/25 text-cream/80 hover:bg-cream/10'
+              }`}
+            >
+              {t.vegOnly}
+            </button>
+            <button
+              type="button"
+              onClick={toggleJain}
+              className={`px-2.5 py-1 rounded-full border transition-colors ${
+                jain
+                  ? 'bg-lettuce text-cream border-lettuce font-semibold'
+                  : 'border-cream/25 text-cream/80 hover:bg-cream/10'
+              }`}
+            >
+              {t.jain}
+            </button>
+            <button
+              type="button"
+              onClick={toggleNoOnionGarlic}
+              className={`px-2.5 py-1 rounded-full border transition-colors ${
+                noOnionGarlic
+                  ? 'bg-lettuce text-cream border-lettuce font-semibold'
+                  : 'border-cream/25 text-cream/80 hover:bg-cream/10'
+              }`}
+            >
+              {t.noOnionGarlic}
+            </button>
           </div>
 
           {/* Data source mode: Simulated (default) vs Live Swiggy MCP (search & cart only) */}
-          <div className="bg-chocolate/35 border border-cream/15 rounded-2xl p-3.5 flex flex-col gap-2.5">
+          <div
+            data-tour="datasource"
+            className="bg-chocolate/35 border border-cream/15 rounded-2xl p-3.5 flex flex-col gap-2.5"
+          >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[11px] font-sans uppercase tracking-wider text-cream/75">
-                Data source:
+                {t.dataSource}
               </span>
               <div className="flex items-center bg-cream/10 rounded-full p-0.5 text-[11px] font-sans">
                 <button
@@ -1224,7 +1675,7 @@ export default function AssistantPage() {
                       : 'text-cream/80 hover:text-cream'
                   }`}
                 >
-                  Simulated
+                  {t.simulated}
                 </button>
                 <button
                   type="button"
@@ -1235,7 +1686,7 @@ export default function AssistantPage() {
                       : 'text-cream/80 hover:text-cream'
                   }`}
                 >
-                  Live Swiggy MCP
+                  {t.liveSwiggyMcp}
                 </button>
               </div>
             </div>
@@ -1245,7 +1696,7 @@ export default function AssistantPage() {
                 {mcpConnected ? (
                   <>
                     <span className="text-[10px] uppercase tracking-wider px-2.5 py-1 rounded-full bg-lettuce/90 text-cream font-semibold">
-                      Swiggy Connected
+                      {t.swiggyConnected}
                     </span>
                     {mcpAddresses.length > 0 && (
                       <select
@@ -1271,7 +1722,7 @@ export default function AssistantPage() {
                       onClick={() => void handleDisconnectSwiggyMcp()}
                       className="text-[11px] underline text-cream/75 hover:text-cream"
                     >
-                      Disconnect
+                      {t.disconnect}
                     </button>
                   </>
                 ) : (
@@ -1280,11 +1731,11 @@ export default function AssistantPage() {
                     onClick={() => void handleConnectSwiggyMcp()}
                     className="bg-butter text-charcoal font-semibold text-xs uppercase tracking-wider px-4 py-1.5 rounded-full hover:opacity-90 transition-opacity"
                   >
-                    Connect Swiggy (OAuth)
+                    {t.connectSwiggy}
                   </button>
                 )}
                 <span className="w-full text-[10px] text-cream/60">
-                  Search &amp; cart preview only — checkout stays simulated.
+                  {t.liveCheckoutNote}
                 </span>
               </div>
             )}
@@ -1292,7 +1743,7 @@ export default function AssistantPage() {
 
           {/* Demo platform outage toggle */}
           <div className="flex items-center gap-2 text-[11px] font-sans text-cream/70 pt-1">
-            <span className="uppercase tracking-wider">Demo outage:</span>
+            <span className="uppercase tracking-wider">{t.demoOutage}</span>
             <button
               type="button"
               onClick={() => handleToggleDownPlatform('swiggy')}
@@ -1302,7 +1753,7 @@ export default function AssistantPage() {
                   : 'border-cream/30 text-cream/80 hover:bg-cream/10'
               }`}
             >
-              Swiggy {downPlatform === 'swiggy' ? 'down' : 'up'}
+              {downPlatform === 'swiggy' ? t.swiggyDown : t.swiggyUp}
             </button>
           </div>
         </section>
@@ -1312,11 +1763,11 @@ export default function AssistantPage() {
           {orderId !== null && (
             <div className="bg-cream text-charcoal rounded-2xl p-6 shadow-xl border-2 border-lettuce">
               <p className="text-xs font-sans font-semibold uppercase tracking-widest text-lettuce mb-1">
-                DEMO ORDER PLACED
+                {t.demoOrderPlaced}
               </p>
-              <h2 className="font-serif text-3xl font-bold mb-2">Order #{orderId}</h2>
+              <h2 className="font-serif text-3xl font-bold mb-2">{t.orderLabel} #{orderId}</h2>
               <p className="text-sm font-sans text-charcoal/75">
-                No real order or payment takes place. Simulated confirmation only.
+                {t.noRealOrderNote}
               </p>
             </div>
           )}
@@ -1472,10 +1923,10 @@ export default function AssistantPage() {
             <div className="flex flex-col gap-3">
               <div className="flex items-center justify-between">
                 <p className="text-xs font-sans uppercase tracking-[0.2em] text-cream/75">
-                  SWIGGY OPTIONS (SIMULATED)
+                  {t.swiggyOptionsTitle}
                 </p>
                 <span className="text-[10px] font-sans uppercase tracking-wider bg-cream/15 px-2.5 py-1 rounded-full">
-                  {results.length} found
+                  {results.length} {t.foundSuffix}
                 </span>
               </div>
 
@@ -1492,21 +1943,21 @@ export default function AssistantPage() {
                           <span className="text-[10px] font-sans uppercase tracking-widest px-2 py-0.5 rounded-full bg-charcoal/10 text-charcoal font-semibold">
                             {item.platform}
                           </span>
-                          {idx === 0 && (
+                          {idx === 0 && results.length >= 2 && (
                             <span className="text-[10px] font-sans uppercase tracking-widest px-2 py-0.5 rounded-full bg-lettuce text-cream font-semibold">
-                              CHEAPEST
+                              {t.cheapest}
                             </span>
                           )}
                           <span className="text-[10px] font-sans uppercase tracking-wider text-charcoal/50">
-                            SIMULATED
+                            {t.simulatedTag}
                           </span>
                         </div>
                         <h3 className="font-serif text-xl font-bold">{item.dish}</h3>
                         <p className="text-xs font-sans text-charcoal/70">
-                          {item.restaurant} · {item.delivery_time_minutes} min · ★ {item.rating}
+                          {item.restaurant} · {item.delivery_time_minutes} {t.minUnit} · ★ {item.rating}
                           {typeof item.distance_km === 'number' && (
                             <span className="ml-2 text-terracotta font-medium">
-                              · {item.distance_km.toFixed(1)} km away
+                              · {item.distance_km.toFixed(1)} {t.kmAway}
                             </span>
                           )}
                         </p>
@@ -1519,7 +1970,7 @@ export default function AssistantPage() {
                           onClick={() => setExpandedIdx(isExpanded ? null : idx)}
                           className="inline-flex items-center gap-1 text-[11px] font-sans text-terracotta hover:underline mt-1"
                         >
-                          Breakdown
+                          {t.breakdown}
                           {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
                         </button>
                       </div>
@@ -1527,17 +1978,17 @@ export default function AssistantPage() {
 
                     {isExpanded && (
                       <div className="mt-4 pt-3 border-t border-charcoal/10 grid grid-cols-2 gap-y-1 text-xs font-sans text-charcoal/75">
-                        <span>Food ({item.quantity}×)</span>
+                        <span>{t.foodLabel} ({item.quantity}×)</span>
                         <span className="text-right">₹{item.items_total}</span>
-                        <span>Delivery</span>
+                        <span>{t.delivery}</span>
                         <span className="text-right">₹{item.delivery_fee}</span>
-                        <span>Platform fee</span>
+                        <span>{t.platformFee}</span>
                         <span className="text-right">₹{item.platform_fee}</span>
-                        <span>Packaging</span>
+                        <span>{t.packaging}</span>
                         <span className="text-right">₹{item.packaging_fee}</span>
-                        <span>Tax (GST)</span>
+                        <span>{t.taxGst}</span>
                         <span className="text-right">₹{item.tax}</span>
-                        <span>Discount</span>
+                        <span>{t.discount}</span>
                         <span className="text-right text-lettuce">-₹{item.coupon_discount}</span>
                       </div>
                     )}
@@ -1547,7 +1998,7 @@ export default function AssistantPage() {
                       onClick={() => void submitMessage(['first', 'second', 'third'][idx] ?? 'first')}
                       className="mt-4 w-full bg-terracotta text-cream font-sans text-xs font-semibold uppercase tracking-widest py-3 rounded-full hover:bg-chocolate transition-colors"
                     >
-                      SELECT OPTION {idx + 1} →
+                      {t.selectOption} {idx + 1} →
                     </button>
                   </div>
                 );
@@ -1556,68 +2007,264 @@ export default function AssistantPage() {
           ) : (
             <div className="bg-chocolate/30 border border-cream/15 rounded-2xl p-8 text-center">
               <p className="text-xs font-sans uppercase tracking-widest text-cream/60 mb-2">
-                SIMULATED SWIGGY RESULTS
+                {t.simulatedResultsTitle}
               </p>
               <p className="text-sm font-sans text-cream/80">
-                Ask for a dish (and your delivery area like Hostel or Home) to see
-                ranked Swiggy options with final prices here.
+                {t.simulatedResultsHint}
               </p>
             </div>
           )}
 
-          {/* Cart + Confirm */}
-          {cart.length > 0 && (
+          {/* Quick Yes/Keep or Address-Confirm action buttons when pending_question is active */}
+          {(pendingQuestionType === 'replace_cart' || pendingQuestionType === 'confirm_address') && (
+            <div className="bg-chocolate/70 border border-butter/60 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+              <span className="text-xs font-sans text-cream">
+                {pendingQuestionType === 'replace_cart'
+                  ? t.replaceCartPrompt
+                  : t.confirmAddressPrompt}
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void submitMessage('yes')}
+                  className="min-h-[44px] px-5 py-2 rounded-full bg-lettuce text-cream text-xs font-sans font-semibold uppercase tracking-wider hover:opacity-90"
+                >
+                  {t.yes}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    pendingQuestionType === 'replace_cart'
+                      ? void submitMessage('keep')
+                      : setShowMyAddresses(true)
+                  }
+                  className="min-h-[44px] px-5 py-2 rounded-full border border-cream/35 text-cream text-xs font-sans font-semibold uppercase tracking-wider hover:bg-cream/10"
+                >
+                  {pendingQuestionType === 'replace_cart' ? t.keep : t.change}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Cart + Always-visible PLACE DEMO ORDER */}
+          {!liveMcpMode && (
             <div className="bg-cream text-charcoal rounded-2xl p-5 shadow-lg">
-              <p className="text-xs font-sans font-semibold uppercase tracking-widest text-terracotta mb-3">
-                YOUR CART
-              </p>
-              <div className="flex flex-col gap-2">
-                {cart.map((c, i) => (
-                  <div
-                    key={`${c.listing_id}-${i}`}
-                    className="flex items-center justify-between text-sm font-sans py-1.5 border-b border-charcoal/10 last:border-none"
+              <div className="flex items-center justify-between mb-3">
+                <div>
+                  <p className="text-xs font-sans font-semibold uppercase tracking-widest text-terracotta">
+                    {t.yourCart}
+                  </p>
+                  {confirmedAddress && (
+                    <p className="text-xs font-sans text-charcoal/70 mt-0.5">
+                      {t.deliveringTo} <span className="font-semibold">{confirmedAddress}</span>{' '}
+                      <button
+                        type="button"
+                        onClick={() => setShowMyAddresses(true)}
+                        className="underline text-terracotta hover:opacity-80"
+                      >
+                        {t.changeLink}
+                      </button>
+                    </p>
+                  )}
+                </div>
+                {cart.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void submitMessage('undo')}
+                    className="text-[11px] font-sans uppercase tracking-wider text-terracotta hover:underline"
                   >
-                    <div>
-                      <p className="font-semibold">
-                        {c.quantity}× {c.dish_name}
-                      </p>
-                      <p className="text-xs text-charcoal/65">
-                        {c.restaurant_name} · {c.platform}
-                      </p>
-                    </div>
-                    <span className="font-serif font-bold text-base">
-                      ₹{c.grand_total_rupees}
-                    </span>
-                  </div>
-                ))}
+                    {t.undo}
+                  </button>
+                )}
               </div>
 
-              {pendingConfirm && (
-                <div className="mt-4 flex gap-3">
-                  <button
-                    type="button"
-                    onClick={() => void submitMessage('yes, confirm')}
-                    className="flex-1 bg-lettuce text-cream font-sans text-xs font-semibold uppercase tracking-widest py-3 rounded-full hover:opacity-90 transition-opacity"
-                  >
-                    CONFIRM DEMO ORDER
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void submitMessage('cancel')}
-                    className="px-5 border border-charcoal/25 text-charcoal font-sans text-xs font-semibold uppercase tracking-widest py-3 rounded-full hover:bg-charcoal/5 transition-colors"
-                  >
-                    CANCEL
-                  </button>
+              {cart.length > 0 ? (
+                <div className="flex flex-col gap-2">
+                  {cart.map((c, i) => (
+                    <div
+                      key={`${c.listing_id}-${i}`}
+                      className="flex items-center justify-between gap-2 text-sm font-sans py-1.5 border-b border-charcoal/10 last:border-none"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="font-semibold truncate">
+                          {c.quantity}× {c.dish_name}
+                        </p>
+                        <p className="text-xs text-charcoal/65 truncate">
+                          {c.restaurant_name} · {c.platform}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          aria-label={`Decrease ${c.dish_name} quantity`}
+                          onClick={() => void submitMessage(`remove one ${c.dish_name}`)}
+                          className="w-8 h-8 rounded-full border border-charcoal/25 text-charcoal font-bold flex items-center justify-center hover:bg-charcoal/10"
+                        >
+                          −
+                        </button>
+                        <span className="w-5 text-center text-xs font-semibold">{c.quantity}</span>
+                        <button
+                          type="button"
+                          aria-label={`Increase ${c.dish_name} quantity`}
+                          disabled={c.quantity >= 10}
+                          onClick={() => void submitMessage(`add one more ${c.dish_name}`)}
+                          className="w-8 h-8 rounded-full border border-charcoal/25 text-charcoal font-bold flex items-center justify-center hover:bg-charcoal/10 disabled:opacity-40"
+                        >
+                          +
+                        </button>
+                      </div>
+                      <span className="font-serif font-bold text-base ml-1">
+                        ₹{c.grand_total_rupees}
+                      </span>
+                    </div>
+                  ))}
                 </div>
+              ) : (
+                <p className="text-xs font-sans text-charcoal/60 py-2">
+                  {t.addHint}
+                </p>
               )}
+
+              {/* Sticky desktop checkout footer inside cart panel */}
+              <div className="sticky bottom-3 mt-4 pt-3 border-t border-charcoal/15 bg-cream">
+                <div className="flex items-center justify-between text-sm font-sans mb-2.5">
+                  <span className="text-charcoal/75">{t.total}</span>
+                  <span className="font-serif font-bold text-lg">
+                    ₹{cart.reduce((sum, c) => sum + c.grand_total_rupees, 0).toFixed(0)}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  disabled={cart.length === 0}
+                  onClick={() => setCheckoutModalOpen(true)}
+                  className="w-full min-h-[44px] bg-lettuce text-cream font-sans text-xs font-semibold uppercase tracking-widest py-3 rounded-full hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity"
+                >
+                  {t.placeBtn}
+                </button>
+              </div>
             </div>
           )}
         </section>
       </main>
 
+      {/* Mobile sticky bottom checkout bar (always reachable on 390px viewports) */}
+      {!liveMcpMode && (
+        <div className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-chocolate/95 backdrop-blur-md border-t border-cream/20 px-4 py-2.5 flex items-center justify-between gap-3">
+          <div className="text-xs font-sans text-cream">
+            <span className="font-semibold">
+              {cart.reduce((sum, c) => sum + c.quantity, 0)} {t.itemsSuffix}
+            </span>{' '}
+            ·{' '}
+            <span className="font-serif font-bold text-sm">
+              ₹{cart.reduce((sum, c) => sum + c.grand_total_rupees, 0).toFixed(0)}
+            </span>
+          </div>
+          <button
+            type="button"
+            disabled={cart.length === 0}
+            onClick={() => setCheckoutModalOpen(true)}
+            className="min-h-[44px] px-5 bg-lettuce text-cream font-sans text-xs font-semibold uppercase tracking-widest rounded-full hover:opacity-90 disabled:opacity-40"
+          >
+            {t.placeBtn}
+          </button>
+        </div>
+      )}
+
+      {/* Demo Order Confirmation Modal */}
+      {checkoutModalOpen && cart.length > 0 && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={t.confirmBtn}
+          className="fixed inset-0 z-50 bg-charcoal/70 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div className="bg-cream text-charcoal rounded-2xl p-6 max-w-md w-full shadow-2xl border-2 border-butter">
+            <p className="text-[10px] font-sans uppercase tracking-widest text-terracotta font-semibold mb-1">
+              {t.simulatedDemoCheckout}
+            </p>
+            <h2 className="font-serif text-2xl font-bold mb-3">
+              {cart[0]?.restaurant_name}
+            </h2>
+            <div className="flex flex-col gap-1.5 border-y border-charcoal/15 py-3 mb-3 text-sm font-sans">
+              {cart.map((c, i) => (
+                <div key={`${c.listing_id}-modal-${i}`} className="flex justify-between">
+                  <span>
+                    {c.quantity}× {c.dish_name}
+                  </span>
+                  <span className="font-semibold">₹{c.grand_total_rupees}</span>
+                </div>
+              ))}
+            </div>
+            <div className="text-xs font-sans text-charcoal/80 mb-3">
+              <p className="font-semibold mb-1">
+                {t.deliveringTo} {confirmedAddress || t.selectAddressBelow}
+              </p>
+              {!confirmedAddress && (
+                <div className="flex flex-wrap gap-1.5 mt-1">
+                  {savedAddresses.map((a) => (
+                    <button
+                      key={a.label}
+                      type="button"
+                      onClick={() => {
+                        setConfirmedAddress(a.label);
+                        setUsualAddress(a.label);
+                        void submitMessage(a.label);
+                      }}
+                      className="px-3 py-1 rounded-full border border-terracotta text-terracotta text-xs hover:bg-terracotta/10"
+                    >
+                      {a.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="flex items-center justify-between font-serif text-lg font-bold mb-2">
+              <span>{t.total}</span>
+              <span>₹{cart.reduce((sum, c) => sum + c.grand_total_rupees, 0).toFixed(0)}</span>
+            </div>
+            <p className="text-[11px] font-sans text-charcoal/65 mb-4">
+              {t.noReal}
+            </p>
+            <div className="flex gap-3">
+              <button
+                type="button"
+                disabled={!confirmedAddress}
+                onClick={async () => {
+                  if (!pendingConfirm) {
+                    await submitMessage('confirm order');
+                  }
+                  await submitMessage('yes, confirm');
+                  setCheckoutModalOpen(false);
+                }}
+                className="flex-1 min-h-[44px] bg-lettuce text-cream font-sans text-xs font-semibold uppercase tracking-widest rounded-full hover:opacity-90 disabled:opacity-45"
+              >
+                {t.confirmBtn}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCheckoutModalOpen(false);
+                  void submitMessage('cancel');
+                }}
+                className="min-h-[44px] px-5 border border-charcoal/25 text-charcoal font-sans text-xs font-semibold uppercase tracking-widest rounded-full hover:bg-charcoal/5"
+              >
+                {t.cancelBtn}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <SpotlightTour
+        steps={t.tourSteps}
+        currentStep={tourStep}
+        onStepChange={setTourStep}
+        onClose={closeTour}
+      />
+
       <footer className="px-6 py-4 text-center border-t border-cream/10">
         <p className="text-xs font-sans text-cream/55">
-          All restaurants, dishes and prices are simulated. Not real Swiggy data.
+          {t.footerDisclaimer}
         </p>
       </footer>
     </div>

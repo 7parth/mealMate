@@ -90,6 +90,26 @@ RESTAURANTS: list[dict] = [
                 },
             },
             {
+                "name": "Paneer Butter Masala",
+                "description": "Soft paneer cubes simmered in rich tomato-butter gravy.",
+                "diet_type": DietType.veg,
+                "spice_level": SpiceLevel.mild,
+                "base_price": 115,
+                "listings": {
+                    "swiggy": {"price": 115, "delivery": 15, "platform": 5, "packaging": 5, "coupon": 0, "time": 28},
+                },
+            },
+            {
+                "name": "Veg Biryani",
+                "description": "Aromatic basmati rice cooked with spiced seasonal vegetables.",
+                "diet_type": DietType.veg,
+                "spice_level": SpiceLevel.medium,
+                "base_price": 155,
+                "listings": {
+                    "swiggy": {"price": 155, "delivery": 20, "platform": 5, "packaging": 8, "coupon": 15, "time": 32},
+                },
+            },
+            {
                 "name": "Chicken Biryani",
                 "description": "Fragrant basmati rice layered with spiced chicken.",
                 "diet_type": DietType.non_veg,
@@ -557,6 +577,26 @@ RESTAURANTS: list[dict] = [
                 "listings": {
                     "swiggy": {"price": 200, "delivery": 35, "platform": 6, "packaging": 12, "coupon": 20, "time": 50},
                     "zomato": {"price": 210, "delivery": 30, "platform": 8, "packaging": 12, "coupon": 0,  "time": 45},
+                },
+            },
+            {
+                "name": "Chicken Biryani",
+                "description": "Hyderabadi spiced chicken layered with saffron basmati rice.",
+                "diet_type": DietType.non_veg,
+                "spice_level": SpiceLevel.hot,
+                "base_price": 290,
+                "listings": {
+                    "swiggy": {"price": 295, "delivery": 25, "platform": 6, "packaging": 12, "coupon": 20, "time": 38},
+                },
+            },
+            {
+                "name": "Paneer Biryani",
+                "description": "Dum-cooked basmati rice with marinated paneer cubes.",
+                "diet_type": DietType.veg,
+                "spice_level": SpiceLevel.medium,
+                "base_price": 175,
+                "listings": {
+                    "swiggy": {"price": 175, "delivery": 20, "platform": 5, "packaging": 8, "coupon": 0, "time": 35},
                 },
             },
         ],

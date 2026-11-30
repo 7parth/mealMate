@@ -295,7 +295,7 @@ export default function LandingPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => jumpToProgress(0.44)}
+                    onClick={() => navigate('/assistant?tour=1')}
                     className="inline-flex items-center gap-3 border border-cream/45 text-cream font-sans text-xs font-semibold uppercase tracking-widest px-7 py-4 rounded-full hover:bg-cream/10 transition-colors"
                   >
                     LEARN HOW IT WORKS
