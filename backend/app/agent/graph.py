@@ -132,6 +132,22 @@ def run_turn(
     pq = state.get("pending_question")
     lang = state.get("language", "en-IN")
 
+    # Deterministic address rescue when an address question is pending (guards LLM returning confirm_order/unknown without address)
+    if (
+        pq
+        and pq.get("type") in ("address", "confirm_address")
+        and intent is not None
+        and not intent.dish_name
+        and not intent.address
+    ):
+        from app.agent.llm import _extract_address as _det_addr
+        det_addr = _det_addr(user_message, current_address=state.get("current_address"))
+        if det_addr:
+            intent.address = det_addr
+            if intent.intent in ("confirm_order", "unknown", "chitchat", "greeting"):
+                intent.intent = "set_address"
+                intent.is_confirmation = False
+
     if allergy:
         result_updates = node_allergy_disclaimer(state, db)
 

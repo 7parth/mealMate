@@ -101,3 +101,37 @@ class TestFix3AddressOnlyFromKnownList:
         state["current_address"] = "वेस्ट बिरयानी के लिए"
         s = run_turn(state, "hello", db=None)  # type: ignore[arg-type]
         assert s["current_address"] is None
+
+    def test_address_switch_hostel_to_office_even_if_llm_omits_address(self, monkeypatch):
+        from app.agent.llm import IntentResult
+        import app.agent.graph as graph_mod
+
+        # Simulate an LLM returning confirm_order without extracting address="Office"/"Hostel"
+        monkeypatch.setattr(
+            graph_mod,
+            "node_extract_intent",
+            lambda state, db: {"_intent": IntentResult(intent="confirm_order"), "_allergy": False},
+        )
+
+        state = default_state(language="en-IN")
+        state["cart"] = [
+            {
+                "listing_id": 10,
+                "platform": "swiggy",
+                "dish_name": "Veg Biryani",
+                "restaurant_name": "Test Kitchen",
+                "quantity": 1,
+                "grand_total_paise": 15000,
+            }
+        ]
+        state["pending_question"] = {"type": "address", "resume_intent": "confirm_order"}
+
+        s1 = run_turn(state, "hostel", db=None)  # type: ignore[arg-type]
+        assert s1["pending_question"]["type"] == "confirm_address"
+        assert s1["pending_question"]["address"] == "Hostel"
+        assert "Hostel" in s1["response_text"]
+
+        s2 = run_turn(s1, "office", db=None)  # type: ignore[arg-type]
+        assert s2["pending_question"]["type"] == "confirm_address"
+        assert s2["pending_question"]["address"] == "Office"
+        assert "Office" in s2["response_text"]
