@@ -1,0 +1,18 @@
+{
+  "name": "mealmate-backend",
+  "version": "1.0.0",
+  "description": "MealMate backend – Node 20 + Express, ES modules",
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test src/tests/*.test.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

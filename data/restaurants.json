@@ -1,0 +1,16 @@
+[
+  {
+    "id": "r1",
+    "name": "Spice Garden",
+    "cuisine": "Indian",
+    "location": "Pune",
+    "rating": 4.2
+  },
+  {
+    "id": "r2",
+    "name": "Biryani House",
+    "cuisine": "Biryani",
+    "location": "Pune",
+    "rating": 4.5
+  }
+]
