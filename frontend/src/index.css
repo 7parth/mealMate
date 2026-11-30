@@ -1,4 +1,5 @@
 @import '@fontsource/playfair-display/400.css';
+@import '@fontsource/playfair-display/400-italic.css';
 @import '@fontsource/playfair-display/700.css';
 @import '@fontsource/inter/400.css';
 @import '@fontsource/inter/500.css';
@@ -8,27 +9,18 @@
 @tailwind components;
 @tailwind utilities;
 
-/* ── Design tokens ────────────────────────────────────────────── */
 :root {
-  --color-terracotta:  #B95116;
-  --color-terracotta2: #A74412;
-  --color-cream:       #F5F0DF;
-  --color-ivory:       #FFF9E9;
-  --color-charcoal:    #211A15;
-  --color-chocolate:   #3A2117;
-  --color-butter:      #E9B949;
-  --color-tomato:      #B8412D;
-  --color-lettuce:     #637D45;
-  --radius-pill:       9999px;
-  --motion-base:       300ms ease;
-  --motion-slow:       600ms ease;
+  --color-terracotta: #B85116;
+  --color-cream: #F5F0DF;
+  --color-charcoal: #171411;
+  --color-chocolate: #321A12;
+  --color-butter: #E9B949;
 }
 
-/* ── Base ─────────────────────────────────────────────────────── */
 @layer base {
-  *, *::before, *::after { box-sizing: border-box; }
-
-  html { scroll-behavior: smooth; }
+  *, *::before, *::after {
+    box-sizing: border-box;
+  }
 
   body {
     margin: 0;
@@ -36,104 +28,10 @@
     background-color: var(--color-terracotta);
     color: var(--color-cream);
     -webkit-font-smoothing: antialiased;
-    overflow-x: hidden;
   }
 
   :focus-visible {
     outline: 2px solid var(--color-butter);
-    outline-offset: 3px;
+    outline-offset: 2px;
   }
-}
-
-/* ── Typography helpers ───────────────────────────────────────── */
-.font-serif {
-  font-family: 'Playfair Display', Georgia, serif;
-}
-
-/* ── Burger composition ───────────────────────────────────────── */
-.burger-layer {
-  will-change: transform, opacity;
-  transform-origin: center center;
-}
-
-/* ── Landing page columns ─────────────────────────────────────── */
-.page-columns {
-  position: relative;
-}
-
-/* Sticky right panel alignment */
-.burger-column {
-  align-self: start;
-}
-
-/* ── Keyframe animations ──────────────────────────────────────── */
-@keyframes pulse-ring {
-  0%   { transform: scale(1);   opacity: 0.7; }
-  70%  { transform: scale(1.5); opacity: 0;   }
-  100% { transform: scale(1.5); opacity: 0;   }
-}
-
-@keyframes float {
-  0%   { transform: translateY(0px);  }
-  50%  { transform: translateY(-8px); }
-  100% { transform: translateY(0px);  }
-}
-
-.animate-pulse-ring {
-  animation: pulse-ring 1.8s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
-}
-
-.animate-float {
-  animation: float 4s ease-in-out infinite;
-}
-
-/* ── Soft orange glow behind burger ───────────────────────────── */
-.burger-glow {
-  position: absolute;
-  width: 400px;
-  height: 400px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(238,143,61,0.28) 0%, transparent 70%);
-  pointer-events: none;
-  transform: translate(-50%, -50%);
-}
-
-/* ── Reduced motion ───────────────────────────────────────────── */
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-  }
-
-  .burger-layer {
-    /* Keep assembled, no movement */
-    transform: none !important;
-  }
-}
-
-/* ── Section backgrounds ──────────────────────────────────────── */
-.section-ask          { background-color: var(--color-terracotta); }
-.section-intelligence { background-color: var(--color-cream); color: var(--color-charcoal); }
-.section-best-choice  { background-color: var(--color-cream); color: var(--color-charcoal); }
-.section-final        { background-color: var(--color-chocolate); color: var(--color-cream); }
-
-/* ── Scroll-triggered background transition on body ──────────── */
-body.bg-light {
-  background-color: var(--color-cream);
-}
-
-/* ── Utility: sr-only ─────────────────────────────────────────── */
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0,0,0,0);
-  white-space: nowrap;
-  border-width: 0;
 }
