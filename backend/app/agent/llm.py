@@ -307,14 +307,14 @@ def _extract_quantity(text: str) -> Optional[int]:
         if _has_devanagari_word(text, ow_dev):
             return None
 
-    # Digit  — only treat as quantity when paired with a food word or count context
+    # Digit — only treat as quantity when paired with a food word or count context
     m = re.search(r'\b(\d+)\b', t)
     if m:
         v = int(m.group(1))
-        if 1 <= v <= 20 and str(v) != budget_digit:
+        if 1 <= v <= 20:
             return v
     for word, val in num_map.items():
-        if word in text or re.search(rf'\b{word}\b', t):
+        if re.search(rf'\b{word}\b', t):
             return val
     for word, val in dev_num_map.items():
         if _has_devanagari_word(text, word):
