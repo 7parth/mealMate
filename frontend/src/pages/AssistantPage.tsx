@@ -13,8 +13,8 @@ import {
   Square,
   Volume2,
   VolumeX,
-  X,
 } from 'lucide-react';
+import SpotlightTour from '../components/SpotlightTour';
 import {
   addSwiggyMcpCartItem,
   createSession,
@@ -1020,9 +1020,7 @@ export default function AssistantPage() {
             {/* Language switcher */}
             <div
               data-tour="language"
-              className={`flex items-center bg-cream/10 rounded-full p-1 transition-shadow ${
-                tourStep === 0 ? 'ring-2 ring-butter ring-offset-2 ring-offset-terracotta' : ''
-              }`}
+              className="flex items-center bg-cream/10 rounded-full p-1"
             >
               {LANGUAGES.map((l) => (
                 <button
@@ -1181,9 +1179,7 @@ export default function AssistantPage() {
             <div className="flex items-center gap-3">
               <div
                 data-tour="mic"
-                className={`relative flex-shrink-0 rounded-full transition-shadow ${
-                  tourStep === 1 ? 'ring-2 ring-butter ring-offset-2 ring-offset-terracotta' : ''
-                }`}
+                className="relative flex-shrink-0 rounded-full"
               >
                 {(voiceState === 'listening' || alwaysOnMic) && (
                   <span
@@ -1260,9 +1256,7 @@ export default function AssistantPage() {
           {/* Geolocation & Address fallback chips */}
           <div
             data-tour="location"
-            className={`flex flex-wrap items-center gap-2 text-xs font-sans rounded-xl p-1 transition-shadow ${
-              tourStep === 2 ? 'ring-2 ring-butter ring-offset-2 ring-offset-terracotta' : ''
-            }`}
+            className="flex flex-wrap items-center gap-2 text-xs font-sans rounded-xl p-1"
           >
             <button
               type="button"
@@ -1296,9 +1290,7 @@ export default function AssistantPage() {
           {/* Data source mode: Simulated (default) vs Live Swiggy MCP (search & cart only) */}
           <div
             data-tour="datasource"
-            className={`bg-chocolate/35 border border-cream/15 rounded-2xl p-3.5 flex flex-col gap-2.5 transition-shadow ${
-              tourStep === 3 ? 'ring-2 ring-butter ring-offset-2 ring-offset-terracotta' : ''
-            }`}
+            className="bg-chocolate/35 border border-cream/15 rounded-2xl p-3.5 flex flex-col gap-2.5"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[11px] font-sans uppercase tracking-wider text-cream/75">
@@ -1705,65 +1697,12 @@ export default function AssistantPage() {
         </section>
       </main>
 
-      {/* Lightweight non-blocking interactive feature tour */}
-      {tourStep !== null && TOUR_STEPS[tourStep] && (
-        <aside
-          role="dialog"
-          aria-label="MealMate quick tour"
-          className="fixed bottom-5 right-5 z-50 w-[min(360px,calc(100vw-2.5rem))] bg-chocolate border-2 border-butter text-cream rounded-2xl p-4 shadow-2xl"
-        >
-          <div className="flex items-start justify-between gap-2 mb-1.5">
-            <span className="text-[10px] font-sans uppercase tracking-widest text-butter font-semibold">
-              Quick Guide · {tourStep + 1} / {TOUR_STEPS.length}
-            </span>
-            <button
-              type="button"
-              onClick={closeTour}
-              aria-label="Close tour"
-              className="text-cream/70 hover:text-cream"
-            >
-              <X size={14} />
-            </button>
-          </div>
-          <h3 className="font-serif text-base font-bold mb-1">
-            {TOUR_STEPS[tourStep].title}
-          </h3>
-          <p className="text-xs font-sans text-cream/85 leading-relaxed mb-3">
-            {TOUR_STEPS[tourStep].body}
-          </p>
-          <div className="flex items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={closeTour}
-              className="text-[11px] font-sans text-cream/70 hover:text-cream underline"
-            >
-              Skip
-            </button>
-            <div className="flex items-center gap-2">
-              {tourStep > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setTourStep((s) => (s !== null ? s - 1 : 0))}
-                  className="px-3 py-1.5 rounded-full border border-cream/30 text-xs font-sans text-cream hover:bg-cream/10"
-                >
-                  Back
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() =>
-                  tourStep < TOUR_STEPS.length - 1
-                    ? setTourStep(tourStep + 1)
-                    : closeTour()
-                }
-                className="px-4 py-1.5 rounded-full bg-butter text-charcoal text-xs font-sans font-semibold hover:opacity-90"
-              >
-                {tourStep < TOUR_STEPS.length - 1 ? 'Next →' : 'Done'}
-              </button>
-            </div>
-          </div>
-        </aside>
-      )}
+      <SpotlightTour
+        steps={TOUR_STEPS}
+        currentStep={tourStep}
+        onStepChange={setTourStep}
+        onClose={closeTour}
+      />
 
       <footer className="px-6 py-4 text-center border-t border-cream/10">
         <p className="text-xs font-sans text-cream/55">
