@@ -144,7 +144,7 @@ export default function AssistantPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const inputRef = useRef<HTMLInputElement>(null);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const chatLogRef = useRef<HTMLDivElement>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const recognitionRef = useRef<SpeechRecognition | null>(null);
   const silenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -413,7 +413,14 @@ export default function AssistantPage() {
   }, [language, stopTTS, stopRecognition, updateVoiceState]);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, []);
+
+  useEffect(() => {
+    const el = chatLogRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
   }, [messages]);
 
   // 15-second silence handling when hands-free mic is listening with no speech
@@ -1251,6 +1258,7 @@ export default function AssistantPage() {
 
           {/* Conversation log */}
           <div
+            ref={chatLogRef}
             aria-live="polite"
             className="bg-chocolate/35 border border-cream/15 rounded-2xl p-4 h-72 overflow-y-auto flex flex-col gap-3"
           >
@@ -1282,7 +1290,6 @@ export default function AssistantPage() {
                 <span className="ml-1 italic">Thinking...</span>
               </div>
             )}
-            <div ref={messagesEndRef} />
           </div>
 
           {/* Input form */}
