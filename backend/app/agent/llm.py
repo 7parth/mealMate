@@ -336,19 +336,19 @@ def _extract_dish(text: str) -> Optional[str]:
 
 
 def _strip_budget_phrases(text: str) -> str:
-    """Remove budget expressions before quantity extraction so budget numbers aren't parsed as qty."""
+    """Remove budget expressions and standalone numbers so budget numbers aren't parsed as qty or dish."""
     t = _normalize_digits(text)
     t = re.sub(
-        r'(?:budget|under|below|within|less\s+than|max)[\s:]*(?:rs\.?|₹)?\s*\d+',
+        r'(?:budget|under|below|within|less\s+than|max)[\s:]*(?:rs\.?|₹)?\s*\d+(?:\s*(?:rupees|rs\.?|रुपये|रुपयों|रुपयां))?',
         ' ', t, flags=re.IGNORECASE
     )
     t = re.sub(
-        r'\d+\s*(?:रुपये|रुपयों|रुपयांच्या|रुपयांमध्ये|रुपयांत|rupees|rs\.?|₹)?\s*'
-        r'(?:के\s*अंदर|के\s*नीचे|तक|च्या\s*आत|च्या\s*खाली|पेक्षा\s*कमी|आत|खाली|मध्ये)',
+        r'(?:rs\.?|₹)?\s*\d+\s*(?:रुपये|रुपयों|रुपयां|रुपयांच्या|रुपयांमध्ये|रुपयांत|रुपयात|rupees|rs\.?|₹)?\s*'
+        r'(?:के\s*अंदर|के\s*अन्दर|के\s*नीचे|तक|से\s*कम|च्या\s*आत|च्या\s*खाली|पेक्षा\s*कमी|आत|खाली|मध्ये|में)',
         ' ', t, flags=re.IGNORECASE
     )
     t = re.sub(r'(?:rs\.?|₹)\s*\d+', ' ', t, flags=re.IGNORECASE)
-    return t
+    return re.sub(r'\s+', ' ', t).strip()
 
 
 def _extract_quantity(text: str) -> Optional[int]:
@@ -451,9 +451,9 @@ def _extract_budget(text: str) -> Optional[float]:
     m = re.search(r'(?:budget|under|below|within|less\s+than|max)[\s:]*(?:rs\.?|₹)?\s*(\d+)', t, re.IGNORECASE)
     if m:
         return float(m.group(1))
-    # Hindi & Marathi post-positional: "150 के अंदर", "200 रुपयांच्या आत", "200 रुपयांमध्ये", "150 से कम"
+    # Hindi & Marathi post-positional: "150 के अंदर", "200 रुपयांच्या आत", "₹200 च्या आत", "150 में"
     m = re.search(
-        r'(\d+)\s*(?:रुपये|रुपयों|रुपयांच्या|रुपयांमध्ये|रुपयांत|रुपयात|rupees|rs\.?|₹)?\s*'
+        r'(?:rs\.?|₹)?\s*(\d+)\s*(?:रुपये|रुपयों|रुपयां|रुपयांच्या|रुपयांमध्ये|रुपयांत|रुपयात|rupees|rs\.?|₹)?\s*'
         r'(?:के\s*अंदर|के\s*अन्दर|के\s*नीचे|तक|से\s*कम|च्या\s*आत|च्या\s*खाली|पेक्षा\s*कमी|आत|खाली|मध्ये|में)',
         t, re.IGNORECASE,
     )
@@ -590,7 +590,8 @@ def _rule_based_extract(text: str, context: ConversationContext) -> IntentResult
         return result
 
     # --- Slots ---
-    result.dish_name = _extract_dish(t)
+    dish_source = _strip_budget_phrases(t)
+    result.dish_name = _extract_dish(dish_source)
     result.quantity = _extract_quantity(t)
     result.address = _extract_address(t)
     result.result_index = _extract_result_index(t)
