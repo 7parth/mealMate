@@ -3,6 +3,9 @@ import type {
   ChatResponse,
   HealthResponse,
   SessionResponse,
+  SwiggyMcpAddressesResponse,
+  SwiggyMcpCartResponse,
+  SwiggyMcpSearchResponse,
 } from './types';
 
 const API_BASE = import.meta.env.VITE_API_URL || '/api';
@@ -63,4 +66,56 @@ export async function speakWithSarvam(
   } catch {
     return null;
   }
+}
+
+// ── Live Swiggy MCP (search & cart only) ────────────────────────────────────
+
+export function getSwiggyMcpStatus(): Promise<{ connected: boolean }> {
+  return requestJson<{ connected: boolean }>('/swiggy-mcp/status');
+}
+
+export function startSwiggyMcpAuth(): Promise<{ authorize_url: string; state: string }> {
+  const redirectUri = `${window.location.origin}/api/swiggy-mcp/auth/callback`;
+  return requestJson<{ authorize_url: string; state: string }>(
+    `/swiggy-mcp/auth/start?redirect_uri=${encodeURIComponent(redirectUri)}`
+  );
+}
+
+export function logoutSwiggyMcp(): Promise<{ connected: boolean }> {
+  return requestJson<{ connected: boolean }>('/swiggy-mcp/auth/logout', {
+    method: 'POST',
+  });
+}
+
+export function getSwiggyMcpAddresses(): Promise<SwiggyMcpAddressesResponse> {
+  return requestJson<SwiggyMcpAddressesResponse>('/swiggy-mcp/addresses');
+}
+
+export function searchSwiggyMcpMenu(
+  query: string,
+  addressId: string
+): Promise<SwiggyMcpSearchResponse> {
+  return requestJson<SwiggyMcpSearchResponse>('/swiggy-mcp/search', {
+    method: 'POST',
+    body: JSON.stringify({ query, address_id: addressId }),
+  });
+}
+
+export function addSwiggyMcpCartItem(params: {
+  restaurantId: string;
+  restaurantName: string;
+  addressId: string;
+  menuItemId: string;
+  quantity?: number;
+}): Promise<SwiggyMcpCartResponse> {
+  return requestJson<SwiggyMcpCartResponse>('/swiggy-mcp/cart/add', {
+    method: 'POST',
+    body: JSON.stringify({
+      restaurant_id: params.restaurantId,
+      restaurant_name: params.restaurantName,
+      address_id: params.addressId,
+      menu_item_id: params.menuItemId,
+      quantity: params.quantity ?? 1,
+    }),
+  });
 }

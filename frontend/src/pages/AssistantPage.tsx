@@ -11,12 +11,26 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { createSession, getHealth, sendChatTurn, speakWithSarvam } from '../api';
+import {
+  addSwiggyMcpCartItem,
+  createSession,
+  getHealth,
+  getSwiggyMcpAddresses,
+  getSwiggyMcpStatus,
+  logoutSwiggyMcp,
+  searchSwiggyMcpMenu,
+  sendChatTurn,
+  speakWithSarvam,
+  startSwiggyMcpAuth,
+} from '../api';
 import type {
   AppLanguage,
   CartItem,
   ChatMessage,
   SearchResultItem,
+  SwiggyMcpAddress,
+  SwiggyMcpCartResponse,
+  SwiggyMcpMenuItem,
 } from '../types';
 
 const SUGGESTION_CHIPS = [
@@ -57,6 +71,14 @@ export default function AssistantPage() {
   const [orderId, setOrderId] = useState<number | null>(null);
   const [expandedIdx, setExpandedIdx] = useState<number | null>(0);
   const [recognition, setRecognition] = useState<SpeechRecognition | null>(null);
+
+  // Live Swiggy MCP mode (search & cart only; checkout remains simulated)
+  const [liveMcpMode, setLiveMcpMode] = useState(false);
+  const [mcpConnected, setMcpConnected] = useState(false);
+  const [mcpAddresses, setMcpAddresses] = useState<SwiggyMcpAddress[]>([]);
+  const [selectedAddressId, setSelectedAddressId] = useState<string>('');
+  const [liveResults, setLiveResults] = useState<SwiggyMcpMenuItem[]>([]);
+  const [liveCart, setLiveCart] = useState<SwiggyMcpCartResponse['data'] | null>(null);
 
   // Initialize health check + session on mount or language change
   useEffect(() => {
@@ -111,6 +133,85 @@ export default function AssistantPage() {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
+  async function loadMcpAddresses() {
+    try {
+      const res = await getSwiggyMcpAddresses();
+      setMcpAddresses(res.addresses ?? []);
+      const defaultId =
+        res.resolution?.defaultAddressId ?? res.addresses?.[0]?.id ?? '';
+      setSelectedAddressId(defaultId);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Failed to load Swiggy addresses'
+      );
+    }
+  }
+
+  // Check Live Swiggy MCP status & listen for OAuth popup completion
+  useEffect(() => {
+    getSwiggyMcpStatus()
+      .then((s) => {
+        setMcpConnected(s.connected);
+        if (s.connected) void loadMcpAddresses();
+      })
+      .catch(() => {});
+
+    function onMessage(e: MessageEvent) {
+      if (e.data?.type === 'swiggy-mcp-connected') {
+        setMcpConnected(true);
+        void loadMcpAddresses();
+      }
+    }
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, []);
+
+  async function handleConnectSwiggyMcp() {
+    setErrorMsg(null);
+    try {
+      const { authorize_url } = await startSwiggyMcpAuth();
+      window.open(authorize_url, 'swiggy-mcp-auth', 'width=520,height=720');
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Failed to start Swiggy OAuth'
+      );
+    }
+  }
+
+  async function handleDisconnectSwiggyMcp() {
+    await logoutSwiggyMcp().catch(() => {});
+    setMcpConnected(false);
+    setMcpAddresses([]);
+    setSelectedAddressId('');
+    setLiveResults([]);
+    setLiveCart(null);
+  }
+
+  async function handleAddLiveItem(item: SwiggyMcpMenuItem) {
+    if (!selectedAddressId || !item.restaurant_id || !item.menu_item_id) {
+      setErrorMsg('Missing Swiggy address, restaurant ID, or menu item ID.');
+      return;
+    }
+    setErrorMsg(null);
+    setIsSubmitting(true);
+    try {
+      const cartRes = await addSwiggyMcpCartItem({
+        restaurantId: item.restaurant_id,
+        restaurantName: item.restaurant_name ?? 'Swiggy Restaurant',
+        addressId: selectedAddressId,
+        menuItemId: item.menu_item_id,
+        quantity: 1,
+      });
+      setLiveCart(cartRes.data ?? null);
+      const reply = `Added ${item.name} to your live Swiggy cart preview. Checkout remains simulated.`;
+      setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to update Swiggy cart');
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
   async function speakReply(text: string) {
     if (muted || !text.trim()) return;
     const blob = await speakWithSarvam(text, language);
@@ -138,10 +239,7 @@ export default function AssistantPage() {
       return;
     }
 
-    const SR =
-      window.SpeechRecognition ??
-      (window as unknown as { webkitSpeechRecognition?: typeof SpeechRecognition })
-        .webkitSpeechRecognition;
+    const SR = window.SpeechRecognition ?? window.webkitSpeechRecognition;
     if (!SR) {
       setErrorMsg('Browser voice recognition is unavailable here. Please type your request.');
       return;
@@ -176,6 +274,27 @@ export default function AssistantPage() {
     setInputValue('');
 
     try {
+      if (liveMcpMode) {
+        if (!mcpConnected) {
+          setErrorMsg('Please connect Swiggy MCP first using the OAuth button.');
+          return;
+        }
+        if (!selectedAddressId) {
+          setErrorMsg('Select a Swiggy delivery address first.');
+          return;
+        }
+        const liveRes = await searchSwiggyMcpMenu(trimmed, selectedAddressId);
+        const items = liveRes.items ?? [];
+        setLiveResults(items);
+        const reply =
+          items.length > 0
+            ? `Found ${items.length} live Swiggy menu items for "${trimmed}". Select one to preview in cart (checkout stays simulated).`
+            : `No live Swiggy menu items found for "${trimmed}".`;
+        setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
+        void speakReply(reply);
+        return;
+      }
+
       let sid = sessionId;
       if (!sid) {
         const s = await createSession(language);
@@ -430,6 +549,88 @@ export default function AssistantPage() {
             ))}
           </div>
 
+          {/* Data source mode: Simulated (default) vs Live Swiggy MCP (search & cart only) */}
+          <div className="bg-chocolate/35 border border-cream/15 rounded-2xl p-3.5 flex flex-col gap-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-sans uppercase tracking-wider text-cream/75">
+                Data source:
+              </span>
+              <div className="flex items-center bg-cream/10 rounded-full p-0.5 text-[11px] font-sans">
+                <button
+                  type="button"
+                  onClick={() => setLiveMcpMode(false)}
+                  className={`px-3 py-1 rounded-full transition-colors ${
+                    !liveMcpMode
+                      ? 'bg-cream text-terracotta font-semibold'
+                      : 'text-cream/80 hover:text-cream'
+                  }`}
+                >
+                  Simulated
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLiveMcpMode(true)}
+                  className={`px-3 py-1 rounded-full transition-colors ${
+                    liveMcpMode
+                      ? 'bg-butter text-charcoal font-semibold'
+                      : 'text-cream/80 hover:text-cream'
+                  }`}
+                >
+                  Live Swiggy MCP
+                </button>
+              </div>
+            </div>
+
+            {liveMcpMode && (
+              <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-cream/10 text-xs font-sans">
+                {mcpConnected ? (
+                  <>
+                    <span className="text-[10px] uppercase tracking-wider px-2.5 py-1 rounded-full bg-lettuce/90 text-cream font-semibold">
+                      Swiggy Connected
+                    </span>
+                    {mcpAddresses.length > 0 && (
+                      <select
+                        aria-label="Swiggy delivery address"
+                        value={selectedAddressId}
+                        onChange={(e) => setSelectedAddressId(e.target.value)}
+                        className="flex-1 min-w-[180px] bg-cream/10 border border-cream/25 text-cream rounded-full px-3 py-1 text-xs focus:outline-none"
+                      >
+                        {mcpAddresses.map((addr) => (
+                          <option
+                            key={addr.id}
+                            value={addr.id}
+                            className="bg-chocolate text-cream"
+                          >
+                            {addr.addressCategory ? `[${addr.addressCategory}] ` : ''}
+                            {addr.addressLine}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void handleDisconnectSwiggyMcp()}
+                      className="text-[11px] underline text-cream/75 hover:text-cream"
+                    >
+                      Disconnect
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void handleConnectSwiggyMcp()}
+                    className="bg-butter text-charcoal font-semibold text-xs uppercase tracking-wider px-4 py-1.5 rounded-full hover:opacity-90 transition-opacity"
+                  >
+                    Connect Swiggy (OAuth)
+                  </button>
+                )}
+                <span className="w-full text-[10px] text-cream/60">
+                  Search &amp; cart preview only — checkout stays simulated.
+                </span>
+              </div>
+            )}
+          </div>
+
           {/* Demo platform outage toggle */}
           <div className="flex items-center gap-2 text-[11px] font-sans text-cream/70 pt-1">
             <span className="uppercase tracking-wider">Demo outage:</span>
@@ -461,8 +662,126 @@ export default function AssistantPage() {
             </div>
           )}
 
-          {/* Ranked search results */}
-          {results.length > 0 ? (
+          {/* Ranked search results (Live MCP vs Simulated) */}
+          {liveMcpMode ? (
+            <>
+              {liveResults.length > 0 ? (
+                <div className="flex flex-col gap-3">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-sans uppercase tracking-[0.2em] text-cream/75">
+                      LIVE SWIGGY MCP RESULTS
+                    </p>
+                    <span className="text-[10px] font-sans uppercase tracking-wider bg-butter text-charcoal font-semibold px-2.5 py-1 rounded-full">
+                      {liveResults.length} found
+                    </span>
+                  </div>
+
+                  {liveResults.slice(0, 5).map((item, idx) => (
+                    <div
+                      key={`${item.menu_item_id ?? item.name}-${idx}`}
+                      className="bg-cream text-charcoal rounded-2xl p-5 shadow-lg"
+                    >
+                      <div className="flex items-start justify-between gap-4">
+                        <div>
+                          <div className="flex items-center gap-2 mb-1">
+                            <span className="text-[10px] font-sans uppercase tracking-widest px-2 py-0.5 rounded-full bg-butter/40 text-charcoal font-semibold">
+                              LIVE SWIGGY
+                            </span>
+                            {item.isVeg !== undefined && (
+                              <span className="text-[10px] font-sans uppercase tracking-wider text-charcoal/70">
+                                {item.isVeg ? 'VEG' : 'NON-VEG'}
+                              </span>
+                            )}
+                          </div>
+                          <h3 className="font-serif text-xl font-bold">{item.name}</h3>
+                          <p className="text-xs font-sans text-charcoal/70">
+                            {item.restaurant_name ?? 'Swiggy Restaurant'}
+                            {item.rating ? ` · ★ ${item.rating}` : ''}
+                          </p>
+                        </div>
+                        {item.price !== undefined && (
+                          <p className="font-serif text-2xl font-bold flex-shrink-0">
+                            ₹{item.price}
+                          </p>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={isSubmitting || !item.menu_item_id || !item.restaurant_id}
+                        onClick={() => void handleAddLiveItem(item)}
+                        className="mt-4 w-full bg-terracotta text-cream font-sans text-xs font-semibold uppercase tracking-widest py-3 rounded-full hover:bg-chocolate disabled:opacity-45 transition-colors"
+                      >
+                        ADD TO LIVE CART →
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="bg-chocolate/30 border border-cream/15 rounded-2xl p-8 text-center">
+                  <p className="text-xs font-sans uppercase tracking-widest text-cream/60 mb-2">
+                    LIVE SWIGGY MCP (SEARCH &amp; CART)
+                  </p>
+                  <p className="text-sm font-sans text-cream/80">
+                    Connect your Swiggy account via OAuth, pick a saved address, and search
+                    for a dish to see live Swiggy menu results. Checkout remains simulated.
+                  </p>
+                </div>
+              )}
+
+              {liveCart && (liveCart.items?.length ?? 0) > 0 && (
+                <div className="bg-cream text-charcoal rounded-2xl p-5 shadow-lg">
+                  <p className="text-xs font-sans font-semibold uppercase tracking-widest text-terracotta mb-3">
+                    LIVE SWIGGY CART PREVIEW ({liveCart.restaurant?.name ?? 'Swiggy'})
+                  </p>
+                  <div className="flex flex-col gap-2">
+                    {liveCart.items?.map((c, i) => (
+                      <div
+                        key={`${c.menu_item_id}-${i}`}
+                        className="flex items-center justify-between text-sm font-sans py-1.5 border-b border-charcoal/10 last:border-none"
+                      >
+                        <span>
+                          {c.quantity}× {c.name}
+                        </span>
+                        <span className="font-serif font-bold">₹{c.final_price}</span>
+                      </div>
+                    ))}
+                  </div>
+                  {liveCart.pricing && (
+                    <div className="mt-3 pt-3 border-t border-charcoal/15 grid grid-cols-2 gap-y-1 text-xs font-sans text-charcoal/75">
+                      <span>Item total</span>
+                      <span className="text-right">₹{liveCart.pricing.item_total}</span>
+                      <span>Delivery</span>
+                      <span className="text-right">₹{liveCart.pricing.delivery_charge}</span>
+                      <span>Taxes &amp; charges</span>
+                      <span className="text-right">₹{liveCart.pricing.taxes_and_charges}</span>
+                      <span className="font-bold text-charcoal">To pay</span>
+                      <span className="text-right font-serif font-bold text-base text-charcoal">
+                        ₹{liveCart.pricing.to_pay}
+                      </span>
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const demoNum = Math.floor(100000 + Math.random() * 900000);
+                      setOrderId(demoNum);
+                      setMessages((prev) => [
+                        ...prev,
+                        {
+                          role: 'assistant',
+                          text: `Simulated Demo Order #${demoNum} created from your live Swiggy cart preview. No real order was placed.`,
+                        },
+                      ]);
+                    }}
+                    className="mt-4 w-full bg-lettuce text-cream font-sans text-xs font-semibold uppercase tracking-widest py-3 rounded-full hover:opacity-90 transition-opacity"
+                  >
+                    SIMULATE DEMO CHECKOUT (NO REAL ORDER)
+                  </button>
+                </div>
+              )}
+            </>
+          ) : results.length > 0 ? (
             <div className="flex flex-col gap-3">
               <div className="flex items-center justify-between">
                 <p className="text-xs font-sans uppercase tracking-[0.2em] text-cream/75">

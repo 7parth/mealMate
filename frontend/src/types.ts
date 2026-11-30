@@ -55,3 +55,60 @@ export interface ChatMessage {
   role: 'user' | 'assistant';
   text: string;
 }
+
+export interface SwiggyMcpAddress {
+  id: string;
+  addressLine: string;
+  addressCategory?: string;
+  addressTag?: string;
+}
+
+export interface SwiggyMcpAddressesResponse {
+  addresses: SwiggyMcpAddress[];
+  resolution?: {
+    defaultAddressId?: string;
+    resolutionSource?: string;
+    needsUserClarification?: boolean;
+  };
+}
+
+export interface SwiggyMcpMenuItem {
+  name: string;
+  price?: number;
+  isVeg?: boolean;
+  menu_item_id?: string;
+  inStock?: number;
+  restaurant_id?: string;
+  restaurant_name?: string;
+  rating?: string | number;
+}
+
+export interface SwiggyMcpSearchResponse {
+  items: SwiggyMcpMenuItem[];
+  query: string;
+  totalItems?: number;
+  hasMore?: boolean;
+}
+
+export interface SwiggyMcpCartResponse {
+  data?: {
+    cart_id?: string;
+    restaurant?: { id?: string; name?: string; area?: string } | null;
+    items?: Array<{
+      menu_item_id: string;
+      name: string;
+      quantity: number;
+      final_price: number;
+    }>;
+    pricing?: {
+      item_total: number;
+      delivery_charge: number;
+      taxes_and_charges: number;
+      to_pay: number;
+    };
+    offers?: {
+      coupon_applied?: string | null;
+      coupon_discount?: number;
+    };
+  };
+}
