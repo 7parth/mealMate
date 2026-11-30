@@ -33,7 +33,9 @@ import {
   getSwiggyMcpCart,
   getSwiggyMcpStatus,
   logoutSwiggyMcp,
+  matchSwiggyMcpAddress,
   searchSwiggyMcpMenu,
+  selectSwiggyMcpAddress,
   sendChatTurn,
   speakWithSarvam,
   startSwiggyMcpAuth,
@@ -328,11 +330,15 @@ export default function AssistantPage() {
     };
   }, [stopTTS, stopRecognition, stopVadMonitor]);
 
-  // Live Swiggy MCP mode (search & cart only; checkout remains simulated)
+  // Live Swiggy MCP mode (search & cart preview; explicit read-back before live confirmation)
   const [liveMcpMode, setLiveMcpMode] = useState(false);
   const [mcpConnected, setMcpConnected] = useState(false);
   const [mcpAddresses, setMcpAddresses] = useState<SwiggyMcpAddress[]>([]);
   const [selectedAddressId, setSelectedAddressId] = useState<string>('');
+  const [mcpAddressConfirmed, setMcpAddressConfirmed] = useState(false);
+  const [showMcpAddressPicker, setShowMcpAddressPicker] = useState(false);
+  const [lastLiveQuery, setLastLiveQuery] = useState<string>('');
+  const [liveCheckoutReadBack, setLiveCheckoutReadBack] = useState(false);
   const [liveResults, setLiveResults] = useState<SwiggyMcpMenuItem[]>([]);
   const [liveCart, setLiveCart] = useState<SwiggyMcpCartResponse['data'] | null>(null);
 
@@ -800,12 +806,51 @@ export default function AssistantPage() {
 
   async function loadMcpAddresses() {
     try {
-      const res = await getSwiggyMcpAddresses();
-      setMcpAddresses(res.addresses ?? []);
-      const defaultId = res.resolution?.defaultAddressId ?? res.addresses?.[0]?.id ?? '';
-      setSelectedAddressId(defaultId);
+      const res = await getSwiggyMcpAddresses(sessionId ?? 'default');
+      const list = res.addresses ?? [];
+      setMcpAddresses(list);
+      const defaultId = res.resolution?.defaultAddressId ?? '';
+      const validDefault = list.some((a) => a.id === defaultId) ? defaultId : '';
+      setSelectedAddressId(validDefault);
+      setMcpAddressConfirmed(false);
+      setShowMcpAddressPicker(list.length > 0 && !validDefault);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to load Swiggy addresses');
+    }
+  }
+
+  async function handleSelectMcpAddress(addrId: string) {
+    setErrorMsg(null);
+    try {
+      await selectSwiggyMcpAddress(addrId, sessionId ?? 'default');
+      setSelectedAddressId(addrId);
+      setMcpAddressConfirmed(false);
+      setShowMcpAddressPicker(false);
+      setLiveCheckoutReadBack(false);
+      const chosen = mcpAddresses.find((a) => a.id === addrId);
+      const label = chosen?.addressCategory || chosen?.addressTag || 'Saved';
+      const notes: string[] = [];
+      if (lastLiveQuery) {
+        const refreshedSearch = await searchSwiggyMcpMenu(lastLiveQuery, addrId);
+        const { within } = filterAndSortLiveItems(refreshedSearch.items ?? [], [lastLiveQuery], null);
+        setLiveResults(within.length > 0 ? within : refreshedSearch.items ?? []);
+        if ((refreshedSearch.items ?? []).length === 0) {
+          notes.push('No items matched at the new address.');
+        }
+      }
+      if ((liveCart?.items?.length ?? 0) > 0) {
+        const oldPay = liveCart?.pricing?.to_pay;
+        const cartRes = await getSwiggyMcpCart(addrId);
+        setLiveCart(cartRes.data ?? null);
+        const newPay = cartRes.data?.pricing?.to_pay;
+        if (oldPay !== undefined && newPay !== undefined && oldPay !== newPay) {
+          notes.push(`Cart total updated from ₹${oldPay} to ₹${newPay}.`);
+        }
+      }
+      const msg = `Delivery address set to ${label}${chosen?.addressLine ? ` (${chosen.addressLine.slice(0, 38)})` : ''}.${notes.length ? ' ' + notes.join(' ') : ''}`;
+      setMessages((prev) => [...prev, { role: 'assistant', text: msg }]);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to select Swiggy address');
     }
   }
 
@@ -950,13 +995,87 @@ export default function AssistantPage() {
           setErrorMsg('Please connect Swiggy MCP first using the OAuth button.');
           return;
         }
-        if (!selectedAddressId) {
-          setErrorMsg('Select a Swiggy delivery address first.');
-          return;
-        }
 
         const lower = trimmed.toLowerCase();
         const replyLang = detectLiveLanguage(trimmed, language);
+
+        // 0a. Live checkout confirmation after explicit read-back
+        if (
+          liveCheckoutReadBack &&
+          /\b(yes|yeah|yep|confirm|ok|okay|haan|ha|ho|hoy)\b|हाँ|होय|हो|जी/.test(lower)
+        ) {
+          setMcpAddressConfirmed(true);
+          setLiveCheckoutReadBack(false);
+          const reply =
+            'LIVE: Order details and address confirmed. Final order placement requires explicit confirmation in the Swiggy app (auto-placement is disabled for safety).';
+          setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
+          spoke = true;
+          void speakReply(reply, undefined, replyLang);
+          return;
+        }
+
+        // 0b. Match account address switching ("change address", "office", "दुसरा पत्ता")
+        const addrMatch = await matchSwiggyMcpAddress({
+          query: trimmed,
+          sessionId: sessionId ?? 'default',
+          lang: replyLang,
+          lastQuery: lastLiveQuery || undefined,
+          previousCart: liveCart,
+        });
+        if (addrMatch.handled) {
+          if (addrMatch.selected_address?.id) {
+            setSelectedAddressId(addrMatch.selected_address.id);
+            setMcpAddressConfirmed(false);
+            setLiveCheckoutReadBack(false);
+          }
+          if (addrMatch.show_account_chips) {
+            setShowMcpAddressPicker(true);
+          } else {
+            setShowMcpAddressPicker(false);
+          }
+          if (addrMatch.updated_search?.items) {
+            setLiveResults(addrMatch.updated_search.items);
+          }
+          if (addrMatch.updated_cart?.data) {
+            setLiveCart(addrMatch.updated_cart.data);
+          }
+          const reply = addrMatch.response_text ?? 'Updated Swiggy address.';
+          setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
+          spoke = true;
+          void speakReply(reply, undefined, replyLang);
+          return;
+        }
+
+        if (!selectedAddressId) {
+          setShowMcpAddressPicker(true);
+          const noAddrMsg =
+            mcpAddresses.length === 0
+              ? 'No saved addresses found in your Swiggy account. Please add one in the Swiggy app.'
+              : 'Please select one of your saved Swiggy account addresses above.';
+          setMessages((prev) => [...prev, { role: 'assistant', text: noAddrMsg }]);
+          spoke = true;
+          void speakReply(noAddrMsg, undefined, replyLang);
+          return;
+        }
+
+        // 0c. Explicit read-back on "confirm order" / "place order"
+        if (/\b(confirm|place|checkout)\b.*\b(order)?\b|ऑर्डर कन्फर्म|ऑर्डर करा/.test(lower) && (liveCart?.items?.length ?? 0) > 0) {
+          const selAddr = mcpAddresses.find((a) => a.id === selectedAddressId);
+          const addrLabel = selAddr?.addressCategory || selAddr?.addressTag || 'Saved';
+          const addrShort = (selAddr?.addressLine || '').slice(0, 36);
+          const restName = liveCart?.restaurant?.name || 'Swiggy Restaurant';
+          const itemsSummary = (liveCart?.items || []).map((it) => `${it.quantity}x ${it.name}`).join(', ');
+          const toPay = liveCart?.pricing?.to_pay ?? '?';
+          setLiveCheckoutReadBack(true);
+          const addrPart = !mcpAddressConfirmed
+            ? ` Deliver to ${addrLabel}${addrShort ? ` (${addrShort})` : ''}? Say yes, or say change address.`
+            : ` Delivering to ${addrLabel}. Say yes to confirm.`;
+          const readback = `LIVE: this will place a real order. ${restName}: ${itemsSummary}. Final amount: ₹${toPay}.${addrPart}`;
+          setMessages((prev) => [...prev, { role: 'assistant', text: readback }]);
+          spoke = true;
+          void speakReply(readback, undefined, replyLang);
+          return;
+        }
 
         // 1. Check clear cart command
         if (/\b(clear|empty|flush)\b.*\bcart\b/.test(lower)) {
@@ -1053,6 +1172,7 @@ export default function AssistantPage() {
         }
 
         // 7. Search live Swiggy menu, then filter by relevance + hard budget + sort by price & rating
+        setLastLiveQuery(queryToSearch);
         const liveRes = await searchSwiggyMcpMenu(queryToSearch, selectedAddressId);
         if (controller.signal.aborted) return;
 
@@ -1251,6 +1371,13 @@ export default function AssistantPage() {
                   ? t.offlineMode
                   : `${t.aiModePrefix}: ${llmProvider}`
                 : t.backendDisconnected}
+            </span>
+            <span
+              className={`text-[10px] font-sans uppercase tracking-widest px-3 py-1 rounded-full font-semibold ${
+                liveMcpMode ? 'bg-butter text-charcoal' : 'bg-cream/15 text-cream/90'
+              }`}
+            >
+              {liveMcpMode ? 'Live Swiggy' : 'Demo'}
             </span>
           </div>
 
@@ -1532,56 +1659,111 @@ export default function AssistantPage() {
             ))}
           </div>
 
-          {/* Geolocation & Address fallback chips */}
+          {/* Geolocation & Address chips: Demo mode uses local chips; Live Swiggy MCP uses account addresses */}
           <div
             data-tour="location"
             className="flex flex-wrap items-center gap-2 text-xs font-sans rounded-xl p-1"
           >
-            <button
-              type="button"
-              onClick={handleUseMyLocation}
-              disabled={locationStatus === 'pending'}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border transition-colors ${
-                locationStatus === 'granted'
-                  ? 'bg-lettuce text-cream border-lettuce font-semibold'
-                  : 'border-cream/35 bg-cream/10 text-cream hover:bg-cream/20'
-              }`}
-            >
-              <MapPin size={13} />
-              {locationStatus === 'pending'
-                ? t.locating
-                : locationStatus === 'granted'
-                ? t.locationActive
-                : t.useMyLocation}
-            </button>
-            {savedAddresses.map((addr) => (
-              <button
-                key={addr.label}
-                type="button"
-                title={addr.note || addr.label}
-                onClick={() => {
-                  setUsualAddress(addr.label);
-                  void submitMessage(addr.note ? `${addr.label}: ${addr.note}` : addr.label);
-                }}
-                className={`px-3 py-1.5 rounded-full border transition-colors ${
-                  (confirmedAddress ?? usualAddress) === addr.label
-                    ? 'border-butter bg-butter/25 text-cream font-semibold'
-                    : 'border-cream/25 bg-chocolate/40 text-cream/85 hover:bg-cream/15'
-                }`}
-              >
-                {addr.label}
-              </button>
-            ))}
-            <button
-              type="button"
-              onClick={() => setShowMyAddresses((v) => !v)}
-              className="px-3 py-1.5 rounded-full border border-dashed border-cream/35 text-cream/80 hover:bg-cream/10 transition-colors"
-            >
-              {showMyAddresses ? t.closeAddresses : t.addAddressesBtn}
-            </button>
+            {liveMcpMode ? (
+              mcpConnected ? (
+                mcpAddresses.length === 0 ? (
+                  <span className="text-xs text-butter">
+                    No saved addresses in your Swiggy account — add one in the Swiggy app.
+                  </span>
+                ) : !selectedAddressId || showMcpAddressPicker ? (
+                  <>
+                    {mcpAddresses.map((addr) => {
+                      const label = addr.addressCategory || addr.addressTag || 'Saved';
+                      const shortLine = addr.addressLine ? `${addr.addressLine.slice(0, 28)}...` : '';
+                      return (
+                        <button
+                          key={addr.id}
+                          type="button"
+                          title={addr.addressLine}
+                          onClick={() => void handleSelectMcpAddress(addr.id)}
+                          className={`px-3 py-1.5 rounded-full border transition-colors text-left ${
+                            selectedAddressId === addr.id
+                              ? 'border-butter bg-butter text-charcoal font-semibold'
+                              : 'border-cream/25 bg-chocolate/40 text-cream/85 hover:bg-cream/15'
+                          }`}
+                        >
+                          {label}{shortLine ? ` · ${shortLine}` : ''}
+                        </button>
+                      );
+                    })}
+                  </>
+                ) : (
+                  <>
+                    {(() => {
+                      const sel = mcpAddresses.find((a) => a.id === selectedAddressId);
+                      const label = sel?.addressCategory || sel?.addressTag || 'Saved';
+                      return (
+                        <span className="px-3 py-1.5 rounded-full border border-butter bg-butter/25 text-cream font-semibold">
+                          {label}{sel?.addressLine ? ` · ${sel.addressLine.slice(0, 28)}...` : ''}
+                        </span>
+                      );
+                    })()}
+                    <button
+                      type="button"
+                      onClick={() => setShowMcpAddressPicker(true)}
+                      className="px-3 py-1.5 rounded-full border border-dashed border-cream/35 text-cream/80 hover:bg-cream/10 transition-colors"
+                    >
+                      Change address
+                    </button>
+                  </>
+                )
+              ) : (
+                <span className="text-xs text-cream/70">Connect Swiggy to load account addresses.</span>
+              )
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={handleUseMyLocation}
+                  disabled={locationStatus === 'pending'}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border transition-colors ${
+                    locationStatus === 'granted'
+                      ? 'bg-lettuce text-cream border-lettuce font-semibold'
+                      : 'border-cream/35 bg-cream/10 text-cream hover:bg-cream/20'
+                  }`}
+                >
+                  <MapPin size={13} />
+                  {locationStatus === 'pending'
+                    ? t.locating
+                    : locationStatus === 'granted'
+                    ? t.locationActive
+                    : t.useMyLocation}
+                </button>
+                {savedAddresses.map((addr) => (
+                  <button
+                    key={addr.label}
+                    type="button"
+                    title={addr.note || addr.label}
+                    onClick={() => {
+                      setUsualAddress(addr.label);
+                      void submitMessage(addr.note ? `${addr.label}: ${addr.note}` : addr.label);
+                    }}
+                    className={`px-3 py-1.5 rounded-full border transition-colors ${
+                      (confirmedAddress ?? usualAddress) === addr.label
+                        ? 'border-butter bg-butter/25 text-cream font-semibold'
+                        : 'border-cream/25 bg-chocolate/40 text-cream/85 hover:bg-cream/15'
+                    }`}
+                  >
+                    {addr.label}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => setShowMyAddresses((v) => !v)}
+                  className="px-3 py-1.5 rounded-full border border-dashed border-cream/35 text-cream/80 hover:bg-cream/10 transition-colors"
+                >
+                  {showMyAddresses ? t.closeAddresses : t.addAddressesBtn}
+                </button>
+              </>
+            )}
           </div>
 
-          {showMyAddresses && (
+          {!liveMcpMode && showMyAddresses && (
             <div className="bg-chocolate/45 border border-cream/20 rounded-2xl p-3.5 flex flex-col gap-2 text-xs font-sans">
               <p className="text-[10px] uppercase tracking-wider text-cream/70">
                 {t.myAddressesTitle}
@@ -1702,7 +1884,9 @@ export default function AssistantPage() {
                       <select
                         aria-label="Swiggy delivery address"
                         value={selectedAddressId}
-                        onChange={(e) => setSelectedAddressId(e.target.value)}
+                        onChange={(e) => {
+                          if (e.target.value) void handleSelectMcpAddress(e.target.value);
+                        }}
                         className="flex-1 min-w-[180px] bg-cream/10 border border-cream/25 text-cream rounded-full px-3 py-1 text-xs focus:outline-none"
                       >
                         {mcpAddresses.map((addr) => (
@@ -1782,6 +1966,17 @@ export default function AssistantPage() {
                     <p className="text-xs font-sans font-semibold uppercase tracking-widest text-terracotta">
                       YOUR SWIGGY CART (LIVE)
                     </p>
+                    {selectedAddressId && (() => {
+                      const sel = mcpAddresses.find((a) => a.id === selectedAddressId);
+                      if (!sel) return null;
+                      const label = sel.addressCategory || sel.addressTag || 'Saved';
+                      const shortLine = sel.addressLine ? `${sel.addressLine.slice(0, 40)}${sel.addressLine.length > 40 ? '...' : ''}` : '';
+                      return (
+                        <p className="text-xs font-sans text-charcoal/75 mt-0.5">
+                          Delivering to: <span className="font-semibold">{label}{shortLine ? `, ${shortLine}` : ''}</span>
+                        </p>
+                      );
+                    })()}
                     {liveCart?.restaurant?.name && (
                       <p className="text-xs font-sans text-charcoal/70 mt-0.5">
                         {liveCart.restaurant.name}

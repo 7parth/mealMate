@@ -12,9 +12,17 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
 from app.mcp import swiggy_client
+from app.mcp.address_flow import (
+    McpAddressSessionState,
+    handle_mcp_address_turn,
+    init_mcp_addresses,
+    is_change_address_request,
+    match_mcp_address,
+)
 from app.mcp.swiggy_client import SwiggyAuthRequiredError, SwiggyToolError
 
 router = APIRouter(prefix="/swiggy-mcp", tags=["swiggy-mcp"])
+_mcp_address_sessions: dict[str, McpAddressSessionState] = {}
 
 
 class SearchMenuRequest(BaseModel):
@@ -30,6 +38,19 @@ class AddToCartRequest(BaseModel):
     address_id: str
     menu_item_id: str
     quantity: int = 1
+
+
+class SelectAddressRequest(BaseModel):
+    address_id: str
+    session_id: str = "default"
+
+
+class MatchAddressRequest(BaseModel):
+    query: str
+    session_id: str = "default"
+    lang: str = "en-IN"
+    last_query: Optional[str] = None
+    previous_cart: Optional[dict[str, Any]] = None
 
 
 @router.get("/status")
@@ -81,13 +102,62 @@ async def auth_callback(code: str = Query(...), state: str = Query(...)) -> HTML
 @router.post("/auth/logout")
 def auth_logout() -> dict[str, bool]:
     swiggy_client.disconnect()
+    _mcp_address_sessions.clear()
     return {"connected": False}
 
 
 @router.get("/addresses")
-async def list_addresses(page: int = 1) -> dict[str, Any]:
+async def list_addresses(page: int = 1, session_id: str = "default") -> dict[str, Any]:
     try:
-        return await swiggy_client.get_addresses(page=page)
+        res = await swiggy_client.get_addresses(page=page)
+        st = _mcp_address_sessions.setdefault(session_id, McpAddressSessionState())
+        st.addresses = list(res.get("addresses") or [])
+        default_id = (res.get("resolution") or {}).get("defaultAddressId")
+        st.selected_address = next((a for a in st.addresses if a.get("id") == default_id), None)
+        st.initialized = True
+        return res
+    except SwiggyAuthRequiredError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+    except SwiggyToolError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.post("/addresses/select")
+async def select_live_address(body: SelectAddressRequest) -> dict[str, Any]:
+    try:
+        res = await swiggy_client.select_address(address_id=body.address_id)
+        st = _mcp_address_sessions.setdefault(body.session_id, McpAddressSessionState())
+        if res.get("addresses"):
+            st.addresses = list(res["addresses"])
+        st.selected_address = next((a for a in st.addresses if a.get("id") == body.address_id), st.selected_address)
+        st.address_confirmed = False
+        st.pending_checkout_confirm = False
+        st.checkout_read_back = False
+        st.initialized = True
+        return res
+    except SwiggyAuthRequiredError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+    except SwiggyToolError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.post("/addresses/match")
+async def match_live_address(body: MatchAddressRequest) -> dict[str, Any]:
+    try:
+        st = _mcp_address_sessions.setdefault(body.session_id, McpAddressSessionState())
+        if not st.initialized:
+            await init_mcp_addresses(st)
+        matched = match_mcp_address(body.query, st.addresses)
+        is_change = is_change_address_request(body.query)
+        if not matched and not is_change:
+            return {"handled": False, "matched": None, "is_change_request": False}
+        return await handle_mcp_address_turn(
+            st,
+            body.query,
+            lang=body.lang,
+            last_query=body.last_query,
+            previous_cart=body.previous_cart,
+        )
     except SwiggyAuthRequiredError as exc:
         raise HTTPException(status_code=401, detail=str(exc)) from exc
     except SwiggyToolError as exc:

@@ -283,6 +283,11 @@ async def get_addresses(page: int = 1, selected_address_id: Optional[str] = None
     return await call_food_tool("get_addresses", args)
 
 
+async def select_address(address_id: str, page: int = 1) -> dict[str, Any]:
+    """Select an account address on Swiggy MCP via get_addresses(selectedAddressId=...)."""
+    return await get_addresses(page=page, selected_address_id=address_id)
+
+
 async def search_restaurants(query: str, address_id: str, offset: int = 0) -> dict[str, Any]:
     return await call_food_tool(
         "search_restaurants",

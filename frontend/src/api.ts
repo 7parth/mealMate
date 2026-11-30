@@ -96,8 +96,47 @@ export function logoutSwiggyMcp(): Promise<{ connected: boolean }> {
   });
 }
 
-export function getSwiggyMcpAddresses(): Promise<SwiggyMcpAddressesResponse> {
-  return requestJson<SwiggyMcpAddressesResponse>('/swiggy-mcp/addresses');
+export function getSwiggyMcpAddresses(sessionId = 'default'): Promise<SwiggyMcpAddressesResponse> {
+  return requestJson<SwiggyMcpAddressesResponse>(
+    `/swiggy-mcp/addresses?session_id=${encodeURIComponent(sessionId)}`
+  );
+}
+
+export function selectSwiggyMcpAddress(
+  addressId: string,
+  sessionId = 'default'
+): Promise<SwiggyMcpAddressesResponse> {
+  return requestJson<SwiggyMcpAddressesResponse>('/swiggy-mcp/addresses/select', {
+    method: 'POST',
+    body: JSON.stringify({ address_id: addressId, session_id: sessionId }),
+  });
+}
+
+export function matchSwiggyMcpAddress(params: {
+  query: string;
+  sessionId?: string;
+  lang?: string;
+  lastQuery?: string;
+  previousCart?: SwiggyMcpCartResponse['data'] | null;
+}): Promise<{
+  handled: boolean;
+  response_text?: string;
+  show_account_chips?: boolean;
+  addresses?: SwiggyMcpAddressesResponse['addresses'];
+  selected_address?: SwiggyMcpAddressesResponse['addresses'][number] | null;
+  updated_search?: SwiggyMcpSearchResponse | null;
+  updated_cart?: SwiggyMcpCartResponse | null;
+}> {
+  return requestJson('/swiggy-mcp/addresses/match', {
+    method: 'POST',
+    body: JSON.stringify({
+      query: params.query,
+      session_id: params.sessionId ?? 'default',
+      lang: params.lang ?? 'en-IN',
+      last_query: params.lastQuery ?? null,
+      previous_cart: params.previousCart ?? null,
+    }),
+  });
 }
 
 export function searchSwiggyMcpMenu(
