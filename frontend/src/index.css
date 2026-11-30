@@ -10,11 +10,15 @@
 @tailwind utilities;
 
 :root {
-  --color-terracotta: #B85116;
+  --color-terracotta: #B95116;
+  --color-deep-terracotta: #A74412;
   --color-cream: #F5F0DF;
-  --color-charcoal: #171411;
-  --color-chocolate: #321A12;
+  --color-ivory: #FFF9E9;
+  --color-charcoal: #211A15;
+  --color-chocolate: #3A2117;
   --color-butter: #E9B949;
+  --color-tomato: #B8412D;
+  --color-lettuce: #637D45;
 }
 
 @layer base {
@@ -22,8 +26,20 @@
     box-sizing: border-box;
   }
 
-  body {
+  html,
+  body,
+  #root {
+    width: 100%;
+    min-height: 100%;
     margin: 0;
+    overflow-x: hidden;
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
     font-family: 'Inter', system-ui, sans-serif;
     background-color: var(--color-terracotta);
     color: var(--color-cream);
@@ -33,5 +49,110 @@
   :focus-visible {
     outline: 2px solid var(--color-butter);
     outline-offset: 2px;
+  }
+}
+
+.page-content {
+  width: min(100% - 48px, 1440px);
+  margin-inline: auto;
+}
+
+.scroll-sequence {
+  position: relative;
+  height: 440vh;
+}
+
+.pinned-stage {
+  position: relative;
+  width: 100%;
+  height: 100vh;
+  min-height: 680px;
+  overflow: hidden;
+}
+
+.burger-stage {
+  position: relative;
+  width: min(52vw, 760px);
+  height: min(74vh, 740px);
+  display: grid;
+  place-items: center;
+  z-index: 2;
+}
+
+.burger-composition {
+  position: relative;
+  width: clamp(320px, 44vw, 680px);
+  height: clamp(360px, 66vh, 720px);
+  transform-origin: center center;
+}
+
+.burger-layer {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  will-change: transform, opacity;
+  transform-origin: center center;
+}
+
+.burger-glow {
+  position: absolute;
+  width: clamp(320px, 42vw, 620px);
+  height: clamp(320px, 42vw, 620px);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(238, 143, 61, 0.35) 0%, transparent 70%);
+  pointer-events: none;
+}
+
+@keyframes pulse-ring {
+  0% {
+    transform: scale(1);
+    opacity: 0.7;
+  }
+  70% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+}
+
+.animate-pulse-ring {
+  animation: pulse-ring 1.8s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+}
+
+@media (max-width: 767px) {
+  .scroll-sequence {
+    height: auto;
+  }
+
+  .pinned-stage {
+    height: auto;
+    min-height: 100vh;
+    overflow: visible;
+  }
+
+  .burger-stage {
+    width: 100%;
+    height: 360px;
+  }
+
+  .burger-composition {
+    width: 300px;
+    height: 320px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }
