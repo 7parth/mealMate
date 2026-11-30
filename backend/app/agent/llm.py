@@ -215,6 +215,40 @@ _KNOWN_DISHES = [
     "hyderabadi dum biryani", "veg biryani", "mutton biryani", "raita", "haleem",
 ]
 
+# Devanagari → English dish name aliases (Hindi + Marathi)
+_DISH_ALIASES: dict[str, str] = {
+    "पनीर टिक्का": "paneer tikka",
+    "पनीर फ्रैंकी": "paneer frankie",
+    "पनीर फ्रेंकी": "paneer frankie",
+    "पनीर": "paneer",
+    "व्हेज बिर्याणी": "veg biryani",
+    "वेज बिर्याणी": "veg biryani",
+    "वेज बिरयानी": "veg biryani",
+    "चिकन बिरयानी": "chicken biryani",
+    "चिकन बिर्याणी": "chicken biryani",
+    "मटन बिरयानी": "mutton biryani",
+    "मटण बिर्याणी": "mutton biryani",
+    "बिर्याणी": "veg biryani",
+    "बिरयानी": "veg biryani",
+    "बटर चिकन": "butter chicken",
+    "दाल मखनी": "dal makhani",
+    "मसाला डोसा": "masala dosa",
+    "डोसा": "masala dosa",
+    "इडली सांभर": "idli sambar",
+    "इडली": "idli sambar",
+    "हक्का नूडल्स": "veg hakka noodles",
+    "नूडल्स": "veg hakka noodles",
+    "रोटी": "plain roti",
+    "नान": "garlic naan",
+    "बर्गर": "classic veg burger",
+    "थाळी": "gujarati thali",
+    "थाली": "gujarati thali",
+    "ढोकळा": "dhokla",
+    "ढोकला": "dhokla",
+    "फ्रेंच फ्राईज": "french fries",
+    "मिल्कशेक": "milkshake",
+}
+
 
 def _extract_dish(text: str) -> Optional[str]:
     # 1. Check Devanagari aliases first (longest match wins)
@@ -239,8 +273,8 @@ def _strip_budget_phrases(text: str) -> str:
         ' ', t, flags=re.IGNORECASE
     )
     t = re.sub(
-        r'\d+\s*(?:रुपये|रुपयों|रुपयांच्या|रुपयांमध्ये|rupees|rs\.?|₹)?\s*'
-        r'(?:के\s*अंदर|के\s*नीचे|तक|च्या\s*आत|च्या\s*खाली|पेक्षा\s*कमी|मध्ये)',
+        r'\d+\s*(?:रुपये|रुपयों|रुपयांच्या|रुपयांमध्ये|रुपयांत|rupees|rs\.?|₹)?\s*'
+        r'(?:के\s*अंदर|के\s*नीचे|तक|च्या\s*आत|च्या\s*खाली|पेक्षा\s*कमी|आत|खाली|मध्ये)',
         ' ', t, flags=re.IGNORECASE
     )
     t = re.sub(r'(?:rs\.?|₹)\s*\d+', ' ', t, flags=re.IGNORECASE)
@@ -342,10 +376,29 @@ def _looks_like_address(text: str, context: ConversationContext) -> bool:
 
 
 def _extract_budget(text: str) -> Optional[float]:
-    m = re.search(r'(?:budget|under|within|less\s+than|max)[\s:]*(?:rs\.?|₹)?\s*(\d+)', text, re.IGNORECASE)
+    t = _normalize_digits(text)
+    # English: "under 200", "within ₹200", "less than 300", "budget 100", "max 250"
+    m = re.search(r'(?:budget|under|below|within|less\s+than|max)[\s:]*(?:rs\.?|₹)?\s*(\d+)', t, re.IGNORECASE)
     if m:
         return float(m.group(1))
-    m = re.search(r'(?:rs\.?|₹)\s*(\d+)', text, re.IGNORECASE)
+    # Hindi & Marathi post-positional: "150 के अंदर", "200 रुपयांच्या आत", "200 रुपयांमध्ये", "150 से कम"
+    m = re.search(
+        r'(\d+)\s*(?:रुपये|रुपयों|रुपयांच्या|रुपयांमध्ये|रुपयांत|रुपयात|rupees|rs\.?|₹)?\s*'
+        r'(?:के\s*अंदर|के\s*अन्दर|के\s*नीचे|तक|से\s*कम|च्या\s*आत|च्या\s*खाली|पेक्षा\s*कमी|आत|खाली|मध्ये|में)',
+        t, re.IGNORECASE,
+    )
+    if m:
+        return float(m.group(1))
+    # Hindi prefix: "अंदर 150", "बजट 150"
+    m = re.search(r'(?:अंदर|अन्दर|से\s*कम|बजट)\s*(?:rs\.?|₹)?\s*(\d+)', t)
+    if m:
+        return float(m.group(1))
+    # Transliterated Hindi: "150 ke andar", "150 se kam"
+    m = re.search(r'(\d+)\s*(?:ke\s+andar|se\s+kam|rupaye\s+mein|mein)', t, re.IGNORECASE)
+    if m:
+        return float(m.group(1))
+    # Currency symbol: "₹200", "Rs.150"
+    m = re.search(r'(?:rs\.?|₹)\s*(\d+)', t, re.IGNORECASE)
     if m:
         return float(m.group(1))
     return None

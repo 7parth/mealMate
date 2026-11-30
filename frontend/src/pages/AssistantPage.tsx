@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   ChevronDown,
   ChevronUp,
+  MapPin,
   Mic,
   MicOff,
   RotateCcw,
@@ -46,6 +47,8 @@ const SUGGESTION_CHIPS = [
   'Veg biryani under 200',
   'I want masala dosa',
 ];
+
+const ADDRESS_CHIPS = ['Hostel', 'Home', 'Office'] as const;
 
 const LANGUAGES: { code: AppLanguage; label: string }[] = [
   { code: 'en-IN', label: 'English' },
@@ -111,6 +114,8 @@ export default function AssistantPage() {
   const chatAbortRef = useRef<AbortController | null>(null);
   const ttsAbortRef = useRef<AbortController | null>(null);
   const ttsSessionRef = useRef<number>(0);
+  const lastSpokenTextRef = useRef<string>('');
+  const ttsStartedAtRef = useRef<number>(0);
   const voicesRef = useRef<SpeechSynthesisVoice[]>([]);
 
   const [language, setLanguage] = useState<AppLanguage>('en-IN');
@@ -127,7 +132,8 @@ export default function AssistantPage() {
   const mutedRef = useRef(false);
   const [downPlatform, setDownPlatform] = useState<'swiggy' | null>(null);
 
-  const [userCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [locationStatus, setLocationStatus] = useState<'unsent' | 'pending' | 'granted' | 'denied'>('unsent');
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [results, setResults] = useState<SearchResultItem[]>([]);
@@ -290,28 +296,70 @@ export default function AssistantPage() {
   }, [messages]);
 
   async function speakReply(text: string) {
-    if (muted || !text.trim()) return;
-    const blob = await speakWithSarvam(text, language);
-    if (blob) {
-      const url = URL.createObjectURL(blob);
-      audioRef.current?.pause();
-      const audio = new Audio(url);
-      audioRef.current = audio;
-      audio.onended = () => URL.revokeObjectURL(url);
-      audio.play().catch(() => {});
+    const clean = text.trim();
+    if (mutedRef.current || !clean) {
+      if (voiceStateRef.current === 'thinking' || voiceStateRef.current === 'speaking') {
+        updateVoiceState('idle');
+      }
       return;
     }
+
+    stopTTS();
+    const mySession = ttsSessionRef.current;
+    const controller = new AbortController();
+    ttsAbortRef.current = controller;
+    lastSpokenTextRef.current = clean;
+    ttsStartedAtRef.current = Date.now();
+    updateVoiceState('speaking');
+
+    const finishSpeaking = () => {
+      if (ttsSessionRef.current === mySession && voiceStateRef.current === 'speaking') {
+        updateVoiceState('idle');
+      }
+    };
+
+    const blob = await speakWithSarvam(clean, language, controller.signal);
+    if (ttsSessionRef.current !== mySession || controller.signal.aborted) return;
+
+    if (blob) {
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      audioRef.current = audio;
+      audio.onended = () => {
+        URL.revokeObjectURL(url);
+        finishSpeaking();
+      };
+      audio.onerror = () => {
+        URL.revokeObjectURL(url);
+        finishSpeaking();
+      };
+      audio.play().catch(() => finishSpeaking());
+      return;
+    }
+
     if ('speechSynthesis' in window) {
       window.speechSynthesis.cancel();
-      const utt = new SpeechSynthesisUtterance(text);
-      utt.lang = language;
+      const utt = new SpeechSynthesisUtterance(clean);
+      const voice = pickSpeechVoice(voicesRef.current, language);
+      if (voice) {
+        utt.voice = voice;
+        utt.lang = voice.lang;
+      } else {
+        utt.lang = language;
+      }
+      utt.onend = finishSpeaking;
+      utt.onerror = finishSpeaking;
       window.speechSynthesis.speak(utt);
+    } else {
+      finishSpeaking();
     }
   }
 
   // ── Voice helpers ──────────────────────────────────────────────────────────
 
   function handleStopControl() {
+    chatAbortRef.current?.abort();
+    chatAbortRef.current = null;
     stopTTS();
     stopRecognition();
     updateVoiceState('idle');
@@ -321,7 +369,33 @@ export default function AssistantPage() {
     const next = !mutedRef.current;
     mutedRef.current = next;
     setMuted(next);
-    if (next) stopTTS();
+    if (next) {
+      stopTTS();
+      if (voiceStateRef.current === 'speaking') {
+        updateVoiceState('idle');
+      }
+    }
+  }
+
+  function handleUseMyLocation() {
+    if (!('geolocation' in navigator)) {
+      setLocationStatus('denied');
+      setErrorMsg('Geolocation is unavailable in this browser. Please tap Hostel, Home, or Office.');
+      return;
+    }
+    setErrorMsg(null);
+    setLocationStatus('pending');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setUserCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+        setLocationStatus('granted');
+      },
+      () => {
+        setLocationStatus('denied');
+        setErrorMsg('Location access was denied or timed out. Please tap Hostel, Home, or Office instead.');
+      },
+      { timeout: 8000, maximumAge: 60000 }
+    );
   }
 
   function handleMicPress() {
@@ -330,14 +404,19 @@ export default function AssistantPage() {
       updateVoiceState('idle');
       return;
     }
+
+    // Barge-in: immediately interrupt TTS / in-flight chat and start listening
+    // Note: headphones give the best barge-in result by preventing speaker-to-mic echo.
     if (voiceStateRef.current === 'speaking' || voiceStateRef.current === 'thinking') {
-      handleStopControl();
-      return;
+      chatAbortRef.current?.abort();
+      chatAbortRef.current = null;
+      stopTTS();
     }
 
     const SR = getSpeechRecognitionCtor();
     if (!SR) {
       setErrorMsg('Voice recognition is unsupported in this browser. Please type your request below.');
+      updateVoiceState('idle');
       return;
     }
 
@@ -378,26 +457,56 @@ export default function AssistantPage() {
 
     r.onresult = (e: SpeechRecognitionEvent) => {
       if (handled) return;
+      // Echo guard: ignore results arriving within 300ms of TTS start or matching spoken text
+      if (Date.now() - ttsStartedAtRef.current < 300) return;
+
       const interim = Array.from(e.results).map((res) => res[0].transcript).join('');
+      const normInterim = interim.trim().toLowerCase();
+      const normSpoken = lastSpokenTextRef.current.trim().toLowerCase();
+      if (normInterim && normSpoken && (normSpoken === normInterim || (normInterim.length > 6 && normSpoken.includes(normInterim)))) {
+        return;
+      }
+
       setInterimTranscript(interim);
-      // Reset silence timer
+      // Auto-send after ~1.2s of silence or immediately on final result
       if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
       const isFinal = e.results[e.results.length - 1]?.isFinal;
       if (isFinal) {
         commitTranscript(interim);
       } else {
-        silenceTimerRef.current = setTimeout(() => commitTranscript(interim), 1800);
+        silenceTimerRef.current = setTimeout(() => commitTranscript(interim), 1200);
       }
     };
 
-    r.onerror = () => {
-      if (!handled) { stopRecognition(); updateVoiceState('idle'); }
+    r.onerror = (e: SpeechRecognitionErrorEvent) => {
+      if (handled) return;
+      handled = true;
+      stopRecognition();
+      updateVoiceState('idle');
+      const errMap: Record<string, string> = {
+        'not-allowed': 'Microphone permission was denied. Please allow mic access or type your request.',
+        'no-speech': 'No speech detected. Tap the mic and try again, or type below.',
+        network: 'Speech recognition network error. Check your connection or type below.',
+        'audio-capture': 'No microphone found. Please connect a mic or type your request.',
+      };
+      setErrorMsg(errMap[e.error] ?? `Voice input error (${e.error || 'unknown'}). Please type your request.`);
     };
     r.onend = () => {
-      if (!handled) { recognitionRef.current = null; updateVoiceState('idle'); }
+      if (!handled) {
+        recognitionRef.current = null;
+        if (voiceStateRef.current === 'listening') {
+          updateVoiceState('idle');
+        }
+      }
     };
 
-    r.start();
+    try {
+      r.start();
+    } catch {
+      stopRecognition();
+      updateVoiceState('idle');
+      setErrorMsg('Could not start microphone. Please try again or type below.');
+    }
   }
 
   // ── Live MCP helpers ────────────────────────────────────────────────────────
@@ -455,6 +564,7 @@ export default function AssistantPage() {
       ...prev,
       { role: 'assistant', text: `Adding ${quantity}× ${item.name}${priceText} to your cart...` },
     ]);
+    let spoke = false;
     try {
       const cartRes = await addSwiggyMcpCartItem({
         restaurantId: item.restaurant_id,
@@ -469,23 +579,32 @@ export default function AssistantPage() {
         ? ` Cart total: ₹${updated.pricing.to_pay}.` : '';
       const reply = `Added ${quantity}× ${item.name}${priceText} from ${item.restaurant_name ?? 'Swiggy'} to your cart.${totalText} Checkout remains simulated.`;
       setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
+      spoke = true;
       void speakReply(reply);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to update Swiggy cart');
     } finally {
-      updateVoiceState('idle');
+      if (!spoke && voiceStateRef.current === 'thinking') {
+        updateVoiceState('idle');
+      }
     }
   }
 
   async function submitMessage(text: string) {
     const trimmed = text.trim();
-    if (!trimmed || voiceStateRef.current === 'thinking') return;
+    if (!trimmed) return;
+
+    // Cancel any in-flight chat request so a new utterance replaces the old one
+    chatAbortRef.current?.abort();
+    const controller = new AbortController();
+    chatAbortRef.current = controller;
 
     setErrorMsg(null);
     updateVoiceState('thinking');
     setMessages((prev) => [...prev, { role: 'user', text: trimmed }]);
     setInputValue('');
 
+    let spoke = false;
     try {
       if (liveMcpMode) {
         if (!mcpConnected) {
@@ -516,6 +635,7 @@ export default function AssistantPage() {
         for (const [pat, idx] of ordinalPatterns) {
           if (pat.test(lower) && liveResults[idx]) {
             await handleAddLiveItem(liveResults[idx], 1);
+            spoke = true;
             return;
           }
         }
@@ -532,6 +652,8 @@ export default function AssistantPage() {
 
         // 4. Search live Swiggy menu and sort by lowest price, then highest rating
         const liveRes = await searchSwiggyMcpMenu(queryToSearch, selectedAddressId);
+        if (controller.signal.aborted) return;
+
         const items = [...(liveRes.items ?? [])].sort((a, b) => {
           const priceA = typeof a.price === 'number' ? a.price : Number.POSITIVE_INFINITY;
           const priceB = typeof b.price === 'number' ? b.price : Number.POSITIVE_INFINITY;
@@ -545,6 +667,7 @@ export default function AssistantPage() {
         if (items.length === 0) {
           const reply = `No live Swiggy menu items found for "${queryToSearch}".`;
           setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
+          spoke = true;
           void speakReply(reply);
           return;
         }
@@ -558,6 +681,7 @@ export default function AssistantPage() {
           '\n'
         )}\nWhich one would you like to add? Say "first", "second", or click ADD TO LIVE CART →.`;
         setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
+        spoke = true;
         void speakReply(
           `Found ${items.length} options for ${queryToSearch}. Which one should I add to your cart?`
         );
@@ -571,7 +695,16 @@ export default function AssistantPage() {
         setSessionId(sid);
       }
 
-      const res = await sendChatTurn(sid, trimmed, downPlatform);
+      const res = await sendChatTurn(
+        sid,
+        trimmed,
+        downPlatform,
+        userCoords,
+        controller.signal,
+        language
+      );
+      if (controller.signal.aborted) return;
+
       setMessages((prev) => [...prev, { role: 'assistant', text: res.response_text }]);
       setResults(res.search_results ?? []);
       setCart(res.cart ?? []);
@@ -579,12 +712,21 @@ export default function AssistantPage() {
       if (res.order_placed && res.order_id) {
         setOrderId(res.order_id);
       }
+      spoke = true;
       void speakReply(res.response_text);
     } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        return;
+      }
       const msg = err instanceof Error ? err.message : 'Request failed';
       setErrorMsg(msg);
     } finally {
-      updateVoiceState('idle');
+      if (chatAbortRef.current === controller) {
+        chatAbortRef.current = null;
+        if (!spoke && voiceStateRef.current === 'thinking') {
+          updateVoiceState('idle');
+        }
+      }
     }
   }
 
@@ -874,6 +1016,37 @@ export default function AssistantPage() {
                 className="px-3.5 py-2 rounded-full border border-cream/30 bg-cream/10 text-xs font-sans text-cream/90 hover:bg-cream/20 transition-colors text-left"
               >
                 {chip}
+              </button>
+            ))}
+          </div>
+
+          {/* Geolocation & Address fallback chips */}
+          <div className="flex flex-wrap items-center gap-2 text-xs font-sans">
+            <button
+              type="button"
+              onClick={handleUseMyLocation}
+              disabled={locationStatus === 'pending'}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border transition-colors ${
+                locationStatus === 'granted'
+                  ? 'bg-lettuce text-cream border-lettuce font-semibold'
+                  : 'border-cream/35 bg-cream/10 text-cream hover:bg-cream/20'
+              }`}
+            >
+              <MapPin size={13} />
+              {locationStatus === 'pending'
+                ? 'Locating...'
+                : locationStatus === 'granted'
+                ? 'Location active'
+                : 'Use my location'}
+            </button>
+            {ADDRESS_CHIPS.map((area) => (
+              <button
+                key={area}
+                type="button"
+                onClick={() => void submitMessage(area)}
+                className="px-3 py-1.5 rounded-full border border-cream/25 bg-chocolate/40 text-cream/85 hover:bg-cream/15 transition-colors"
+              >
+                {area}
               </button>
             ))}
           </div>
