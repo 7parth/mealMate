@@ -1,40 +1,39 @@
-# ── Stage 1: Build frontend ────────────────────────────────────────────────
+# ── Stage 1: Build React + Vite frontend ───────────────────────────────────
 FROM node:20-slim AS web
 
 WORKDIR /build/frontend
 
-# Copy package.json (and lock file if it exists)
-COPY frontend/package.json ./
-# Copy lock file if present; npm install will create/update it
-COPY frontend/package-lock.json* ./
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
 
-RUN npm install
-
-# Build
 COPY frontend/ ./
 RUN npm run build
 
-# ── Stage 2: Run backend ───────────────────────────────────────────────────
-FROM node:20-slim AS run
+# ── Stage 2: Python FastAPI runtime serving API + built SPA ────────────────
+FROM python:3.11-slim AS run
 
 WORKDIR /app
 
-# Copy package.json (and lock file if it exists)
-COPY backend/package.json ./
-COPY backend/package-lock.json* ./
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    gcc libpq-dev \
+    && rm -rf /var/lib/apt/lists/*
 
-RUN npm install --omit=dev
+COPY backend/requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt
 
-# Copy backend source
 COPY backend/ ./
-
-# Copy built frontend into backend/public
 COPY --from=web /build/frontend/dist ./public
 
-# Copy seed data
-COPY data/ /app/data/
+RUN mkdir -p /app/storage
 
-ENV PORT=3000
+ENV PORT=3000 \
+    PYTHONUNBUFFERED=1 \
+    DATABASE_URL=sqlite:////app/storage/mealmate.db \
+    LLM_PROVIDER=none
+
 EXPOSE 3000
 
-CMD ["node", "src/server.js"]
+HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=3 \
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:3000/api/health')"
+
+CMD ["sh", "-c", "alembic upgrade head && python -m app.seed.seed && exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-3000}"]
