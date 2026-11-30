@@ -17,6 +17,13 @@ import {
 import SpotlightTour from '../components/SpotlightTour';
 import { useCartStore, usePrefsStore } from '../store/useMealMateStore';
 import {
+  detectLiveLanguage,
+  extractLiveBudget,
+  extractLiveDishQuery,
+  extractLiveOrdinal,
+  filterAndSortLiveItems,
+} from '../utils/liveMcpHelper';
+import {
   addSwiggyMcpCartItem,
   createSession,
   flushSwiggyMcpCart,
@@ -849,18 +856,24 @@ export default function AssistantPage() {
     }
   }
 
-  async function handleAddLiveItem(item: SwiggyMcpMenuItem, quantity = 1) {
+  async function handleAddLiveItem(
+    item: SwiggyMcpMenuItem,
+    quantity = 1,
+    absolute = false,
+    replyLang?: AppLanguage
+  ) {
     if (!selectedAddressId || !item.restaurant_id || !item.menu_item_id) {
       setErrorMsg('Missing Swiggy address, restaurant ID, or menu item ID.');
       return;
     }
     setErrorMsg(null);
     updateVoiceState('thinking');
+
+    const existing = liveCart?.items?.find((c) => c.menu_item_id === item.menu_item_id);
+    const targetQty = Math.min(10, Math.max(1, absolute ? quantity : (existing?.quantity ?? 0) + quantity));
+    const capNote = (!absolute && (existing?.quantity ?? 0) + quantity > 10) ? ' (max 10 per item)' : '';
+
     const priceText = item.price !== undefined ? ` (₹${item.price})` : '';
-    setMessages((prev) => [
-      ...prev,
-      { role: 'assistant', text: `Adding ${quantity}× ${item.name}${priceText} to your cart...` },
-    ]);
     let spoke = false;
     try {
       const cartRes = await addSwiggyMcpCartItem({
@@ -868,21 +881,27 @@ export default function AssistantPage() {
         restaurantName: item.restaurant_name ?? 'Swiggy Restaurant',
         addressId: selectedAddressId,
         menuItemId: item.menu_item_id,
-        quantity,
+        quantity: targetQty,
       });
       const updated = cartRes.data ?? null;
       setLiveCart(updated);
       const totalText = updated?.pricing?.to_pay !== undefined
         ? ` Cart total: ₹${updated.pricing.to_pay}.` : '';
-      const reply = `Added ${quantity}× ${item.name}${priceText} from ${item.restaurant_name ?? 'Swiggy'} to your cart.${totalText} Checkout remains simulated.`;
+      const lang = replyLang ?? language;
+      const reply =
+        lang === 'hi-IN'
+          ? `${targetQty}× ${item.name} कार्ट में अपडेट हो गया${capNote}।${totalText} चेकआउट सिमुलेटेड है।`
+          : lang === 'mr-IN'
+          ? `${targetQty}× ${item.name} कार्टमध्ये अपडेट झाले${capNote}.${totalText} चेकआउट सिम्युलेटेड आहे.`
+          : `Added ${targetQty}× ${item.name}${priceText} from ${item.restaurant_name ?? 'Swiggy'} to your cart${capNote}.${totalText} Checkout remains simulated.`;
       setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
       spoke = true;
-      void speakReply(reply);
+      void speakReply(reply, undefined, lang);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to update Swiggy cart');
     } finally {
       if (!spoke && voiceStateRef.current === 'thinking') {
-        updateVoiceState('idle');
+        updateVoiceState(alwaysOnMicRef.current ? 'listening' : 'idle');
       }
     }
   }
@@ -954,6 +973,7 @@ export default function AssistantPage() {
         }
 
         const lower = trimmed.toLowerCase();
+        const replyLang = detectLiveLanguage(trimmed, language);
 
         // 1. Check clear cart command
         if (/\b(clear|empty|flush)\b.*\bcart\b/.test(lower)) {
@@ -961,66 +981,155 @@ export default function AssistantPage() {
           return;
         }
 
-        // 2. Check ordinal selection from current results
-        const ordinalPatterns: [RegExp, number][] = [
-          [/\b(first|1st|one|option\s*1)\b/, 0],
-          [/\b(second|2nd|two|option\s*2)\b/, 1],
-          [/\b(third|3rd|three|option\s*3)\b/, 2],
-          [/\b(fourth|4th|four|option\s*4)\b/, 3],
-          [/\b(fifth|5th|five|option\s*5)\b/, 4],
-        ];
-        for (const [pat, idx] of ordinalPatterns) {
-          if (pat.test(lower) && liveResults[idx]) {
-            await handleAddLiveItem(liveResults[idx], 1);
+        // 2. Check "add one more" / "एक और" / "आणखी एक" on live cart
+        if (
+          /\b(?:add\s+)?(?:one\s+more|another)\b/.test(lower) ||
+          trimmed.includes('एक और') ||
+          trimmed.includes('आणखी एक')
+        ) {
+          const lastCartItem = liveCart?.items?.[liveCart.items.length - 1];
+          const matchedRes =
+            (lastCartItem &&
+              liveResults.find((r) => r.menu_item_id === lastCartItem.menu_item_id)) ||
+            (lastCartItem && liveCart?.restaurant
+              ? {
+                  name: lastCartItem.name,
+                  menu_item_id: lastCartItem.menu_item_id,
+                  restaurant_id: liveCart.restaurant.id,
+                  restaurant_name: liveCart.restaurant.name,
+                }
+              : liveResults[0]);
+          if (matchedRes) {
+            await handleAddLiveItem(matchedRes, 1, false, replyLang);
             spoke = true;
             return;
           }
         }
 
-        // 3. Strip filler words to get clean dish query, always show options first
-        const cleanedQuery = trimmed
-          .replace(/\b(please|can you|i want to|i'd like to|add|order|put|get me)\b/gi, '')
-          .replace(/\b(in|to|into)\s+(my\s+)?cart\b/gi, '')
-          .replace(/^(a|an|the|some)\s+/i, '')
-          .replace(/\s+/g, ' ')
-          .trim();
+        // 3. Check ordinal / position selection from current live results
+        const { index: ordIdx, quantity: ordQty } = extractLiveOrdinal(trimmed);
+        if (ordIdx !== null && liveResults.length > 0) {
+          const resolvedIdx = ordIdx === -1 ? Math.min(4, liveResults.length - 1) : ordIdx;
+          if (liveResults[resolvedIdx]) {
+            await handleAddLiveItem(liveResults[resolvedIdx], ordQty, false, replyLang);
+            spoke = true;
+            return;
+          }
+        }
 
-        const queryToSearch = cleanedQuery || trimmed;
+        // 4. Match by restaurant or dish name from already-shown liveResults
+        if (liveResults.length > 0 && lower.length >= 3) {
+          const byName = liveResults
+            .slice(0, 5)
+            .find(
+              (r) =>
+                (r.restaurant_name && lower.includes(r.restaurant_name.toLowerCase())) ||
+                (r.name && lower === r.name.toLowerCase())
+            );
+          if (byName) {
+            await handleAddLiveItem(byName, 1, false, replyLang);
+            spoke = true;
+            return;
+          }
+        }
 
-        // 4. Search live Swiggy menu and sort by lowest price, then highest rating
-        const liveRes = await searchSwiggyMcpMenu(queryToSearch, selectedAddressId);
-        if (controller.signal.aborted) return;
+        // 5. Extract canonical dish query + budget (no raw numbers or Hindi/Marathi filler sent to Swiggy)
+        const budget = extractLiveBudget(trimmed);
+        const { query: queryToSearch, canonicalTerms, isVague } = extractLiveDishQuery(trimmed);
 
-        const items = [...(liveRes.items ?? [])].sort((a, b) => {
-          const priceA = typeof a.price === 'number' ? a.price : Number.POSITIVE_INFINITY;
-          const priceB = typeof b.price === 'number' ? b.price : Number.POSITIVE_INFINITY;
-          if (priceA !== priceB) return priceA - priceB;
-          const ratingA = Number(a.rating) || 0;
-          const ratingB = Number(b.rating) || 0;
-          return ratingB - ratingA;
-        });
-        setLiveResults(items);
-
-        if (items.length === 0) {
-          const reply = `No live Swiggy menu items found for "${queryToSearch}".`;
+        // 6. Context retention: vague/gibberish ("food food") keeps existing liveResults
+        if (isVague && liveResults.length > 0) {
+          const header =
+            replyLang === 'hi-IN'
+              ? 'अभी भी ये विकल्प दिखा रहा हूँ। इनमें से एक चुनें, या कुछ नया बताएं:\n'
+              : replyLang === 'mr-IN'
+              ? 'अजूनही हेच पर्याय दाखवत आहे. यातील एक निवडा किंवा काहीतरी नवीन सांगा:\n'
+              : 'Still showing these options. Pick one, or tell me something new:\n';
+          const brief = liveResults
+            .slice(0, 3)
+            .map((item, idx) => `${idx + 1}. ${item.name} (${item.restaurant_name ?? 'Swiggy'}) — ₹${item.price ?? '?'}`)
+            .join('\n');
+          const reply = header + brief;
           setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
           spoke = true;
-          void speakReply(reply);
+          void speakReply(header.trim(), undefined, replyLang);
           return;
         }
 
-        const summaryLines = items.slice(0, 5).map((item, idx) => {
+        if (!queryToSearch) {
+          const askDish =
+            replyLang === 'hi-IN'
+              ? 'आप क्या खाना चाहेंगे?'
+              : replyLang === 'mr-IN'
+              ? 'तुम्हाला काय खायचे आहे?'
+              : 'What would you like to eat?';
+          setMessages((prev) => [...prev, { role: 'assistant', text: askDish }]);
+          spoke = true;
+          void speakReply(askDish, undefined, replyLang);
+          return;
+        }
+
+        // 7. Search live Swiggy menu, then filter by relevance + hard budget + sort by price & rating
+        const liveRes = await searchSwiggyMcpMenu(queryToSearch, selectedAddressId);
+        if (controller.signal.aborted) return;
+
+        const { within, nearestOver } = filterAndSortLiveItems(
+          liveRes.items ?? [],
+          canonicalTerms,
+          budget
+        );
+
+        if (within.length === 0 && nearestOver.length > 0 && budget !== null) {
+          setLiveResults(nearestOver);
+          const nearest = nearestOver[0];
+          const reply =
+            replyLang === 'hi-IN'
+              ? `₹${budget} के अंदर कुछ नहीं मिला; सबसे पास ${nearest.name} (${nearest.restaurant_name ?? 'Swiggy'}) ₹${nearest.price} का है। क्या इसे दिखाऊँ?`
+              : replyLang === 'mr-IN'
+              ? `₹${budget} च्या आत काही मिळाले नाही; सर्वात जवळचा ${nearest.name} (${nearest.restaurant_name ?? 'Swiggy'}) ₹${nearest.price} चा आहे. दाखवू का?`
+              : `Under ₹${budget} I found nothing; nearest is ${nearest.name} at ₹${nearest.price}. Show it?`;
+          setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
+          spoke = true;
+          void speakReply(reply, undefined, replyLang);
+          return;
+        }
+
+        setLiveResults(within);
+
+        if (within.length === 0) {
+          const reply =
+            replyLang === 'hi-IN'
+              ? `Swiggy पर "${queryToSearch}" के लिए कोई विकल्प नहीं मिला।`
+              : replyLang === 'mr-IN'
+              ? `Swiggy वर "${queryToSearch}" साठी कोणतेही पर्याय मिळाले नाहीत.`
+              : `No live Swiggy menu items found for "${queryToSearch}".`;
+          setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
+          spoke = true;
+          void speakReply(reply, undefined, replyLang);
+          return;
+        }
+
+        const summaryLines = within.slice(0, 5).map((item, idx) => {
           const price = item.price !== undefined ? ` — ₹${item.price}` : '';
           const rest = item.restaurant_name ? ` (${item.restaurant_name})` : '';
           return `${idx + 1}. ${item.name}${rest}${price}`;
         });
-        const reply = `Here are Swiggy options for "${queryToSearch}":\n${summaryLines.join(
-          '\n'
-        )}\nWhich one would you like to add? Say "first", "second", or click ADD TO LIVE CART →.`;
+        const reply =
+          replyLang === 'hi-IN'
+            ? `"${queryToSearch}" के लिए Swiggy विकल्प:\n${summaryLines.join('\n')}\nपहला, दूसरा बोलें या ADD TO LIVE CART पर क्लिक करें।`
+            : replyLang === 'mr-IN'
+            ? `"${queryToSearch}" साठी Swiggy पर्याय:\n${summaryLines.join('\n')}\nपहिला, दुसरा म्हणा किंवा ADD TO LIVE CART वर क्लिक करा.`
+            : `Here are Swiggy options for "${queryToSearch}":\n${summaryLines.join('\n')}\nWhich one would you like to add? Say "first", "second", or click ADD TO LIVE CART.`;
         setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
         spoke = true;
         void speakReply(
-          `Found ${items.length} options for ${queryToSearch}. Which one should I add to your cart?`
+          replyLang === 'hi-IN'
+            ? `${queryToSearch} के ${within.length} विकल्प मिले हैं। कौन सा जोड़ें?`
+            : replyLang === 'mr-IN'
+            ? `${queryToSearch} साठी ${within.length} पर्याय मिळाले आहेत. कोणता जोडू?`
+            : `Found ${within.length} options for ${queryToSearch}. Which one should I add?`,
+          undefined,
+          replyLang
         );
         return;
       }
