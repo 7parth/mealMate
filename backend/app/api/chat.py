@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import uuid
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -18,10 +19,14 @@ router = APIRouter(prefix="/chat", tags=["chat"])
 
 
 class ChatRequest(BaseModel):
-    session_id: str
+    session_id: Optional[str] = None
     message: str
+    language: Optional[str] = None
     # Demo knobs
-    simulate_platform_down: Optional[str] = None   # "swiggy" | "zomato"
+    simulate_platform_down: Optional[str] = None   # "swiggy"
+    # Browser geolocation — used for distance ranking only, never persisted
+    lat: Optional[float] = None
+    lng: Optional[float] = None
 
 
 class CartItemOut(BaseModel):
@@ -51,19 +56,36 @@ def chat_turn(
     body: ChatRequest,
     db: Session = Depends(get_db),
 ) -> ChatResponse:
-    # Load session
-    db_session = db.get(ConversationSession, body.session_id)
-    if not db_session:
-        raise HTTPException(status_code=404, detail="Session not found")
-    if db_session.status == SessionStatus.cancelled:
-        raise HTTPException(status_code=400, detail="Session is cancelled")
+    # Auto-create a session when session_id is omitted (useful for one-shot API checks)
+    sid = body.session_id
+    if not sid:
+        sid = str(uuid.uuid4())
+        lang = body.language or "en-IN"
+        init_state = default_state(session_id=sid, language=lang)
+        db_session = ConversationSession(
+            id=sid,
+            language=lang,
+            status=SessionStatus.active,
+            state_json=json.dumps(init_state),
+        )
+        db.add(db_session)
+        db.commit()
+    else:
+        db_session = db.get(ConversationSession, sid)
+        if not db_session:
+            raise HTTPException(status_code=404, detail="Session not found")
+        if db_session.status == SessionStatus.cancelled:
+            raise HTTPException(status_code=400, detail="Session is cancelled")
 
     # Rehydrate state
     if db_session.state_json:
         raw = json.loads(db_session.state_json)
         state = ConversationState(**raw)
     else:
-        state = default_state(session_id=body.session_id, language=db_session.language)
+        state = default_state(session_id=sid, language=body.language or db_session.language)
+
+    if body.language and body.language in ("en-IN", "hi-IN", "mr-IN"):
+        state = ConversationState(**{**state, "language": body.language})
 
     # Apply demo platform-down simulation.
     # _noop_ is a sentinel sent by the frontend purely to register a platform
@@ -75,11 +97,10 @@ def chat_turn(
         state = ConversationState(**{**state, "down_platforms": down})
 
     if body.message == "_noop_":
-        # State already updated above; persist and return without running a turn.
         db_session.state_json = json.dumps(dict(state))
         db.commit()
         return ChatResponse(
-            session_id=body.session_id,
+            session_id=sid,
             response_text="",
             search_results=state.get("search_results", []),
             cart=[
@@ -101,16 +122,16 @@ def chat_turn(
             state_snapshot=dict(state),
         )
 
-    # Run one conversation turn
-    updated_state = run_turn(state, body.message, db)
+    # Run one conversation turn — pass coords in memory only for distance ranking
+    coords = (body.lat, body.lng) if body.lat is not None and body.lng is not None else None
+    updated_state = run_turn(state, body.message, db, user_coords=coords)
 
-    # Persist updated state
+    # Persist updated state (no coordinates stored)
     db_session.state_json = json.dumps(dict(updated_state))
     if updated_state.get("order_placed"):
         db_session.status = SessionStatus.confirmed
     db.commit()
 
-    # Build response
     cart_out = [
         CartItemOut(
             listing_id=item["listing_id"],
@@ -126,7 +147,7 @@ def chat_turn(
     ]
 
     return ChatResponse(
-        session_id=body.session_id,
+        session_id=sid,
         response_text=updated_state["response_text"],
         search_results=updated_state.get("search_results", []),
         cart=cart_out,

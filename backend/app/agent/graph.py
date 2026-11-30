@@ -81,6 +81,7 @@ def run_turn(
     state: ConversationState,
     user_message: str,
     db: Session,
+    user_coords: Optional[tuple[float, float]] = None,
 ) -> ConversationState:
     """
     Process one user turn and return the updated ConversationState.
@@ -88,6 +89,9 @@ def run_turn(
     This is intentionally a simple function graph rather than a compiled
     LangGraph StateGraph — it gives us full control over the routing logic
     while still being replaceable with a compiled graph later.
+
+    user_coords: (lat, lng) from browser geolocation. Used only for distance
+    ranking in node_search; never persisted in state or orders.
     """
     # Append user message to history
     state = dict(state)   # shallow copy so we don't mutate the caller's dict
@@ -140,26 +144,10 @@ def run_turn(
         else:
             result_updates = node_ask_missing(state, db, "dish")
 
-    elif intent.intent in ("search", "set_address", "set_quantity") or intent.dish_name:
-        # Group order with all dishes already known — only need address
-        if state.get("is_group_order") and state.get("group_members"):
-            if not state.get("current_address"):
-                result_updates = node_ask_missing(state, db, "address")
-            else:
-                result_updates = node_group_collect(state, db)
-
-        # Regular single order — need dish first, then address
-        elif not state.get("current_dish"):
-            result_updates = node_ask_missing(state, db, "dish")
-
-        elif not state.get("current_address"):
-            result_updates = node_ask_missing(state, db, "address")
-
-        else:
-            result_updates = node_search(state, db)
-
     elif intent.intent == "select_result" or (
         intent.result_index is not None and state.get("search_results")
+    ) or (
+        intent.intent == "add_to_cart" and state.get("search_results") and not intent.address
     ):
         idx = intent.result_index if intent.result_index is not None else 0
         if state.get("is_group_order"):
@@ -168,8 +156,23 @@ def run_turn(
         else:
             result_updates = node_add_to_cart(state, db, result_index=idx)
 
-    elif intent.intent == "add_to_cart":
-        result_updates = node_add_to_cart(state, db, result_index=0)
+    elif intent.intent in ("search", "set_address", "set_quantity", "add_to_cart") or intent.dish_name:
+        # Group order with all dishes already known — only need address
+        if state.get("is_group_order") and state.get("group_members"):
+            if not state.get("current_address"):
+                result_updates = node_ask_missing(state, db, "address")
+            else:
+                result_updates = node_group_collect(state, db)
+
+        # Regular single order — need dish first, then address (or geolocation coords)
+        elif not state.get("current_dish"):
+            result_updates = node_ask_missing(state, db, "dish")
+
+        elif not state.get("current_address") and user_coords is None:
+            result_updates = node_ask_missing(state, db, "address")
+
+        else:
+            result_updates = node_search(state, db, user_coords=user_coords)
 
     elif intent.intent == "set_address":
         if state.get("current_dish"):
@@ -181,9 +184,9 @@ def run_turn(
         # Catch-all: group order with address just set
         if state.get("is_group_order") and state.get("group_members") and state.get("current_address"):
             result_updates = node_group_collect(state, db)
-        # Regular: if we have a dish and address, search
-        elif state.get("current_dish") and state.get("current_address"):
-            result_updates = node_search(state, db)
+        # Regular: if we have a dish and address (or coords), search
+        elif state.get("current_dish") and (state.get("current_address") or user_coords is not None):
+            result_updates = node_search(state, db, user_coords=user_coords)
         elif state.get("current_dish"):
             result_updates = node_ask_missing(state, db, "address")
         else:

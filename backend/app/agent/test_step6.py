@@ -186,18 +186,14 @@ class TestErrorCases:
         db.commit()
 
     def test_platform_down_mid_search(self, db):
-        """When Swiggy is down, only Zomato results appear and warning shown."""
+        """When Swiggy is down, no results appear and unavailability message is shown."""
         state = fresh_state("test-platform-mid")
         state["down_platforms"] = ["swiggy"]
 
         state = turn(state, "masala dosa", db)
         state = turn(state, "FC Road Pune", db)
 
-        # All results must be from Zomato only
-        for r in state["search_results"]:
-            assert r["platform"] == "zomato", f"Expected zomato, got {r['platform']}"
-
-        # Warning about partial results
+        assert len(state["search_results"]) == 0
         assert "unavailable" in state["response_text"].lower() or \
                "swiggy" in state["response_text"].lower()
 

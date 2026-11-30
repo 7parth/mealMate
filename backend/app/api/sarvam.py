@@ -12,6 +12,7 @@ Both endpoints require SARVAM_API_KEY in the environment.
 from __future__ import annotations
 
 import base64
+import hashlib
 import io
 from typing import Optional
 
@@ -23,6 +24,10 @@ from sarvamai import SarvamAI
 from app.config import settings
 
 router = APIRouter(prefix="/sarvam", tags=["sarvam"])
+
+# In-memory cache of synthesized WAV bytes keyed by hash of (text, language, speaker, pace)
+_TTS_CACHE: dict[str, bytes] = {}
+_TTS_CACHE_MAX = 100
 
 
 def _client() -> SarvamAI:
@@ -113,6 +118,12 @@ async def speak(body: SpeakRequest) -> Response:
     # Bulbul has a 2500-char limit per request; truncate gracefully.
     text = body.text[:2490]
 
+    cache_key = hashlib.sha256(
+        f"{text}|{body.language_code}|{speaker}|{body.pace}".encode("utf-8")
+    ).hexdigest()
+    if cache_key in _TTS_CACHE:
+        return Response(content=_TTS_CACHE[cache_key], media_type="audio/wav")
+
     try:
         resp = client.text_to_speech.convert(
             text=text,
@@ -126,4 +137,7 @@ async def speak(body: SpeakRequest) -> Response:
 
     # SDK returns base64-encoded WAV in resp.audios[0]
     audio_bytes = base64.b64decode(resp.audios[0])
+    if len(_TTS_CACHE) >= _TTS_CACHE_MAX:
+        _TTS_CACHE.pop(next(iter(_TTS_CACHE)))
+    _TTS_CACHE[cache_key] = audio_bytes
     return Response(content=audio_bytes, media_type="audio/wav")

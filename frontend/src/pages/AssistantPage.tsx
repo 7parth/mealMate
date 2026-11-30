@@ -1,30 +1,54 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
   ChevronDown,
   ChevronUp,
+  MapPin,
   Mic,
   MicOff,
   RotateCcw,
   Send,
+  Square,
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { createSession, getHealth, sendChatTurn, speakWithSarvam } from '../api';
+import {
+  addSwiggyMcpCartItem,
+  createSession,
+  flushSwiggyMcpCart,
+  getHealth,
+  getSwiggyMcpAddresses,
+  getSwiggyMcpCart,
+  getSwiggyMcpStatus,
+  logoutSwiggyMcp,
+  searchSwiggyMcpMenu,
+  sendChatTurn,
+  speakWithSarvam,
+  startSwiggyMcpAuth,
+} from '../api';
 import type {
   AppLanguage,
   CartItem,
   ChatMessage,
   SearchResultItem,
+  SwiggyMcpAddress,
+  SwiggyMcpCartResponse,
+  SwiggyMcpMenuItem,
 } from '../types';
 
+// Explicit single-active voice state machine:
+//   idle -> listening -> thinking -> speaking -> idle
+type VoiceState = 'idle' | 'listening' | 'thinking' | 'speaking';
+
 const SUGGESTION_CHIPS = [
-  'मला ₹२०० रुपयांमध्ये व्हेज बिर्याणी हवी आहे',
+  'मला २०० रुपयांच्या आत व्हेज बिर्याणी हवी आहे',
   'मुझे 150 के अंदर पनीर चाहिए',
-  'Veg biryani under ₹200',
-  'Dinner for two, vegetarian, under ₹400',
+  'Veg biryani under 200',
+  'I want masala dosa',
 ];
+
+const ADDRESS_CHIPS = ['Hostel', 'Home', 'Office'] as const;
 
 const LANGUAGES: { code: AppLanguage; label: string }[] = [
   { code: 'en-IN', label: 'English' },
@@ -32,11 +56,72 @@ const LANGUAGES: { code: AppLanguage; label: string }[] = [
   { code: 'mr-IN', label: 'मराठी' },
 ];
 
+const WELCOME_BY_LANG: Record<AppLanguage, string> = {
+  'en-IN':
+    'Tell me what you are hungry for, your budget, and your delivery area (e.g. Hostel, Home, or Office).',
+  'hi-IN':
+    'बताइए आप क्या खाना चाहेंगे, आपका बजट क्या है, और डिलीवरी का पता (जैसे हॉस्टल, घर या ऑफिस)।',
+  'mr-IN':
+    'तुम्हाला काय खायचे आहे, तुमचे बजेट आणि डिलिव्हरीचा पत्ता (उदा. होस्टेल, घर किंवा ऑफिस) सांगा.',
+};
+
+const PLACEHOLDER_BY_LANG: Record<AppLanguage, string> = {
+  'en-IN': 'Type your food request...',
+  'hi-IN': 'अपना ऑर्डर लिखें...',
+  'mr-IN': 'तुमची ऑर्डर टाइप करा...',
+};
+
+const getSpeechRecognitionCtor = () =>
+  window.SpeechRecognition ?? window.webkitSpeechRecognition;
+
+/**
+ * Pick the best available SpeechSynthesisVoice for the selected language.
+ * For Marathi (mr-IN), falls back to hi-IN if no mr voice is installed.
+ */
+export function pickSpeechVoice(
+  voices: SpeechSynthesisVoice[],
+  language: AppLanguage
+): SpeechSynthesisVoice | null {
+  if (!voices.length) return null;
+  const norm = (lang: string) => lang.toLowerCase().replace('_', '-');
+  const target = norm(language);
+  const prefix = target.split('-')[0];
+
+  const exact = voices.find((v) => norm(v.lang) === target);
+  if (exact) return exact;
+
+  const sameLang = voices.find((v) => norm(v.lang).startsWith(prefix));
+  if (sameLang) return sameLang;
+
+  // Marathi falls back to Hindi voice when no mr-IN voice exists on the device
+  if (language === 'mr-IN') {
+    const hiExact = voices.find((v) => norm(v.lang) === 'hi-in');
+    if (hiExact) return hiExact;
+    const hiPrefix = voices.find((v) => norm(v.lang).startsWith('hi'));
+    if (hiPrefix) return hiPrefix;
+  }
+
+  return null;
+}
+
 export default function AssistantPage() {
   const navigate = useNavigate();
   const inputRef = useRef<HTMLInputElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const recognitionRef = useRef<SpeechRecognition | null>(null);
+  const silenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const chatAbortRef = useRef<AbortController | null>(null);
+  const ttsAbortRef = useRef<AbortController | null>(null);
+  const ttsSessionRef = useRef<number>(0);
+  const lastSpokenTextRef = useRef<string>('');
+  const ttsStartedAtRef = useRef<number>(0);
+  const voicesRef = useRef<SpeechSynthesisVoice[]>([]);
+  const alwaysOnMicRef = useRef<boolean>(false);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const vadIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const restartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [language, setLanguage] = useState<AppLanguage>('en-IN');
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -45,10 +130,16 @@ export default function AssistantPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [inputValue, setInputValue] = useState('');
-  const [isListening, setIsListening] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [interimTranscript, setInterimTranscript] = useState('');
+  const [voiceState, setVoiceState] = useState<VoiceState>('idle');
+  const voiceStateRef = useRef<VoiceState>('idle');
+  const [alwaysOnMic, setAlwaysOnMic] = useState(false);
   const [muted, setMuted] = useState(false);
+  const mutedRef = useRef(false);
   const [downPlatform, setDownPlatform] = useState<'swiggy' | null>(null);
+
+  const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [locationStatus, setLocationStatus] = useState<'unsent' | 'pending' | 'granted' | 'denied'>('unsent');
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [results, setResults] = useState<SearchResultItem[]>([]);
@@ -56,11 +147,140 @@ export default function AssistantPage() {
   const [pendingConfirm, setPendingConfirm] = useState(false);
   const [orderId, setOrderId] = useState<number | null>(null);
   const [expandedIdx, setExpandedIdx] = useState<number | null>(0);
-  const [recognition, setRecognition] = useState<SpeechRecognition | null>(null);
+
+  const updateVoiceState = useCallback((next: VoiceState) => {
+    voiceStateRef.current = next;
+    setVoiceState(next);
+  }, []);
+
+  useEffect(() => {
+    mutedRef.current = muted;
+  }, [muted]);
+
+  // Cache speech synthesis voices when ready (Chrome populates asynchronously)
+  useEffect(() => {
+    if (!('speechSynthesis' in window)) return;
+    const loadVoices = () => {
+      voicesRef.current = window.speechSynthesis.getVoices();
+    };
+    loadVoices();
+    window.speechSynthesis.addEventListener('voiceschanged', loadVoices);
+    return () => {
+      window.speechSynthesis.removeEventListener('voiceschanged', loadVoices);
+    };
+  }, []);
+
+  const stopTTS = useCallback(() => {
+    ttsSessionRef.current += 1;
+    ttsAbortRef.current?.abort();
+    ttsAbortRef.current = null;
+    if (audioRef.current) {
+      audioRef.current.onended = null;
+      audioRef.current.onerror = null;
+      audioRef.current.pause();
+      audioRef.current = null;
+    }
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+  }, []);
+
+  const stopVadMonitor = useCallback(() => {
+    if (vadIntervalRef.current) {
+      clearInterval(vadIntervalRef.current);
+      vadIntervalRef.current = null;
+    }
+    if (audioCtxRef.current) {
+      audioCtxRef.current.close().catch(() => {});
+      audioCtxRef.current = null;
+    }
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+      mediaStreamRef.current = null;
+    }
+  }, []);
+
+  const stopRecognition = useCallback(() => {
+    if (restartTimerRef.current) {
+      clearTimeout(restartTimerRef.current);
+      restartTimerRef.current = null;
+    }
+    if (silenceTimerRef.current) {
+      clearTimeout(silenceTimerRef.current);
+      silenceTimerRef.current = null;
+    }
+    const r = recognitionRef.current;
+    if (r) {
+      r.onresult = null;
+      r.onerror = null;
+      r.onend = null;
+      try {
+        r.abort();
+      } catch {
+        // Ignore if already stopped
+      }
+      recognitionRef.current = null;
+    }
+    setInterimTranscript('');
+  }, []);
+
+  // Cleanup on unmount
+  useEffect(() => {
+    return () => {
+      alwaysOnMicRef.current = false;
+      chatAbortRef.current?.abort();
+      stopTTS();
+      stopRecognition();
+      stopVadMonitor();
+    };
+  }, [stopTTS, stopRecognition, stopVadMonitor]);
+
+  // Live Swiggy MCP mode (search & cart only; checkout remains simulated)
+  const [liveMcpMode, setLiveMcpMode] = useState(false);
+  const [mcpConnected, setMcpConnected] = useState(false);
+  const [mcpAddresses, setMcpAddresses] = useState<SwiggyMcpAddress[]>([]);
+  const [selectedAddressId, setSelectedAddressId] = useState<string>('');
+  const [liveResults, setLiveResults] = useState<SwiggyMcpMenuItem[]>([]);
+  const [liveCart, setLiveCart] = useState<SwiggyMcpCartResponse['data'] | null>(null);
+
+  // Check Live Swiggy MCP status & listen for OAuth popup completion
+  useEffect(() => {
+    getSwiggyMcpStatus()
+      .then((s) => {
+        setMcpConnected(s.connected);
+        if (s.connected) void loadMcpAddresses();
+      })
+      .catch(() => {});
+
+    function onMessage(e: MessageEvent) {
+      if (e.data?.type === 'swiggy-mcp-connected') {
+        setMcpConnected(true);
+        void loadMcpAddresses();
+      }
+    }
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, []);
+
+  // Load existing live Swiggy cart when address is ready
+  useEffect(() => {
+    if (!liveMcpMode || !mcpConnected || !selectedAddressId) return;
+    getSwiggyMcpCart(selectedAddressId)
+      .then((res) => setLiveCart(res.data ?? null))
+      .catch(() => {});
+  }, [liveMcpMode, mcpConnected, selectedAddressId]);
 
   // Initialize health check + session on mount or language change
   useEffect(() => {
     let cancelled = false;
+    alwaysOnMicRef.current = false;
+    setAlwaysOnMic(false);
+    stopTTS();
+    stopRecognition();
+    stopVadMonitor();
+    chatAbortRef.current?.abort();
+    updateVoiceState('idle');
+
     async function init() {
       setErrorMsg(null);
       try {
@@ -75,17 +295,11 @@ export default function AssistantPage() {
           setLlmProvider('offline');
         }
       }
-
       try {
         const session = await createSession(language);
         if (!cancelled) {
           setSessionId(session.session_id);
-          setMessages([
-            {
-              role: 'assistant',
-              text: 'Tell me what you are hungry for, your budget, and your delivery area (e.g. Hostel, Home, or Office).',
-            },
-          ]);
+          setMessages([{ role: 'assistant', text: WELCOME_BY_LANG[language] }]);
           setResults([]);
           setCart([]);
           setPendingConfirm(false);
@@ -101,81 +315,526 @@ export default function AssistantPage() {
         }
       }
     }
-    init();
+    void init();
     return () => {
       cancelled = true;
     };
-  }, [language]);
+  }, [language, stopTTS, stopRecognition, updateVoiceState]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
   async function speakReply(text: string) {
-    if (muted || !text.trim()) return;
-    const blob = await speakWithSarvam(text, language);
-    if (blob) {
-      const url = URL.createObjectURL(blob);
-      audioRef.current?.pause();
-      const audio = new Audio(url);
-      audioRef.current = audio;
-      audio.onended = () => URL.revokeObjectURL(url);
-      audio.play().catch(() => {});
+    const clean = text.trim();
+    if (mutedRef.current || !clean) {
+      if (voiceStateRef.current === 'thinking' || voiceStateRef.current === 'speaking') {
+        updateVoiceState(alwaysOnMicRef.current ? 'listening' : 'idle');
+      }
       return;
     }
+
+    stopTTS();
+    const mySession = ttsSessionRef.current;
+    const controller = new AbortController();
+    ttsAbortRef.current = controller;
+    lastSpokenTextRef.current = clean;
+    ttsStartedAtRef.current = Date.now();
+    updateVoiceState('speaking');
+
+    const finishSpeaking = () => {
+      if (ttsSessionRef.current === mySession && voiceStateRef.current === 'speaking') {
+        updateVoiceState(alwaysOnMicRef.current ? 'listening' : 'idle');
+      }
+    };
+
+    const blob = await speakWithSarvam(clean, language, controller.signal);
+    if (ttsSessionRef.current !== mySession || controller.signal.aborted) return;
+
+    if (blob) {
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      audioRef.current = audio;
+      audio.onended = () => {
+        URL.revokeObjectURL(url);
+        finishSpeaking();
+      };
+      audio.onerror = () => {
+        URL.revokeObjectURL(url);
+        finishSpeaking();
+      };
+      audio.play().catch(() => finishSpeaking());
+      return;
+    }
+
     if ('speechSynthesis' in window) {
       window.speechSynthesis.cancel();
-      const utt = new SpeechSynthesisUtterance(text);
-      utt.lang = language;
+      const utt = new SpeechSynthesisUtterance(clean);
+      const voice = pickSpeechVoice(voicesRef.current, language);
+      if (voice) {
+        utt.voice = voice;
+        utt.lang = voice.lang;
+      } else {
+        utt.lang = language;
+      }
+      utt.onend = finishSpeaking;
+      utt.onerror = finishSpeaking;
       window.speechSynthesis.speak(utt);
+    } else {
+      finishSpeaking();
     }
   }
 
-  function toggleMic() {
-    if (isListening) {
-      recognition?.stop();
-      setIsListening(false);
+  // ── Voice helpers (ChatGPT-style always-open mic + VAD + barge-in) ─────────
+
+  const triggerVoiceBargeIn = useCallback(() => {
+    // Note: headphones give the best barge-in result by preventing speaker-to-mic echo.
+    if (voiceStateRef.current === 'speaking' || voiceStateRef.current === 'thinking') {
+      chatAbortRef.current?.abort();
+      chatAbortRef.current = null;
+      stopTTS();
+      updateVoiceState('listening');
+    }
+  }, [stopTTS, updateVoiceState]);
+
+  function handleStopControl() {
+    alwaysOnMicRef.current = false;
+    setAlwaysOnMic(false);
+    chatAbortRef.current?.abort();
+    chatAbortRef.current = null;
+    stopTTS();
+    stopRecognition();
+    stopVadMonitor();
+    updateVoiceState('idle');
+  }
+
+  function handleToggleMute() {
+    const next = !mutedRef.current;
+    mutedRef.current = next;
+    setMuted(next);
+    if (next) {
+      stopTTS();
+      if (voiceStateRef.current === 'speaking') {
+        updateVoiceState(alwaysOnMicRef.current ? 'listening' : 'idle');
+      }
+    }
+  }
+
+  function handleUseMyLocation() {
+    if (!('geolocation' in navigator)) {
+      setLocationStatus('denied');
+      setErrorMsg('Geolocation is unavailable in this browser. Please tap Hostel, Home, or Office.');
       return;
     }
+    setErrorMsg(null);
+    setLocationStatus('pending');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setUserCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+        setLocationStatus('granted');
+      },
+      () => {
+        setLocationStatus('denied');
+        setErrorMsg('Location access was denied or timed out. Please tap Hostel, Home, or Office instead.');
+      },
+      { timeout: 8000, maximumAge: 60000 }
+    );
+  }
 
-    const SR =
-      window.SpeechRecognition ??
-      (window as unknown as { webkitSpeechRecognition?: typeof SpeechRecognition })
-        .webkitSpeechRecognition;
+  const startVadMonitor = useCallback(async () => {
+    if (mediaStreamRef.current || !navigator.mediaDevices?.getUserMedia) return;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
+      if (!alwaysOnMicRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      mediaStreamRef.current = stream;
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const ctx = new AudioCtx();
+      audioCtxRef.current = ctx;
+      const source = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 512;
+      source.connect(analyser);
+
+      const data = new Float32Array(analyser.fftSize);
+      let hotFrames = 0;
+
+      vadIntervalRef.current = setInterval(() => {
+        if (!alwaysOnMicRef.current) return;
+        // Only barge-in via VAD when assistant is speaking (outside 500ms echo guard)
+        if (voiceStateRef.current !== 'speaking') {
+          hotFrames = 0;
+          return;
+        }
+        if (Date.now() - ttsStartedAtRef.current < 500) {
+          hotFrames = 0;
+          return;
+        }
+        analyser.getFloatTimeDomainData(data);
+        let sum = 0;
+        for (let i = 0; i < data.length; i++) {
+          sum += data[i] * data[i];
+        }
+        const rms = Math.sqrt(sum / data.length);
+        // Require stronger, sustained speech (~240ms) so room noise or speaker bleed won't interrupt
+        if (rms > 0.11) {
+          hotFrames += 1;
+          if (hotFrames >= 4) {
+            hotFrames = 0;
+            triggerVoiceBargeIn();
+          }
+        } else {
+          hotFrames = 0;
+        }
+      }, 60);
+    } catch {
+      // Fall back silently to SpeechRecognition-only barge-in if getUserMedia fails
+    }
+  }, [triggerVoiceBargeIn]);
+
+  const startContinuousRecognition = useCallback(() => {
+    if (!alwaysOnMicRef.current) return;
+    const SR = getSpeechRecognitionCtor();
     if (!SR) {
-      setErrorMsg('Browser voice recognition is unavailable here. Please type your request.');
+      alwaysOnMicRef.current = false;
+      setAlwaysOnMic(false);
+      setErrorMsg('Voice recognition is unsupported in this browser. Please type your request below.');
+      updateVoiceState('idle');
       return;
     }
 
+    stopRecognition();
     const r = new SR();
     r.lang = language;
     r.interimResults = true;
     r.continuous = false;
+    recognitionRef.current = r;
+
+    let handled = false;
+
+    const scheduleRestart = (delayMs = 150) => {
+      if (!alwaysOnMicRef.current) return;
+      if (restartTimerRef.current) clearTimeout(restartTimerRef.current);
+      restartTimerRef.current = setTimeout(() => {
+        if (alwaysOnMicRef.current) {
+          startContinuousRecognition();
+        }
+      }, delayMs);
+    };
+
+    const commitTranscript = (raw: string) => {
+      if (handled) return;
+      const cleaned = raw.trim();
+      if (silenceTimerRef.current) {
+        clearTimeout(silenceTimerRef.current);
+        silenceTimerRef.current = null;
+      }
+      if (cleaned.length < 2) {
+        setInterimTranscript('');
+        if (alwaysOnMicRef.current && voiceStateRef.current === 'listening') {
+          scheduleRestart(120);
+        } else {
+          updateVoiceState('idle');
+        }
+        return;
+      }
+      handled = true;
+      r.onresult = null;
+      r.onerror = null;
+      r.onend = null;
+      try { r.stop(); } catch { /* ignore */ }
+      recognitionRef.current = null;
+      setInterimTranscript('');
+      setInputValue('');
+      void submitMessage(cleaned);
+      // Keep mic open for voice barge-in during thinking/speaking
+      scheduleRestart(250);
+    };
 
     r.onresult = (e: SpeechRecognitionEvent) => {
-      const transcript = Array.from(e.results)
-        .map((res) => res[0].transcript)
-        .join('');
-      setInputValue(transcript);
-    };
-    r.onend = () => setIsListening(false);
-    r.onerror = () => setIsListening(false);
+      if (handled) return;
+      // Echo guard: ignore results arriving within 300ms of TTS start or matching spoken text
+      if (Date.now() - ttsStartedAtRef.current < 300) return;
 
-    r.start();
-    setRecognition(r);
-    setIsListening(true);
+      const interim = Array.from(e.results).map((res) => res[0].transcript).join('');
+      const normInterim = interim.trim().toLowerCase();
+      const normSpoken = lastSpokenTextRef.current.trim().toLowerCase();
+      if (normInterim && normSpoken && (normSpoken === normInterim || (normInterim.length > 6 && normSpoken.includes(normInterim)))) {
+        return;
+      }
+
+      // If user starts speaking (>= 4 chars, not noise) while assistant is speaking/thinking, interrupt
+      if ((voiceStateRef.current === 'speaking' || voiceStateRef.current === 'thinking') && normInterim.length >= 4) {
+        triggerVoiceBargeIn();
+      }
+
+      setInterimTranscript(interim);
+      // Auto-send after ~1.2s of silence or immediately on final result
+      if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
+      const isFinal = e.results[e.results.length - 1]?.isFinal;
+      if (isFinal) {
+        commitTranscript(interim);
+      } else {
+        silenceTimerRef.current = setTimeout(() => commitTranscript(interim), 1200);
+      }
+    };
+
+    r.onerror = (e: SpeechRecognitionErrorEvent) => {
+      if (handled) return;
+      handled = true;
+      stopRecognition();
+      // In always-on mode, no-speech and aborted are normal idle pauses — silently keep listening
+      if (alwaysOnMicRef.current && (e.error === 'no-speech' || e.error === 'aborted')) {
+        scheduleRestart(180);
+        return;
+      }
+      alwaysOnMicRef.current = false;
+      setAlwaysOnMic(false);
+      stopVadMonitor();
+      updateVoiceState('idle');
+      const errMap: Record<string, string> = {
+        'not-allowed': 'Microphone permission was denied. Please allow mic access or type your request.',
+        'no-speech': 'No speech detected. Tap the mic and try again, or type below.',
+        network: 'Speech recognition network error. Check your connection or type below.',
+        'audio-capture': 'No microphone found. Please connect a mic or type your request.',
+      };
+      setErrorMsg(errMap[e.error] ?? `Voice input error (${e.error || 'unknown'}). Please type your request.`);
+    };
+
+    r.onend = () => {
+      if (!handled) {
+        recognitionRef.current = null;
+        if (alwaysOnMicRef.current) {
+          scheduleRestart(150);
+        } else if (voiceStateRef.current === 'listening') {
+          updateVoiceState('idle');
+        }
+      }
+    };
+
+    try {
+      r.start();
+    } catch {
+      if (alwaysOnMicRef.current) {
+        scheduleRestart(300);
+      } else {
+        stopRecognition();
+        updateVoiceState('idle');
+        setErrorMsg('Could not start microphone. Please try again or type below.');
+      }
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [language, stopRecognition, stopVadMonitor, triggerVoiceBargeIn, updateVoiceState]);
+
+  function handleMicPress() {
+    if (alwaysOnMicRef.current) {
+      // Turn off always-open voice mode
+      handleStopControl();
+      return;
+    }
+
+    const SR = getSpeechRecognitionCtor();
+    if (!SR) {
+      setErrorMsg('Voice recognition is unsupported in this browser. Please type your request below.');
+      return;
+    }
+
+    // Turn on always-open hands-free voice mode (ChatGPT Voice style)
+    setErrorMsg(null);
+    alwaysOnMicRef.current = true;
+    setAlwaysOnMic(true);
+    updateVoiceState('listening');
+    void startVadMonitor();
+    startContinuousRecognition();
+  }
+
+  // ── Live MCP helpers ────────────────────────────────────────────────────────
+
+  async function loadMcpAddresses() {
+    try {
+      const res = await getSwiggyMcpAddresses();
+      setMcpAddresses(res.addresses ?? []);
+      const defaultId = res.resolution?.defaultAddressId ?? res.addresses?.[0]?.id ?? '';
+      setSelectedAddressId(defaultId);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to load Swiggy addresses');
+    }
+  }
+
+  async function handleConnectSwiggyMcp() {
+    setErrorMsg(null);
+    try {
+      const { authorize_url } = await startSwiggyMcpAuth();
+      window.open(authorize_url, 'swiggy-mcp-auth', 'width=520,height=720');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to start Swiggy OAuth');
+    }
+  }
+
+  async function handleDisconnectSwiggyMcp() {
+    await logoutSwiggyMcp().catch(() => {});
+    setMcpConnected(false);
+    setMcpAddresses([]);
+    setSelectedAddressId('');
+    setLiveResults([]);
+    setLiveCart(null);
+  }
+
+  async function handleClearLiveCart() {
+    setErrorMsg(null);
+    try {
+      await flushSwiggyMcpCart();
+      setLiveCart(null);
+      setMessages((prev) => [...prev, { role: 'assistant', text: 'Cleared your live Swiggy cart.' }]);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to clear Swiggy cart');
+    }
+  }
+
+  async function handleAddLiveItem(item: SwiggyMcpMenuItem, quantity = 1) {
+    if (!selectedAddressId || !item.restaurant_id || !item.menu_item_id) {
+      setErrorMsg('Missing Swiggy address, restaurant ID, or menu item ID.');
+      return;
+    }
+    setErrorMsg(null);
+    updateVoiceState('thinking');
+    const priceText = item.price !== undefined ? ` (₹${item.price})` : '';
+    setMessages((prev) => [
+      ...prev,
+      { role: 'assistant', text: `Adding ${quantity}× ${item.name}${priceText} to your cart...` },
+    ]);
+    let spoke = false;
+    try {
+      const cartRes = await addSwiggyMcpCartItem({
+        restaurantId: item.restaurant_id,
+        restaurantName: item.restaurant_name ?? 'Swiggy Restaurant',
+        addressId: selectedAddressId,
+        menuItemId: item.menu_item_id,
+        quantity,
+      });
+      const updated = cartRes.data ?? null;
+      setLiveCart(updated);
+      const totalText = updated?.pricing?.to_pay !== undefined
+        ? ` Cart total: ₹${updated.pricing.to_pay}.` : '';
+      const reply = `Added ${quantity}× ${item.name}${priceText} from ${item.restaurant_name ?? 'Swiggy'} to your cart.${totalText} Checkout remains simulated.`;
+      setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
+      spoke = true;
+      void speakReply(reply);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to update Swiggy cart');
+    } finally {
+      if (!spoke && voiceStateRef.current === 'thinking') {
+        updateVoiceState('idle');
+      }
+    }
   }
 
   async function submitMessage(text: string) {
     const trimmed = text.trim();
-    if (!trimmed || isSubmitting) return;
+    if (!trimmed) return;
+
+    // Cancel any in-flight chat request so a new utterance replaces the old one
+    chatAbortRef.current?.abort();
+    const controller = new AbortController();
+    chatAbortRef.current = controller;
 
     setErrorMsg(null);
-    setIsSubmitting(true);
+    updateVoiceState('thinking');
     setMessages((prev) => [...prev, { role: 'user', text: trimmed }]);
     setInputValue('');
 
+    let spoke = false;
     try {
+      if (liveMcpMode) {
+        if (!mcpConnected) {
+          setErrorMsg('Please connect Swiggy MCP first using the OAuth button.');
+          return;
+        }
+        if (!selectedAddressId) {
+          setErrorMsg('Select a Swiggy delivery address first.');
+          return;
+        }
+
+        const lower = trimmed.toLowerCase();
+
+        // 1. Check clear cart command
+        if (/\b(clear|empty|flush)\b.*\bcart\b/.test(lower)) {
+          await handleClearLiveCart();
+          return;
+        }
+
+        // 2. Check ordinal selection from current results
+        const ordinalPatterns: [RegExp, number][] = [
+          [/\b(first|1st|one|option\s*1)\b/, 0],
+          [/\b(second|2nd|two|option\s*2)\b/, 1],
+          [/\b(third|3rd|three|option\s*3)\b/, 2],
+          [/\b(fourth|4th|four|option\s*4)\b/, 3],
+          [/\b(fifth|5th|five|option\s*5)\b/, 4],
+        ];
+        for (const [pat, idx] of ordinalPatterns) {
+          if (pat.test(lower) && liveResults[idx]) {
+            await handleAddLiveItem(liveResults[idx], 1);
+            spoke = true;
+            return;
+          }
+        }
+
+        // 3. Strip filler words to get clean dish query, always show options first
+        const cleanedQuery = trimmed
+          .replace(/\b(please|can you|i want to|i'd like to|add|order|put|get me)\b/gi, '')
+          .replace(/\b(in|to|into)\s+(my\s+)?cart\b/gi, '')
+          .replace(/^(a|an|the|some)\s+/i, '')
+          .replace(/\s+/g, ' ')
+          .trim();
+
+        const queryToSearch = cleanedQuery || trimmed;
+
+        // 4. Search live Swiggy menu and sort by lowest price, then highest rating
+        const liveRes = await searchSwiggyMcpMenu(queryToSearch, selectedAddressId);
+        if (controller.signal.aborted) return;
+
+        const items = [...(liveRes.items ?? [])].sort((a, b) => {
+          const priceA = typeof a.price === 'number' ? a.price : Number.POSITIVE_INFINITY;
+          const priceB = typeof b.price === 'number' ? b.price : Number.POSITIVE_INFINITY;
+          if (priceA !== priceB) return priceA - priceB;
+          const ratingA = Number(a.rating) || 0;
+          const ratingB = Number(b.rating) || 0;
+          return ratingB - ratingA;
+        });
+        setLiveResults(items);
+
+        if (items.length === 0) {
+          const reply = `No live Swiggy menu items found for "${queryToSearch}".`;
+          setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
+          spoke = true;
+          void speakReply(reply);
+          return;
+        }
+
+        const summaryLines = items.slice(0, 5).map((item, idx) => {
+          const price = item.price !== undefined ? ` — ₹${item.price}` : '';
+          const rest = item.restaurant_name ? ` (${item.restaurant_name})` : '';
+          return `${idx + 1}. ${item.name}${rest}${price}`;
+        });
+        const reply = `Here are Swiggy options for "${queryToSearch}":\n${summaryLines.join(
+          '\n'
+        )}\nWhich one would you like to add? Say "first", "second", or click ADD TO LIVE CART →.`;
+        setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
+        spoke = true;
+        void speakReply(
+          `Found ${items.length} options for ${queryToSearch}. Which one should I add to your cart?`
+        );
+        return;
+      }
+
       let sid = sessionId;
       if (!sid) {
         const s = await createSession(language);
@@ -183,7 +842,16 @@ export default function AssistantPage() {
         setSessionId(sid);
       }
 
-      const res = await sendChatTurn(sid, trimmed, downPlatform);
+      const res = await sendChatTurn(
+        sid,
+        trimmed,
+        downPlatform,
+        userCoords,
+        controller.signal,
+        language
+      );
+      if (controller.signal.aborted) return;
+
       setMessages((prev) => [...prev, { role: 'assistant', text: res.response_text }]);
       setResults(res.search_results ?? []);
       setCart(res.cart ?? []);
@@ -191,12 +859,21 @@ export default function AssistantPage() {
       if (res.order_placed && res.order_id) {
         setOrderId(res.order_id);
       }
+      spoke = true;
       void speakReply(res.response_text);
     } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        return;
+      }
       const msg = err instanceof Error ? err.message : 'Request failed';
       setErrorMsg(msg);
     } finally {
-      setIsSubmitting(false);
+      if (chatAbortRef.current === controller) {
+        chatAbortRef.current = null;
+        if (!spoke && voiceStateRef.current === 'thinking') {
+          updateVoiceState(alwaysOnMicRef.current ? 'listening' : 'idle');
+        }
+      }
     }
   }
 
@@ -205,7 +882,7 @@ export default function AssistantPage() {
     setDownPlatform(next);
     if (next && sessionId) {
       try {
-        const res = await sendChatTurn(sessionId, '_noop_', next);
+        const res = await sendChatTurn(sessionId, '_noop_', next, userCoords);
         setResults(res.search_results ?? []);
       } catch {
         // Ignore if session not ready
@@ -215,15 +892,11 @@ export default function AssistantPage() {
 
   async function handleResetSession() {
     setErrorMsg(null);
+    handleStopControl();
     try {
       const s = await createSession(language);
       setSessionId(s.session_id);
-      setMessages([
-        {
-          role: 'assistant',
-          text: 'New session started. What are you hungry for?',
-        },
-      ]);
+      setMessages([{ role: 'assistant', text: WELCOME_BY_LANG[language] }]);
       setResults([]);
       setCart([]);
       setPendingConfirm(false);
@@ -233,6 +906,29 @@ export default function AssistantPage() {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to reset session');
     }
   }
+
+  const micLabel = {
+    idle: 'Start voice input',
+    listening: 'Stop listening',
+    thinking: 'Interrupt and speak',
+    speaking: 'Interrupt and speak',
+  }[voiceState];
+
+  const micIcon =
+    voiceState === 'listening' ? (
+      <MicOff size={20} />
+    ) : voiceState === 'speaking' || voiceState === 'thinking' ? (
+      <Mic size={20} />
+    ) : (
+      <Mic size={20} />
+    );
+
+  const micClass =
+    voiceState === 'listening'
+      ? 'bg-cream text-terracotta'
+      : voiceState === 'speaking' || voiceState === 'thinking'
+      ? 'bg-butter text-charcoal'
+      : 'bg-cream/15 text-cream border border-cream/35 hover:bg-cream/25';
 
   return (
     <div className="min-h-screen bg-terracotta text-cream flex flex-col">
@@ -251,11 +947,10 @@ export default function AssistantPage() {
               <span className="font-serif text-2xl font-bold leading-none">Meal</span>
               <span className="font-serif text-2xl font-normal italic leading-none">mate</span>
             </a>
-
             <span className="text-[10px] font-sans uppercase tracking-widest px-3 py-1 rounded-full bg-cream/15 text-cream/90">
               {backendOnline
                 ? llmProvider === 'none'
-                  ? 'Offline rule-based mode'
+                  ? 'Key not set · offline mode'
                   : `AI mode: ${llmProvider}`
                 : 'Backend disconnected'}
             </span>
@@ -282,7 +977,7 @@ export default function AssistantPage() {
 
             <button
               type="button"
-              onClick={() => setMuted((m) => !m)}
+              onClick={handleToggleMute}
               aria-label={muted ? 'Unmute assistant voice' : 'Mute assistant voice'}
               className="w-9 h-9 rounded-full bg-cream/10 hover:bg-cream/20 flex items-center justify-center transition-colors"
             >
@@ -332,6 +1027,38 @@ export default function AssistantPage() {
             </div>
           )}
 
+          {/* Voice state bar + visible Stop control */}
+          {voiceState !== 'idle' && (
+            <div
+              role="status"
+              className="flex items-center justify-between gap-3 bg-butter/20 border border-butter/40 rounded-xl px-4 py-2.5 text-xs font-sans text-cream"
+            >
+              <div className="flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-butter animate-pulse" />
+                <span>
+                  {voiceState === 'speaking'
+                    ? alwaysOnMic
+                      ? 'Speaking... (mic open — speak anytime to interrupt)'
+                      : 'Speaking... (tap mic or speak to interrupt)'
+                    : voiceState === 'thinking'
+                    ? 'Thinking...'
+                    : alwaysOnMic
+                    ? 'Hands-free mic open — speak naturally'
+                    : 'Listening...'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={handleStopControl}
+                aria-label="Stop"
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-cream text-terracotta font-semibold uppercase tracking-wider text-[10px] hover:bg-butter transition-colors"
+              >
+                <Square size={10} fill="currentColor" />
+                Stop
+              </button>
+            </div>
+          )}
+
           {/* Conversation log */}
           <div
             aria-live="polite"
@@ -349,9 +1076,20 @@ export default function AssistantPage() {
                 {m.text}
               </div>
             ))}
-            {isSubmitting && (
-              <div className="self-start bg-cream/10 text-cream/70 rounded-2xl px-4 py-2 text-xs font-sans italic">
-                Thinking...
+            {interimTranscript && (
+              <div className="self-end bg-cream/65 text-charcoal/80 rounded-2xl px-4 py-2 text-sm font-sans italic max-w-[85%]">
+                {interimTranscript}▌
+              </div>
+            )}
+            {voiceState === 'thinking' && (
+              <div
+                aria-label="Assistant is typing"
+                className="self-start bg-cream/15 text-cream/80 rounded-2xl px-4 py-2.5 text-xs font-sans flex items-center gap-1.5"
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-cream/70 animate-bounce" />
+                <span className="w-1.5 h-1.5 rounded-full bg-cream/70 animate-bounce [animation-delay:120ms]" />
+                <span className="w-1.5 h-1.5 rounded-full bg-cream/70 animate-bounce [animation-delay:240ms]" />
+                <span className="ml-1 italic">Thinking...</span>
               </div>
             )}
             <div ref={messagesEndRef} />
@@ -367,7 +1105,7 @@ export default function AssistantPage() {
           >
             <div className="flex items-center gap-3">
               <div className="relative flex-shrink-0">
-                {isListening && (
+                {(voiceState === 'listening' || alwaysOnMic) && (
                   <span
                     className="absolute inset-0 rounded-full bg-cream/35 animate-pulse-ring"
                     aria-hidden="true"
@@ -375,16 +1113,12 @@ export default function AssistantPage() {
                 )}
                 <button
                   type="button"
-                  onClick={toggleMic}
-                  aria-label={isListening ? 'Stop listening' : 'Start voice input'}
-                  aria-pressed={isListening}
-                  className={`relative z-10 w-12 h-12 rounded-full flex items-center justify-center transition-colors ${
-                    isListening
-                      ? 'bg-cream text-terracotta'
-                      : 'bg-cream/15 text-cream border border-cream/35 hover:bg-cream/25'
-                  }`}
+                  onClick={handleMicPress}
+                  aria-label={alwaysOnMic ? 'Turn off always-open voice mode' : micLabel}
+                  aria-pressed={alwaysOnMic}
+                  className={`relative z-10 w-12 h-12 rounded-full flex items-center justify-center transition-colors ${micClass}`}
                 >
-                  {isListening ? <MicOff size={20} /> : <Mic size={20} />}
+                  {alwaysOnMic ? <MicOff size={20} /> : micIcon}
                 </button>
               </div>
 
@@ -393,22 +1127,35 @@ export default function AssistantPage() {
                 type="text"
                 value={inputValue}
                 onChange={(e) => setInputValue(e.target.value)}
-                placeholder="Type your food request..."
+                placeholder={PLACEHOLDER_BY_LANG[language]}
                 aria-label="Food request"
                 className="flex-1 bg-cream/10 border border-cream/30 text-cream placeholder-cream/45 rounded-full px-5 py-3 text-sm font-sans focus:outline-none focus:ring-2 focus:ring-butter"
               />
 
               <button
                 type="submit"
-                disabled={isSubmitting || !inputValue.trim()}
+                disabled={voiceState === 'thinking' || !inputValue.trim()}
                 className="bg-cream text-terracotta font-sans text-xs font-semibold uppercase tracking-widest px-5 py-3.5 rounded-full hover:bg-butter disabled:opacity-45 transition-colors flex items-center gap-2 flex-shrink-0"
               >
                 <span>SEND</span>
                 <Send size={14} />
               </button>
             </div>
+
             <div className="text-xs font-sans text-cream/75 italic min-h-4 pl-2">
-              {isListening ? 'Listening...' : ''}
+              {voiceState === 'listening'
+                ? interimTranscript
+                  ? `Hearing: "${interimTranscript}"`
+                  : alwaysOnMic
+                  ? 'Hands-free mic open — speak naturally (auto-sends after pause)'
+                  : 'Listening... speak naturally (auto-sends after pause)'
+                : voiceState === 'speaking'
+                ? alwaysOnMic
+                  ? 'Speaking... speak anytime to interrupt'
+                  : 'Speaking... tap mic to interrupt'
+                : alwaysOnMic
+                ? 'Hands-free mic open'
+                : ''}
             </div>
           </form>
 
@@ -428,6 +1175,119 @@ export default function AssistantPage() {
                 {chip}
               </button>
             ))}
+          </div>
+
+          {/* Geolocation & Address fallback chips */}
+          <div className="flex flex-wrap items-center gap-2 text-xs font-sans">
+            <button
+              type="button"
+              onClick={handleUseMyLocation}
+              disabled={locationStatus === 'pending'}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border transition-colors ${
+                locationStatus === 'granted'
+                  ? 'bg-lettuce text-cream border-lettuce font-semibold'
+                  : 'border-cream/35 bg-cream/10 text-cream hover:bg-cream/20'
+              }`}
+            >
+              <MapPin size={13} />
+              {locationStatus === 'pending'
+                ? 'Locating...'
+                : locationStatus === 'granted'
+                ? 'Location active'
+                : 'Use my location'}
+            </button>
+            {ADDRESS_CHIPS.map((area) => (
+              <button
+                key={area}
+                type="button"
+                onClick={() => void submitMessage(area)}
+                className="px-3 py-1.5 rounded-full border border-cream/25 bg-chocolate/40 text-cream/85 hover:bg-cream/15 transition-colors"
+              >
+                {area}
+              </button>
+            ))}
+          </div>
+
+          {/* Data source mode: Simulated (default) vs Live Swiggy MCP (search & cart only) */}
+          <div className="bg-chocolate/35 border border-cream/15 rounded-2xl p-3.5 flex flex-col gap-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-sans uppercase tracking-wider text-cream/75">
+                Data source:
+              </span>
+              <div className="flex items-center bg-cream/10 rounded-full p-0.5 text-[11px] font-sans">
+                <button
+                  type="button"
+                  onClick={() => setLiveMcpMode(false)}
+                  className={`px-3 py-1 rounded-full transition-colors ${
+                    !liveMcpMode
+                      ? 'bg-cream text-terracotta font-semibold'
+                      : 'text-cream/80 hover:text-cream'
+                  }`}
+                >
+                  Simulated
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLiveMcpMode(true)}
+                  className={`px-3 py-1 rounded-full transition-colors ${
+                    liveMcpMode
+                      ? 'bg-butter text-charcoal font-semibold'
+                      : 'text-cream/80 hover:text-cream'
+                  }`}
+                >
+                  Live Swiggy MCP
+                </button>
+              </div>
+            </div>
+
+            {liveMcpMode && (
+              <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-cream/10 text-xs font-sans">
+                {mcpConnected ? (
+                  <>
+                    <span className="text-[10px] uppercase tracking-wider px-2.5 py-1 rounded-full bg-lettuce/90 text-cream font-semibold">
+                      Swiggy Connected
+                    </span>
+                    {mcpAddresses.length > 0 && (
+                      <select
+                        aria-label="Swiggy delivery address"
+                        value={selectedAddressId}
+                        onChange={(e) => setSelectedAddressId(e.target.value)}
+                        className="flex-1 min-w-[180px] bg-cream/10 border border-cream/25 text-cream rounded-full px-3 py-1 text-xs focus:outline-none"
+                      >
+                        {mcpAddresses.map((addr) => (
+                          <option
+                            key={addr.id}
+                            value={addr.id}
+                            className="bg-chocolate text-cream"
+                          >
+                            {addr.addressCategory ? `[${addr.addressCategory}] ` : ''}
+                            {addr.addressLine}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void handleDisconnectSwiggyMcp()}
+                      className="text-[11px] underline text-cream/75 hover:text-cream"
+                    >
+                      Disconnect
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void handleConnectSwiggyMcp()}
+                    className="bg-butter text-charcoal font-semibold text-xs uppercase tracking-wider px-4 py-1.5 rounded-full hover:opacity-90 transition-opacity"
+                  >
+                    Connect Swiggy (OAuth)
+                  </button>
+                )}
+                <span className="w-full text-[10px] text-cream/60">
+                  Search &amp; cart preview only — checkout stays simulated.
+                </span>
+              </div>
+            )}
           </div>
 
           {/* Demo platform outage toggle */}
@@ -461,8 +1321,154 @@ export default function AssistantPage() {
             </div>
           )}
 
-          {/* Ranked search results */}
-          {results.length > 0 ? (
+          {/* Ranked search results (Live MCP vs Simulated) */}
+          {liveMcpMode ? (
+            <>
+              {/* Dedicated Live Swiggy Cart Tile */}
+              <div className="bg-cream text-charcoal rounded-2xl p-5 shadow-lg border-2 border-butter">
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <div>
+                    <p className="text-xs font-sans font-semibold uppercase tracking-widest text-terracotta">
+                      YOUR SWIGGY CART (LIVE)
+                    </p>
+                    {liveCart?.restaurant?.name && (
+                      <p className="text-xs font-sans text-charcoal/70 mt-0.5">
+                        {liveCart.restaurant.name}
+                      </p>
+                    )}
+                  </div>
+                  {(liveCart?.items?.length ?? 0) > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => void handleClearLiveCart()}
+                      className="text-[11px] font-sans uppercase tracking-wider text-terracotta hover:underline"
+                    >
+                      Clear cart
+                    </button>
+                  )}
+                </div>
+
+                {liveCart && (liveCart.items?.length ?? 0) > 0 ? (
+                  <>
+                    <div className="flex flex-col gap-2">
+                      {liveCart.items?.map((c, i) => (
+                        <div
+                          key={`${c.menu_item_id}-${i}`}
+                          className="flex items-center justify-between text-sm font-sans py-1.5 border-b border-charcoal/10 last:border-none"
+                        >
+                          <span className="font-medium">
+                            {c.quantity}× {c.name}
+                          </span>
+                          <span className="font-serif font-bold">₹{c.final_price}</span>
+                        </div>
+                      ))}
+                    </div>
+                    {liveCart.pricing && (
+                      <div className="mt-3 pt-3 border-t border-charcoal/15 grid grid-cols-2 gap-y-1 text-xs font-sans text-charcoal/75">
+                        <span>Item total</span>
+                        <span className="text-right">₹{liveCart.pricing.item_total}</span>
+                        <span>Delivery</span>
+                        <span className="text-right">₹{liveCart.pricing.delivery_charge}</span>
+                        <span>Taxes &amp; charges</span>
+                        <span className="text-right">₹{liveCart.pricing.taxes_and_charges}</span>
+                        <span className="font-bold text-charcoal pt-1">To pay</span>
+                        <span className="text-right font-serif font-bold text-base text-charcoal pt-1">
+                          ₹{liveCart.pricing.to_pay}
+                        </span>
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const demoNum = Math.floor(100000 + Math.random() * 900000);
+                        setOrderId(demoNum);
+                        setMessages((prev) => [
+                          ...prev,
+                          {
+                            role: 'assistant',
+                            text: `Simulated Demo Order #${demoNum} created from your live Swiggy cart preview. No real order was placed.`,
+                          },
+                        ]);
+                      }}
+                      className="mt-4 w-full bg-lettuce text-cream font-sans text-xs font-semibold uppercase tracking-widest py-3 rounded-full hover:opacity-90 transition-opacity"
+                    >
+                      SIMULATE DEMO CHECKOUT (NO REAL ORDER)
+                    </button>
+                  </>
+                ) : (
+                  <p className="text-xs font-sans text-charcoal/65">
+                    Your Swiggy cart is empty. Search for a dish or say &ldquo;add veg
+                    biryani in my cart&rdquo;.
+                  </p>
+                )}
+              </div>
+
+              {liveResults.length > 0 ? (
+                <div className="flex flex-col gap-3">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-sans uppercase tracking-[0.2em] text-cream/75">
+                      LIVE SWIGGY MCP RESULTS
+                    </p>
+                    <span className="text-[10px] font-sans uppercase tracking-wider bg-butter text-charcoal font-semibold px-2.5 py-1 rounded-full">
+                      {liveResults.length} found
+                    </span>
+                  </div>
+
+                  {liveResults.slice(0, 5).map((item, idx) => (
+                    <div
+                      key={`${item.menu_item_id ?? item.name}-${idx}`}
+                      className="bg-cream text-charcoal rounded-2xl p-5 shadow-lg"
+                    >
+                      <div className="flex items-start justify-between gap-4">
+                        <div>
+                          <div className="flex items-center gap-2 mb-1">
+                            <span className="text-[10px] font-sans uppercase tracking-widest px-2 py-0.5 rounded-full bg-butter/40 text-charcoal font-semibold">
+                              LIVE SWIGGY #{idx + 1}
+                            </span>
+                            {item.isVeg !== undefined && (
+                              <span className="text-[10px] font-sans uppercase tracking-wider text-charcoal/70">
+                                {item.isVeg ? 'VEG' : 'NON-VEG'}
+                              </span>
+                            )}
+                          </div>
+                          <h3 className="font-serif text-xl font-bold">{item.name}</h3>
+                          <p className="text-xs font-sans text-charcoal/70">
+                            {item.restaurant_name ?? 'Swiggy Restaurant'}
+                            {item.rating ? ` · ★ ${item.rating}` : ''}
+                          </p>
+                        </div>
+                        {item.price !== undefined && (
+                          <p className="font-serif text-2xl font-bold flex-shrink-0">
+                            ₹{item.price}
+                          </p>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={voiceState === 'thinking' || !item.menu_item_id || !item.restaurant_id}
+                        onClick={() => void handleAddLiveItem(item)}
+                        className="mt-4 w-full bg-terracotta text-cream font-sans text-xs font-semibold uppercase tracking-widest py-3 rounded-full hover:bg-chocolate disabled:opacity-45 transition-colors"
+                      >
+                        ADD TO LIVE CART →
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="bg-chocolate/30 border border-cream/15 rounded-2xl p-8 text-center">
+                  <p className="text-xs font-sans uppercase tracking-widest text-cream/60 mb-2">
+                    LIVE SWIGGY MCP (SEARCH &amp; CART)
+                  </p>
+                  <p className="text-sm font-sans text-cream/80">
+                    Connect your Swiggy account via OAuth, pick a saved address, and search
+                    for a dish or say &ldquo;add veg biryani in my cart&rdquo;. Checkout
+                    remains simulated.
+                  </p>
+                </div>
+              )}
+            </>
+          ) : results.length > 0 ? (
             <div className="flex flex-col gap-3">
               <div className="flex items-center justify-between">
                 <p className="text-xs font-sans uppercase tracking-[0.2em] text-cream/75">
@@ -498,6 +1504,11 @@ export default function AssistantPage() {
                         <h3 className="font-serif text-xl font-bold">{item.dish}</h3>
                         <p className="text-xs font-sans text-charcoal/70">
                           {item.restaurant} · {item.delivery_time_minutes} min · ★ {item.rating}
+                          {typeof item.distance_km === 'number' && (
+                            <span className="ml-2 text-terracotta font-medium">
+                              · {item.distance_km.toFixed(1)} km away
+                            </span>
+                          )}
                         </p>
                       </div>
 
