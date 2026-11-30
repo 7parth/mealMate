@@ -125,9 +125,37 @@ def run_turn(
     elif intent is None or intent.intent == "unknown":
         # Check for special demo/admin commands before giving up
         raw_msg = state["messages"][-1]["content"] if state["messages"] else ""
-        if raw_msg.strip().lower() in ("restore platforms", "_restore_"):
+        msg_lower = raw_msg.strip().lower()
+        results = state.get("search_results", [])
+        if msg_lower in ("restore platforms", "_restore_"):
             state["down_platforms"] = []
             result_updates = {"response_text": "Both platforms restored.", "down_platforms": []}
+        elif results:
+            # Fix 6: match by restaurant or dish name from shown options
+            matched_idx = next(
+                (
+                    i
+                    for i, r in enumerate(results)
+                    if (r.get("restaurant", "").lower() in msg_lower or msg_lower in r.get("restaurant", "").lower())
+                    or (r.get("dish", "").lower() in msg_lower)
+                ),
+                None,
+            )
+            if matched_idx is not None and len(msg_lower) >= 3:
+                result_updates = node_add_to_cart(state, db, result_index=matched_idx)
+            else:
+                # Fix 7: retain context & re-list briefly instead of wiping/resetting
+                lang = state.get("language", "en-IN")
+                header = {
+                    "hi-IN": "अभी भी ये विकल्प दिखा रहा हूँ। इनमें से एक चुनें, या कुछ नया बताएं:\n",
+                    "mr-IN": "अजूनही हेच पर्याय दाखवत आहे. यातील एक निवडा किंवा काहीतरी नवीन सांगा:\n",
+                    "en-IN": "Still showing these options. Pick one, or tell me something new:\n",
+                }.get(lang, "Still showing these options. Pick one, or tell me something new:\n")
+                brief = "\n".join(
+                    f"{i + 1}. {r['dish']} ({r['restaurant']}) — ₹{r['grand_total']:.0f}"
+                    for i, r in enumerate(results[:3])
+                )
+                result_updates = {"response_text": header + brief}
         else:
             result_updates = node_unclear(state, db)
 
@@ -191,7 +219,10 @@ def run_turn(
     ) or (
         intent.intent == "add_to_cart" and state.get("search_results") and not intent.address
     ):
+        results = state.get("search_results", [])
         idx = intent.result_index if intent.result_index is not None else 0
+        if idx == -1 and results:
+            idx = len(results) - 1
         if state.get("is_group_order"):
             result_updates = node_add_to_cart(state, db, result_index=idx,
                                                person_name=intent.person_name)

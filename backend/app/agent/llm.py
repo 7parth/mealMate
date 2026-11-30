@@ -188,9 +188,10 @@ _ALLERGY_PATTERNS = [
 ]
 
 _ORDINAL_MAP = {
-    "first one": 0, "first": 0, "1st": 0, "pehla": 0, "पहिला": 0, "पहला": 0,
-    "second one": 1, "second": 1, "2nd": 1, "doosra": 1, "दुसरा": 1, "दूसरा": 1,
-    "third one": 2, "third": 2, "3rd": 2, "teesra": 2, "तिसरा": 2, "तीसरा": 2,
+    "first one": 0, "first": 0, "1st": 0, "pehla": 0, "पहिला": 0, "पहला": 0, "पहली वाली": 0, "पहला वाला": 0,
+    "second one": 1, "second": 1, "2nd": 1, "doosra": 1, "दुसरा": 1, "दूसरा": 1, "दुसरा वाला": 1, "दूसरा वाला": 1, "दूसरी वाली": 1,
+    "third one": 2, "third": 2, "3rd": 2, "teesra": 2, "तिसरा": 2, "तीसरा": 2, "तीसरा वाला": 2, "तिसरा वाला": 2,
+    "last one": -1, "last": -1, "आखिरी": -1, "शेवटचा": -1,
 }
 
 _SPICE_MAP = {
@@ -332,6 +333,26 @@ def _extract_dish(text: str) -> Optional[str]:
     if matches:
         return max(matches, key=len)
 
+    # 2b. Short / plural English aliases ("rotis" -> "plain roti", "biryani" -> "veg biryani")
+    _SHORT_ALIASES = {
+        "rotis": "plain roti",
+        "roti": "plain roti",
+        "naans": "garlic naan",
+        "naan": "garlic naan",
+        "paneer": "paneer",
+        "biryani": "veg biryani",
+        "dosa": "masala dosa",
+        "idli": "idli sambar",
+        "thali": "gujarati thali",
+        "samosa": "samosa",
+        "tea": "filter coffee",
+        "chai": "filter coffee",
+        "fries": "french fries",
+    }
+    for word, canonical in _SHORT_ALIASES.items():
+        if re.search(rf"\b{word}\b", t):
+            return canonical
+
     # 3. Phonetic + rapidfuzz fallback for STT typos (e.g. "veg biriyani", "paner tika")
     norm = _phonetic_normalize(text)
     if len(norm) >= 4 and norm not in {"hostel", "home", "office"}:
@@ -446,7 +467,7 @@ def _looks_like_address(text: str, context: ConversationContext) -> bool:
     is_command = _is_cancel(t) or _is_confirm(t)
     has_dish = bool(_extract_dish(t))
     has_ordinal = _extract_result_index(t) is not None
-    if is_command or has_dish or has_ordinal:
+    if is_command or has_dish or has_ordinal or "food" in t:
         return False
     # Must be at least 5 chars and look like a place (not just a number)
     return len(t) >= 5 and not t.isdigit()
@@ -490,12 +511,14 @@ def _extract_result_index(text: str) -> Optional[int]:
                 return _ORDINAL_MAP[word]
         elif re.search(rf'\b{re.escape(word)}\b', t):
             return _ORDINAL_MAP[word]
-    # "option 2", "result 3"
+    # "option 2", "result 3", "number 2", or bare "1" / "2" / "3"
     m = re.search(r'(?:option|result|number|no\.?)\s*(\d)', t)
     if m:
         v = int(m.group(1)) - 1
         if 0 <= v <= 2:
             return v
+    if re.fullmatch(r'[123]', t):
+        return int(t) - 1
     return None
 
 
@@ -639,9 +662,16 @@ def _rule_based_extract(text: str, context: ConversationContext) -> IntentResult
     # --- Slots ---
     dish_source = _strip_budget_phrases(t)
     result.dish_name = _extract_dish(dish_source)
-    result.quantity = _extract_quantity(t)
-    result.address = _extract_address(t)
     result.result_index = _extract_result_index(t)
+    # Only extract quantity if not a bare "1"/"2"/"3" or "number 2" selection;
+    # still supports "second one, two of them" via word numbers ("two").
+    if result.result_index is not None and re.search(r'\b(one|two|three|four|five)\b', t.lower()):
+        m_qty_word = re.search(r'\b(two|three|four|five)\b', t.lower())
+        word_vals = {"two": 2, "three": 3, "four": 4, "five": 5}
+        result.quantity = word_vals[m_qty_word.group(1)] if m_qty_word else None
+    elif result.result_index is None:
+        result.quantity = _extract_quantity(t)
+    result.address = _extract_address(t)
     result.budget_rupees = _extract_budget(t)
 
     # Fallback: if we have a dish but no address yet, treat this input as an address

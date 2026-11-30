@@ -159,5 +159,56 @@ class TestFix5LanguageDetection:
         assert r_en.detected_language is None  # uses session switcher default (en-IN)
 
 
+class TestFix6OptionSelectionAndFix7Context:
+    @pytest.mark.parametrize(
+        "phrase,expected_idx",
+        [
+            ("second one", 1),
+            ("second", 1),
+            ("2", 1),
+            ("number 2", 1),
+            ("2nd one", 1),
+            ("the second one", 1),
+            ("दूसरा", 1),
+            ("दुसरा", 1),
+            ("दुसरा वाला", 1),
+            ("पहली वाली", 0),
+            ("last one", -1),
+        ],
+    )
+    def test_ordinals_and_positions(self, phrase: str, expected_idx: int):
+        r = _rule_based_extract(phrase, _ctx(dish="paneer"))
+        assert r.intent == "select_result"
+        assert r.result_index == expected_idx
+
+    def test_selection_with_spoken_quantity(self):
+        r = _rule_based_extract("second one, two of them", _ctx(dish="paneer"))
+        assert r.intent == "select_result"
+        assert r.result_index == 1
+        assert r.quantity == 2
+
+    def test_food_food_keeps_context_without_wiping(self):
+        from app.agent.graph import default_state, run_turn
+
+        state = default_state(language="en-IN")
+        state["current_dish"] = "paneer"
+        state["search_results"] = [
+            {
+                "listing_id": 1,
+                "platform": "swiggy",
+                "dish": "Paneer Tikka",
+                "restaurant": "Shreyas",
+                "grand_total": 140.0,
+                "delivery_time_minutes": 25,
+                "rating": 4.3,
+            }
+        ]
+        updated = run_turn(state, "food food", db=None)  # type: ignore[arg-type]
+        assert len(updated["search_results"]) == 1
+        assert "Still showing these options" in updated["response_text"]
+        assert "Paneer Tikka" in updated["response_text"]
+
+
+
 
 
