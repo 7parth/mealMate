@@ -448,7 +448,7 @@ export default function AssistantPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [alwaysOnMic, voiceState, interimTranscript]);
 
-  async function speakReply(text: string, rateOverride?: number) {
+  async function speakReply(text: string, rateOverride?: number, langOverride?: AppLanguage) {
     const clean = text.trim();
     if (mutedRef.current || !clean) {
       if (voiceStateRef.current === 'thinking' || voiceStateRef.current === 'speaking') {
@@ -458,6 +458,7 @@ export default function AssistantPage() {
     }
 
     const rate = rateOverride ?? speechRate;
+    const activeLang = langOverride ?? language;
     stopTTS();
     const mySession = ttsSessionRef.current;
     const controller = new AbortController();
@@ -472,7 +473,7 @@ export default function AssistantPage() {
       }
     };
 
-    const blob = await speakWithSarvam(clean, language, controller.signal);
+    const blob = await speakWithSarvam(clean, activeLang, controller.signal);
     if (ttsSessionRef.current !== mySession || controller.signal.aborted) return;
 
     if (blob) {
@@ -496,12 +497,12 @@ export default function AssistantPage() {
       window.speechSynthesis.cancel();
       const utt = new SpeechSynthesisUtterance(clean);
       utt.rate = rate;
-      const voice = pickSpeechVoice(voicesRef.current, language);
+      const voice = pickSpeechVoice(voicesRef.current, activeLang);
       if (voice) {
         utt.voice = voice;
         utt.lang = voice.lang;
       } else {
-        utt.lang = language;
+        utt.lang = activeLang;
       }
       utt.onend = finishSpeaking;
       utt.onerror = finishSpeaking;
@@ -1028,7 +1029,7 @@ export default function AssistantPage() {
         setOrderId(res.order_id);
       }
       spoke = true;
-      void speakReply(res.response_text);
+      void speakReply(res.response_text, undefined, res.lang);
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
         return;

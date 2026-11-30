@@ -42,6 +42,7 @@ class CartItemOut(BaseModel):
 
 class ChatResponse(BaseModel):
     session_id: str
+    lang: str = "en-IN"
     response_text: str
     search_results: list[dict]
     cart: list[CartItemOut]
@@ -101,6 +102,7 @@ def chat_turn(
         db.commit()
         return ChatResponse(
             session_id=sid,
+            lang=state.get("language", "en-IN"),
             response_text="",
             search_results=state.get("search_results", []),
             cart=[
@@ -148,6 +150,7 @@ def chat_turn(
 
     return ChatResponse(
         session_id=sid,
+        lang=updated_state.get("language", "en-IN"),
         response_text=updated_state["response_text"],
         search_results=updated_state.get("search_results", []),
         cart=cart_out,

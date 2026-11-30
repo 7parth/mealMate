@@ -147,4 +147,17 @@ class TestFix4RepeatedItemsAndQuantity:
         assert r_roti.quantity == 2
 
 
+class TestFix5LanguageDetection:
+    def test_hindi_marathi_english_detection(self):
+        r_hi = _rule_based_extract("मुझे 150 के अंदर पनीर चाहिए", _ctx())
+        assert r_hi.detected_language == "hi-IN"
+
+        r_mr = _rule_based_extract("मला २०० रुपयांच्या आत व्हेज बिर्याणी हवी आहे", _ctx())
+        assert r_mr.detected_language == "mr-IN"
+
+        r_en = _rule_based_extract("Veg biryani under 200", _ctx())
+        assert r_en.detected_language is None  # uses session switcher default (en-IN)
+
+
+
 
