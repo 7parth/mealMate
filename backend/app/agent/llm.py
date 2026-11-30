@@ -59,6 +59,9 @@ class IntentResult:
     budget_rupees: Optional[float] = None
     person_name: Optional[str] = None    # group orders — which person this item is for
     detected_language: Optional[str] = None  # "mr-IN" | "hi-IN" | "en-IN" | None
+    sort_by: Optional[str] = None            # "cheapest" | "fastest" | "rating"
+    vague_suggestion: Optional[str] = None   # disambiguation prompt for vague queries
+    remove_dish: Optional[str] = None        # dish to remove ("forget the roti")
 
     # Group order: pre-parsed list of members (LLM only)
     group_members: list[dict] = field(default_factory=list)
@@ -523,6 +526,49 @@ def _rule_based_extract(text: str, context: ConversationContext) -> IntentResult
         result.allergy_mentioned = True
         result.debug_note += " | allergy detected"
 
+    # --- Undo / Read cart / Order status / Remove item / Vague query ---
+    lower = t.lower()
+    if re.search(r'\b(undo|revert|wapas)\b', lower) or "मागे जा" in t:
+        result.intent = "undo"
+        return result
+
+    if re.search(r"\b(what'?s|what\s+is|show|read)\b.*\b(cart|order)\b", lower) or "कार्ट में क्या" in t:
+        result.intent = "read_cart"
+        return result
+
+    if re.search(r"\b(where'?s|where\s+is|track)\b.*\border\b|\border\s+status\b", lower):
+        result.intent = "order_status"
+        return result
+
+    m_rem = re.search(r'\b(?:forget|remove|delete|drop)\s+(?:the\s+)?(.+)', lower)
+    if m_rem:
+        rem_dish = _extract_dish(m_rem.group(1)) or m_rem.group(1).strip()
+        result.intent = "remove_item"
+        result.remove_dish = rem_dish
+        return result
+
+    # --- Sort preference ---
+    if re.search(r'\b(fastest|quickest|soonest|jaldi|fast)\b', lower):
+        result.sort_by = "fastest"
+    elif re.search(r'\b(best\s+rated|highest\s+rated|top\s+rated|best\s+rating)\b', lower):
+        result.sort_by = "rating"
+    elif re.search(r'\b(cheapest|lowest\s+price|sasta)\b', lower):
+        result.sort_by = "cheapest"
+
+    # --- Vague query disambiguation (only when no specific dish is found) ---
+    if not _extract_dish(t):
+        _VAGUE_PROMPTS = [
+            (r'\b(light|healthy|soup|salad|khichdi)\b', "Looking for something light? Try soup, salad, or raita — or tell me a dish name!"),
+            (r'\b(breakfast|nashta|morning)\b', "Want breakfast? Masala dosa, idli sambar, or dhokla are popular right now. Which one?"),
+            (r'\b(snack|snacks|evening|quick\s+bite)\b', "In the mood for snacks? Paneer frankie, dhokla, or french fries?"),
+            (r'\b(sweet|dessert|meetha)\b', "Craving something sweet? Shrikhand or tiramisu?"),
+        ]
+        for pat, prompt in _VAGUE_PROMPTS:
+            if re.search(pat, lower):
+                result.intent = "vague_query"
+                result.vague_suggestion = prompt
+                return result
+
     # --- Group order detection ---
     member_matches = list(_MEMBER_RE.finditer(t))
     is_group = _flag(t, _GROUP_PATTERNS) or len(member_matches) >= 2
@@ -575,6 +621,8 @@ def _rule_based_extract(text: str, context: ConversationContext) -> IntentResult
         result.intent = "set_address"
     elif result.quantity and context.current_dish:
         result.intent = "set_quantity"
+    elif result.sort_by and context.current_dish:
+        result.intent = "search"
     elif re.search(r'\b(hi|hello|hey|namaste|namaskar)\b', t, re.IGNORECASE) or any(
         _has_devanagari_word(t, g) for g in ("नमस्ते", "नमस्कार", "हाय", "हेलो")
     ):

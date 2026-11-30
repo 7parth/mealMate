@@ -7,6 +7,7 @@ app.pricing.engine.
 
 from __future__ import annotations
 
+import time
 from typing import Optional
 
 from sqlalchemy.orm import Session
@@ -117,6 +118,9 @@ def node_extract_intent(state: ConversationState, db: Session) -> dict:
     if intent.allergy_mentioned:
         updates["_allergy"] = True
 
+    if getattr(intent, "sort_by", None):
+        updates["sort_by"] = intent.sort_by
+
     return updates
 
 
@@ -173,6 +177,11 @@ def node_search(
         results = [bp.to_rupees() for bp in within]
         for bp_obj, rd in zip(within, results):
             rd["listing_id"] = bp_obj.listing_id
+        sort_by = state.get("sort_by", "cheapest")
+        if sort_by == "fastest":
+            results.sort(key=lambda r: (r["delivery_time_minutes"], r["grand_total"], -r["rating"]))
+        elif sort_by == "rating":
+            results.sort(key=lambda r: (-r["rating"], r["grand_total"], r["delivery_time_minutes"]))
         response = _format_results(results, state)
     elif over:
         results = [bp.to_rupees() for bp in over]
@@ -262,6 +271,24 @@ def _format_results(results: list[dict], state: ConversationState) -> str:
         lines.append("")
 
     lines.append('Say "first one", "second one", or "third one" to add to cart.')
+    # Honest trade-off callout when a faster or higher-rated option exists
+    if len(results) >= 2:
+        top = results[0]
+        fastest = min(results, key=lambda r: r["delivery_time_minutes"])
+        best_rated = max(results, key=lambda r: r["rating"])
+        if fastest is not top and (top["delivery_time_minutes"] - fastest["delivery_time_minutes"]) >= 5:
+            diff = round(fastest["grand_total"] - top["grand_total"])
+            if diff > 0:
+                lines.append(
+                    f"\n💡 Trade-off: {fastest['restaurant']} is ₹{diff} more "
+                    f"but arrives {top['delivery_time_minutes'] - fastest['delivery_time_minutes']} min sooner."
+                )
+        elif best_rated is not top and (best_rated["rating"] - top["rating"]) >= 0.3:
+            diff = round(best_rated["grand_total"] - top["grand_total"])
+            lines.append(
+                f"\n💡 Trade-off: {top['restaurant']} is cheaper, while {best_rated['restaurant']} "
+                f"is higher rated (★ {best_rated['rating']}) for ₹{max(0, diff)} more."
+            )
     if partial_note:
         lines.append(partial_note)
     return "\n".join(lines)
@@ -313,27 +340,41 @@ def node_add_to_cart(
         "person_name": person_name,
     }
 
-    new_cart = list(state.get("cart", [])) + [item]
+    prev_cart = list(state.get("cart", []))
+    new_cart = prev_cart + [item]
+    new_history = (list(state.get("cart_history", [])) + [prev_cart])[-10:]
+    cart_total_paise = sum(c["grand_total_paise"] for c in new_cart)
     total_str = _rupees(bp.grand_total_paise)
+
+    budget_paise = state.get("budget_paise")
+    guardrail_note = ""
+    if budget_paise and cart_total_paise > budget_paise:
+        over_str = _rupees(cart_total_paise - budget_paise)
+        budget_str = _rupees(budget_paise)
+        guardrail_note = (
+            f"\n⚠️ Budget guardrail: your cart ({_rupees(cart_total_paise)}) is {over_str} "
+            f"over your {budget_str} budget. Say \"undo\" or \"remove {bp.dish_name}\" to adjust."
+        )
 
     response = {
         "hi-IN": (
             f"{bp.quantity} {bp.dish_name}, {bp.restaurant_name} से कार्ट में जोड़ दिया है। "
-            f"कुल {total_str}। ऑर्डर पक्का करने के लिए confirm order बोलें।"
+            f"कुल {total_str}। ऑर्डर पक्का करने के लिए confirm order बोलें।{guardrail_note}"
         ),
         "mr-IN": (
             f"{bp.quantity} {bp.dish_name}, {bp.restaurant_name} मधून कार्टमध्ये जोडले आहे. "
-            f"एकूण {total_str}. ऑर्डर तपासण्यासाठी confirm order म्हणा."
+            f"एकूण {total_str}. ऑर्डर तपासण्यासाठी confirm order म्हणा.{guardrail_note}"
         ),
         "en-IN": (
             f"Added {bp.quantity} × {bp.dish_name} from {bp.restaurant_name} "
-            f"({_platform_label(bp.platform.value)}) — {total_str}.\n"
+            f"({_platform_label(bp.platform.value)}) — {total_str}.{guardrail_note}\n"
             'Say "confirm order" to review and place, or keep adding items.'
         ),
     }[lang]
 
     return {
         "cart": new_cart,
+        "cart_history": new_history,
         "pending_confirmation": False,
         "confirmation_read_back": False,
         "response_text": response,
@@ -500,8 +541,90 @@ def node_confirm_order(state: ConversationState, db: Session) -> dict:
         "confirmation_read_back": False,
         "order_placed": True,
         "order_id": order.id,
+        "last_order_at": time.time(),
         "response_text": resp,
     }
+
+
+# ── Node: undo / remove / quantity correction / order status ──────────────────
+
+def node_undo(state: ConversationState, db: Session) -> dict:
+    """Restore the previous cart snapshot from cart_history."""
+    history = list(state.get("cart_history", []))
+    if not history:
+        return {"response_text": "Nothing to undo in your cart yet."}
+    prev_cart = history.pop()
+    return {
+        "cart": prev_cart,
+        "cart_history": history,
+        "pending_confirmation": False,
+        "confirmation_read_back": False,
+        "response_text": f"Undone! Your cart now has {len(prev_cart)} item(s).",
+    }
+
+
+def node_remove_from_cart(state: ConversationState, db: Session, dish_query: str) -> dict:
+    """Remove a matching item from the cart by dish name."""
+    cart = list(state.get("cart", []))
+    if not cart:
+        return {"response_text": "Your cart is already empty."}
+    q = dish_query.lower().strip()
+    idx = next((i for i, c in enumerate(cart) if q in c["dish_name"].lower()), None)
+    if idx is None:
+        return {"response_text": f'I couldn\'t find "{dish_query}" in your cart.'}
+    removed = cart[idx]
+    new_cart = cart[:idx] + cart[idx + 1:]
+    new_history = (list(state.get("cart_history", [])) + [cart])[-10:]
+    return {
+        "cart": new_cart,
+        "cart_history": new_history,
+        "pending_confirmation": False,
+        "confirmation_read_back": False,
+        "response_text": f"Removed {removed['dish_name']} from your cart.",
+    }
+
+
+def node_update_cart_quantity(state: ConversationState, db: Session, new_qty: int) -> dict:
+    """Update the quantity of the most recently added cart item."""
+    cart = list(state.get("cart", []))
+    if not cart:
+        return {"response_text": "Your cart is empty."}
+    from app.db.models import PlatformListing
+    last = cart[-1]
+    listing = db.get(PlatformListing, last["listing_id"])
+    if not listing:
+        return {"response_text": "Could not update that item right now."}
+    bp = calculate_total(listing, max(1, min(20, new_qty)))
+    updated_item: CartItemState = {
+        **last,
+        "quantity": bp.quantity,
+        "grand_total_paise": bp.grand_total_paise,
+        "breakdown": bp.to_rupees(),
+    }
+    new_cart = cart[:-1] + [updated_item]
+    new_history = (list(state.get("cart_history", [])) + [cart])[-10:]
+    return {
+        "cart": new_cart,
+        "cart_history": new_history,
+        "pending_confirmation": False,
+        "confirmation_read_back": False,
+        "response_text": f"Updated {bp.dish_name} to {bp.quantity}× — {_rupees(bp.grand_total_paise)}.",
+    }
+
+
+def node_order_status(state: ConversationState, db: Session) -> dict:
+    """Simulated order status tracker based on elapsed time since confirmation."""
+    last_at = state.get("last_order_at")
+    if not last_at:
+        return {"response_text": "You haven't placed a demo order in this session yet."}
+    elapsed = time.time() - last_at
+    if elapsed < 20:
+        status_text = "Preparing your food at the restaurant (simulated)."
+    elif elapsed < 45:
+        status_text = "Out for delivery — rider is on the way (simulated)."
+    else:
+        status_text = "Arrived at your delivery address! Enjoy your meal (simulated)."
+    return {"response_text": f"Demo Order Status: {status_text}"}
 
 
 # ── Node: cancel ───────────────────────────────────────────────────────────────

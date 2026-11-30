@@ -15,6 +15,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import SpotlightTour from '../components/SpotlightTour';
+import { useCartStore, usePrefsStore } from '../store/useMealMateStore';
 import {
   addSwiggyMcpCartItem,
   createSession,
@@ -31,7 +32,6 @@ import {
 } from '../api';
 import type {
   AppLanguage,
-  CartItem,
   ChatMessage,
   SearchResultItem,
   SwiggyMcpAddress,
@@ -129,6 +129,17 @@ export function pickSpeechVoice(
   return null;
 }
 
+function getTimeGreetingHint(lang: AppLanguage): string {
+  const hr = new Date().getHours();
+  if (lang === 'hi-IN') {
+    return hr < 11 ? 'सुबह का नाश्ता: इडली या मसाला डोसा?' : hr < 16 ? 'दोपहर का खाना: बिरयानी या थाली?' : 'रात का खाना: पनीर या बिरयानी?';
+  }
+  if (lang === 'mr-IN') {
+    return hr < 11 ? 'सकाळचा नाश्ता: इडली किंवा मसाला डोसा?' : hr < 16 ? 'दुपारचे जेवण: बिर्याणी किंवा थाळी?' : 'रात्रीचे जेवण: पनीर किंवा बिर्याणी?';
+  }
+  return hr < 11 ? 'Good morning — idli sambar or masala dosa?' : hr < 16 ? 'Lunchtime — veg biryani or thali?' : 'Dinner time — paneer tikka, biryani or noodles?';
+}
+
 export default function AssistantPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -149,7 +160,27 @@ export default function AssistantPage() {
   const vadIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const restartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const [language, setLanguage] = useState<AppLanguage>('en-IN');
+  const {
+    language,
+    setLanguage,
+    speechRate,
+    setSpeechRate,
+    vegOnly,
+    toggleVegOnly,
+    jain,
+    toggleJain,
+    noOnionGarlic,
+    toggleNoOnionGarlic,
+    usualAddress,
+    setUsualAddress,
+  } = usePrefsStore();
+
+  const { cart, results, pendingConfirm, setCartState, clearCartState } = useCartStore();
+  const setResults = useCallback(
+    (next: SearchResultItem[]) => setCartState(useCartStore.getState().cart, next),
+    [setCartState]
+  );
+
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [llmProvider, setLlmProvider] = useState<string>('none');
   const [backendOnline, setBackendOnline] = useState<boolean>(true);
@@ -168,9 +199,6 @@ export default function AssistantPage() {
   const [locationStatus, setLocationStatus] = useState<'unsent' | 'pending' | 'granted' | 'denied'>('unsent');
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [results, setResults] = useState<SearchResultItem[]>([]);
-  const [cart, setCart] = useState<CartItem[]>([]);
-  const [pendingConfirm, setPendingConfirm] = useState(false);
   const [orderId, setOrderId] = useState<number | null>(null);
   const [expandedIdx, setExpandedIdx] = useState<number | null>(0);
   const [tourStep, setTourStep] = useState<number | null>(() =>
@@ -359,10 +387,13 @@ export default function AssistantPage() {
         const session = await createSession(language);
         if (!cancelled) {
           setSessionId(session.session_id);
-          setMessages([{ role: 'assistant', text: WELCOME_BY_LANG[language] }]);
-          setResults([]);
-          setCart([]);
-          setPendingConfirm(false);
+          setMessages([
+            {
+              role: 'assistant',
+              text: `${WELCOME_BY_LANG[language]}\n${getTimeGreetingHint(language)}`,
+            },
+          ]);
+          clearCartState();
           setOrderId(null);
         }
       } catch (err) {
@@ -385,7 +416,32 @@ export default function AssistantPage() {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
-  async function speakReply(text: string) {
+  // 15-second silence handling when hands-free mic is listening with no speech
+  useEffect(() => {
+    if (!alwaysOnMic || voiceState !== 'listening' || interimTranscript) return;
+    let closeTimer: ReturnType<typeof setTimeout> | null = null;
+    const promptTimer = setTimeout(() => {
+      if (alwaysOnMicRef.current && voiceStateRef.current === 'listening') {
+        setMessages((prev) => [
+          ...prev,
+          { role: 'assistant', text: 'Are you still there? Tap the mic anytime.' },
+        ]);
+        void speakReply('Are you still there?');
+        closeTimer = setTimeout(() => {
+          if (alwaysOnMicRef.current && voiceStateRef.current !== 'thinking') {
+            handleStopControl();
+          }
+        }, 8000);
+      }
+    }, 15000);
+    return () => {
+      clearTimeout(promptTimer);
+      if (closeTimer) clearTimeout(closeTimer);
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [alwaysOnMic, voiceState, interimTranscript]);
+
+  async function speakReply(text: string, rateOverride?: number) {
     const clean = text.trim();
     if (mutedRef.current || !clean) {
       if (voiceStateRef.current === 'thinking' || voiceStateRef.current === 'speaking') {
@@ -394,6 +450,7 @@ export default function AssistantPage() {
       return;
     }
 
+    const rate = rateOverride ?? speechRate;
     stopTTS();
     const mySession = ttsSessionRef.current;
     const controller = new AbortController();
@@ -414,6 +471,7 @@ export default function AssistantPage() {
     if (blob) {
       const url = URL.createObjectURL(blob);
       const audio = new Audio(url);
+      audio.playbackRate = rate;
       audioRef.current = audio;
       audio.onended = () => {
         URL.revokeObjectURL(url);
@@ -430,6 +488,7 @@ export default function AssistantPage() {
     if ('speechSynthesis' in window) {
       window.speechSynthesis.cancel();
       const utt = new SpeechSynthesisUtterance(clean);
+      utt.rate = rate;
       const voice = pickSpeechVoice(voicesRef.current, language);
       if (voice) {
         utt.voice = voice;
@@ -813,6 +872,46 @@ export default function AssistantPage() {
 
     let spoke = false;
     try {
+      const lowerCmd = trimmed.toLowerCase();
+
+      // Local voice UX commands: repeat, slower, show breakdown
+      if (/\b(say\s+that\s+again|repeat|pardon)\b/.test(lowerCmd)) {
+        const lastText =
+          lastSpokenTextRef.current ||
+          messages.filter((m) => m.role === 'assistant').slice(-1)[0]?.text ||
+          WELCOME_BY_LANG[language];
+        setMessages((prev) => [...prev, { role: 'assistant', text: lastText }]);
+        spoke = true;
+        void speakReply(lastText);
+        return;
+      }
+
+      if (/\b(slower|speak\s+slowly|slow\s+down)\b/.test(lowerCmd)) {
+        setSpeechRate(0.75);
+        const lastText =
+          lastSpokenTextRef.current ||
+          messages.filter((m) => m.role === 'assistant').slice(-1)[0]?.text ||
+          WELCOME_BY_LANG[language];
+        setMessages((prev) => [
+          ...prev,
+          { role: 'assistant', text: `Speaking slower (0.75x): ${lastText}` },
+        ]);
+        spoke = true;
+        void speakReply(lastText, 0.75);
+        return;
+      }
+
+      if (/\b(show\s+(?:the\s+)?breakdown|price\s+breakdown)\b/.test(lowerCmd)) {
+        setExpandedIdx(0);
+        const reply = results.length
+          ? 'Opened the price breakdown on screen.'
+          : 'Ask for a dish first so I can show the price breakdown.';
+        setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
+        spoke = true;
+        void speakReply(reply);
+        return;
+      }
+
       if (liveMcpMode) {
         if (!mcpConnected) {
           setErrorMsg('Please connect Swiggy MCP first using the OAuth button.');
@@ -913,9 +1012,11 @@ export default function AssistantPage() {
       if (controller.signal.aborted) return;
 
       setMessages((prev) => [...prev, { role: 'assistant', text: res.response_text }]);
-      setResults(res.search_results ?? []);
-      setCart(res.cart ?? []);
-      setPendingConfirm(Boolean(res.pending_confirmation));
+      setCartState(
+        res.cart ?? [],
+        res.search_results ?? [],
+        Boolean(res.pending_confirmation)
+      );
       if (res.order_placed && res.order_id) {
         setOrderId(res.order_id);
       }
@@ -956,10 +1057,13 @@ export default function AssistantPage() {
     try {
       const s = await createSession(language);
       setSessionId(s.session_id);
-      setMessages([{ role: 'assistant', text: WELCOME_BY_LANG[language] }]);
-      setResults([]);
-      setCart([]);
-      setPendingConfirm(false);
+      setMessages([
+        {
+          role: 'assistant',
+          text: `${WELCOME_BY_LANG[language]}\n${getTimeGreetingHint(language)}`,
+        },
+      ]);
+      clearCartState();
       setOrderId(null);
       setDownPlatform(null);
     } catch (err) {
@@ -1045,6 +1149,19 @@ export default function AssistantPage() {
               className="w-9 h-9 rounded-full bg-cream/10 hover:bg-cream/20 flex items-center justify-center transition-colors"
             >
               {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSpeechRate(speechRate < 0.9 ? 1.0 : 0.75)}
+              aria-label={speechRate < 0.9 ? 'Normal speech speed' : 'Slower speech speed'}
+              className={`px-2.5 h-9 rounded-full text-[11px] font-sans transition-colors ${
+                speechRate < 0.9
+                  ? 'bg-butter text-charcoal font-semibold'
+                  : 'bg-cream/10 hover:bg-cream/20 text-cream/85'
+              }`}
+            >
+              {speechRate < 0.9 ? '0.75x' : '1x'}
             </button>
 
             <button
@@ -1279,12 +1396,57 @@ export default function AssistantPage() {
               <button
                 key={area}
                 type="button"
-                onClick={() => void submitMessage(area)}
-                className="px-3 py-1.5 rounded-full border border-cream/25 bg-chocolate/40 text-cream/85 hover:bg-cream/15 transition-colors"
+                onClick={() => {
+                  setUsualAddress(area);
+                  void submitMessage(area);
+                }}
+                className={`px-3 py-1.5 rounded-full border transition-colors ${
+                  usualAddress === area
+                    ? 'border-butter bg-butter/25 text-cream font-semibold'
+                    : 'border-cream/25 bg-chocolate/40 text-cream/85 hover:bg-cream/15'
+                }`}
               >
                 {area}
               </button>
             ))}
+          </div>
+
+          {/* Device-only dietary preferences (saved in localStorage) */}
+          <div className="flex flex-wrap items-center gap-2 text-[11px] font-sans">
+            <span className="uppercase tracking-wider text-cream/60">Prefs:</span>
+            <button
+              type="button"
+              onClick={toggleVegOnly}
+              className={`px-2.5 py-1 rounded-full border transition-colors ${
+                vegOnly
+                  ? 'bg-lettuce text-cream border-lettuce font-semibold'
+                  : 'border-cream/25 text-cream/80 hover:bg-cream/10'
+              }`}
+            >
+              Veg only
+            </button>
+            <button
+              type="button"
+              onClick={toggleJain}
+              className={`px-2.5 py-1 rounded-full border transition-colors ${
+                jain
+                  ? 'bg-lettuce text-cream border-lettuce font-semibold'
+                  : 'border-cream/25 text-cream/80 hover:bg-cream/10'
+              }`}
+            >
+              Jain
+            </button>
+            <button
+              type="button"
+              onClick={toggleNoOnionGarlic}
+              className={`px-2.5 py-1 rounded-full border transition-colors ${
+                noOnionGarlic
+                  ? 'bg-lettuce text-cream border-lettuce font-semibold'
+                  : 'border-cream/25 text-cream/80 hover:bg-cream/10'
+              }`}
+            >
+              No onion-garlic
+            </button>
           </div>
 
           {/* Data source mode: Simulated (default) vs Live Swiggy MCP (search & cart only) */}

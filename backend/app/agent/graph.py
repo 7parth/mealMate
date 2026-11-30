@@ -38,10 +38,14 @@ from app.agent.nodes import (
     node_greeting,
     node_group_build_cart,
     node_group_collect,
+    node_order_status,
     node_readback_cart,
+    node_remove_from_cart,
     node_search,
     node_start_group_order,
     node_unclear,
+    node_undo,
+    node_update_cart_quantity,
 )
 from app.agent.state import ConversationState
 
@@ -63,6 +67,8 @@ def default_state(session_id: Optional[str] = None, language: str = "en-IN") -> 
         search_results=[],
         down_platforms=[],
         cart=[],
+        cart_history=[],
+        sort_by="cheapest",
         pending_confirmation=False,
         confirmation_read_back=False,
         is_group_order=False,
@@ -72,6 +78,7 @@ def default_state(session_id: Optional[str] = None, language: str = "en-IN") -> 
         response_text="",
         order_placed=False,
         order_id=None,
+        last_order_at=None,
     )
 
 
@@ -125,6 +132,21 @@ def run_turn(
     elif intent.is_cancellation or intent.intent == "cancel":
         result_updates = node_cancel(state, db)
 
+    elif intent.intent == "undo":
+        result_updates = node_undo(state, db)
+
+    elif intent.intent == "read_cart":
+        result_updates = node_readback_cart(state, db)
+
+    elif intent.intent == "order_status":
+        result_updates = node_order_status(state, db)
+
+    elif intent.intent == "remove_item" and getattr(intent, "remove_dish", None):
+        result_updates = node_remove_from_cart(state, db, intent.remove_dish)
+
+    elif intent.intent == "vague_query" and getattr(intent, "vague_suggestion", None):
+        result_updates = {"response_text": intent.vague_suggestion}
+
     elif intent.intent == "greeting":
         result_updates = node_greeting(state, db)
 
@@ -155,6 +177,9 @@ def run_turn(
                                                person_name=intent.person_name)
         else:
             result_updates = node_add_to_cart(state, db, result_index=idx)
+
+    elif intent.intent == "set_quantity" and state.get("cart") and not intent.dish_name:
+        result_updates = node_update_cart_quantity(state, db, intent.quantity or 1)
 
     elif intent.intent in ("search", "set_address", "set_quantity", "add_to_cart") or intent.dish_name:
         # Group order with all dishes already known — only need address
