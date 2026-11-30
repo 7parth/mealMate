@@ -190,7 +190,7 @@ def search_and_rank(
         raise ValueError("address is required before ranking")
 
     if available_platforms is None:
-        available_platforms = [Platform.swiggy, Platform.zomato]
+        available_platforms = [Platform.swiggy]
 
     # Fetch all matching listings in one query with eager-loaded relationships
     # (avoids N+1 round trips to Neon which adds ~80ms per lazy load)

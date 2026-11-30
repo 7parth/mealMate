@@ -35,7 +35,7 @@ def _spice_label(val: Optional[str]) -> str:
 
 
 def _platform_label(val: str) -> str:
-    return "Swiggy (demo)" if val == "swiggy" else "Zomato (demo)"
+    return "Swiggy (demo)"
 
 
 def _breakdown_summary(bd: dict) -> str:
@@ -111,7 +111,7 @@ def node_extract_intent(state: ConversationState, db: Session) -> dict:
 def node_search(state: ConversationState, db: Session) -> dict:
     """Run the price engine and return ranked results."""
     down = [Platform(p) for p in state.get("down_platforms", [])]
-    available = [p for p in [Platform.swiggy, Platform.zomato] if p not in down]
+    available = [p for p in [Platform.swiggy] if p not in down]
 
     spice_val = state.get("max_spice")
     req = SearchRequest(
@@ -411,7 +411,7 @@ def node_greeting(state: ConversationState, db: Session) -> dict:
         "unclear_count": 0,
         "response_text": (
             "Namaste! 👋 I'm MealMate AI. Tell me what you'd like to eat "
-            "and I'll compare prices across Swiggy (demo) and Zomato (demo). "
+            "and I'll find the best Swiggy (demo) options for you. "
             "What are you hungry for?"
         ),
     }
@@ -556,7 +556,7 @@ def node_group_build_cart(state: ConversationState, db: Session) -> dict:
     best_summary = None
     best_total = float("inf")
 
-    for platform in [Platform.swiggy, Platform.zomato]:
+    for platform in [Platform.swiggy]:
         platform_items = [gi for gi in group_items if gi.breakdown.platform == platform]
         if len(platform_items) != len(group_items):
             continue   # not all dishes available on this platform

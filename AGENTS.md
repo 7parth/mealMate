@@ -1,8 +1,8 @@
 # MealMate AI: agent instructions
 
-A voice-first food ordering assistant for India. The user speaks or types (Marathi, Hindi or English), the app understands the request, compares SIMULATED Swiggy/Zomato final prices, and prepares a DEMO order after explicit confirmation. No real order or payment ever happens. All restaurant, dish and price data is mock data and must be labelled "simulated".
+A voice-first food ordering assistant for India. The user speaks or types (Marathi, Hindi or English), the app understands the request, browses SIMULATED Swiggy restaurant options and final prices, and prepares a DEMO order after explicit confirmation. No real order or payment ever happens. All restaurant, dish and price data is mock data and must be labelled "simulated".
 
-Prototype scope: request -> ranked options with final prices -> modify cart -> confirm -> demo order number. Out of scope for now: group ordering, Supabase, login, real payments.
+Prototype scope: request -> Swiggy restaurant results with final prices -> modify cart -> confirm -> demo order number. Out of scope for now: Zomato comparison, group ordering, Supabase, login, real payments.
 
 ## Hard constraints (graded; never break them)
 
@@ -12,7 +12,7 @@ Prototype scope: request -> ranked options with final prices -> modify cart -> c
 4. `.env.example` has placeholder values only. `.env` is gitignored. Never commit or hardcode real keys.
 5. Public GitHub repo. At least 300 lines of real application code written during the hackathon. No lightly edited starter template. Small, frequent commits.
 6. No external database. Seed data lives in `data/*.json`. Demo orders go to a JSON file in a Docker volume.
-7. Never scrape or call real Swiggy/Zomato. Never add a dependency that needs a paid account just to boot.
+7. Never scrape or call real Swiggy. Never add a dependency that needs a paid account just to boot.
 
 ## Layout (single container)
 
@@ -47,4 +47,4 @@ Prototype scope: request -> ranked options with final prices -> modify cart -> c
 
 ## Done means
 
-Fresh clone + `docker compose up --build` + no `.env` -> http://localhost:3000 shows the app, `/api/health` is OK, and a typed "veg biryani under 200" returns ranked options and a working demo-order flow. No secrets anywhere in the repo.
+Fresh clone + `docker compose up --build` + no `.env` -> http://localhost:3000 shows the app, `/api/health` is OK, and a typed "veg biryani under 200" returns Swiggy results with ranked options and a working demo-order flow. No secrets anywhere in the repo.

@@ -1,7 +1,7 @@
 """Seed script — idempotent.
 
 Inserts 8 restaurants and 40 dishes (5 per restaurant) with per-platform
-listings on both Swiggy (demo) and Zomato (demo).
+listings on Swiggy (demo) only.
 
 All money values are in paise (1 INR = 100 paise).
 
@@ -593,7 +593,9 @@ def seed() -> None:
                 total_dishes += 1
 
                 for platform_key, ldata in d_data["listings"].items():
-                    platform = Platform.swiggy if platform_key == "swiggy" else Platform.zomato
+                    if platform_key != "swiggy":
+                        continue   # Swiggy-only scope; skip other platforms
+                    platform = Platform.swiggy
                     item_p = paise(ldata["price"])
                     listing = PlatformListing(
                         dish_id=dish.id,
@@ -613,7 +615,7 @@ def seed() -> None:
         print(
             f"Seeded {len(RESTAURANTS)} restaurants, "
             f"{total_dishes} dishes, "
-            f"{total_listings} platform listings."
+            f"{total_listings} Swiggy platform listings."
         )
 
     except Exception:
