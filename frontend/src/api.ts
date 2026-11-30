@@ -36,29 +36,38 @@ export function createSession(language: AppLanguage): Promise<SessionResponse> {
 export function sendChatTurn(
   sessionId: string,
   message: string,
-  simulatePlatformDown?: 'swiggy' | null
+  simulatePlatformDown?: 'swiggy' | null,
+  coords?: { lat: number; lng: number } | null,
+  signal?: AbortSignal,
+  language?: AppLanguage,
 ): Promise<ChatResponse> {
   return requestJson<ChatResponse>('/chat', {
     method: 'POST',
+    signal,
     body: JSON.stringify({
       session_id: sessionId,
       message,
+      ...(language ? { language } : {}),
       ...(simulatePlatformDown ? { simulate_platform_down: simulatePlatformDown } : {}),
+      // Coordinates are sent in memory for distance ranking only; never stored server-side
+      ...(coords ? { lat: coords.lat, lng: coords.lng } : {}),
     }),
   });
 }
 
 export async function speakWithSarvam(
   text: string,
-  languageCode: AppLanguage
+  languageCode: AppLanguage,
+  signal?: AbortSignal,
 ): Promise<Blob | null> {
   try {
     const res = await fetch(`${API_BASE}/sarvam/speak`, {
       method: 'POST',
+      signal,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text, language_code: languageCode }),
     });
-    if (!res.ok) return null;
+    if (!res.ok || res.status === 204) return null;
     return await res.blob();
   } catch {
     return null;

@@ -14,12 +14,25 @@ Ranking: cheapest total first, then shortest delivery time, then highest rating.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Optional
 
 from sqlalchemy.orm import Session
 
 from app.db.models import Dish, DietType, Platform, PlatformListing, Restaurant, SpiceLevel
+
+
+# ── Haversine distance (km) ────────────────────────────────────────────────────
+
+def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Return the great-circle distance in km between two lat/lng points."""
+    R = 6371.0
+    phi1, phi2 = math.radians(lat1), math.radians(lat2)
+    dphi = math.radians(lat2 - lat1)
+    dlam = math.radians(lon2 - lon1)
+    a = math.sin(dphi / 2) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(dlam / 2) ** 2
+    return R * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
 
 
 # ── Value objects ──────────────────────────────────────────────────────────────
@@ -49,6 +62,9 @@ class PriceBreakdown:
     coupon_discount_paise: int
     grand_total_paise: int
 
+    # Optional distance from user (None when no geolocation provided)
+    distance_km: Optional[float] = None
+
     @property
     def rating(self) -> float:
         return self.rating_tenths / 10
@@ -57,7 +73,7 @@ class PriceBreakdown:
         """Return a human-readable dict with values in rupees (float)."""
         def r(p: int) -> float:
             return round(p / 100, 2)
-        return {
+        d = {
             "platform": self.platform.value,
             "dish": self.dish_name,
             "restaurant": self.restaurant_name,
@@ -73,6 +89,9 @@ class PriceBreakdown:
             "delivery_time_minutes": self.delivery_time_minutes,
             "rating": self.rating,
         }
+        if self.distance_km is not None:
+            d["distance_km"] = round(self.distance_km, 1)
+        return d
 
 
 @dataclass
@@ -89,13 +108,14 @@ class SearchRequest:
 
 # ── Core calculation ───────────────────────────────────────────────────────────
 
-def calculate_total(listing: PlatformListing, quantity: int) -> PriceBreakdown:
+def calculate_total(listing: PlatformListing, quantity: int, distance_km: Optional[float] = None) -> PriceBreakdown:
     """
     Compute the full price breakdown for one listing at the given quantity.
 
     Tax stored in the DB is for 1 unit.  We scale it linearly for quantity > 1.
     Delivery fee, platform fee, packaging, and coupon are order-level (not per
     unit) so they are NOT multiplied by quantity.
+    distance_km is computed by the caller from haversine; None when no geolocation.
     """
     if quantity < 1:
         raise ValueError(f"quantity must be >= 1, got {quantity}")
@@ -138,6 +158,7 @@ def calculate_total(listing: PlatformListing, quantity: int) -> PriceBreakdown:
         tax_paise=tax_scaled,
         coupon_discount_paise=listing.coupon_discount_paise,
         grand_total_paise=grand_total,
+        distance_km=distance_km,
     )
 
 
@@ -167,6 +188,7 @@ def search_and_rank(
     req: SearchRequest,
     db: Session,
     available_platforms: Optional[list[Platform]] = None,
+    user_coords: Optional[tuple[float, float]] = None,
 ) -> tuple[list[PriceBreakdown], list[PriceBreakdown]]:
     """
     Search for dishes matching req.dish_query, compute totals, apply filters,
@@ -176,17 +198,20 @@ def search_and_rank(
         req: SearchRequest with dish name, quantity, filters.
         db: SQLAlchemy session.
         available_platforms: Which platforms are up. None means both.
+        user_coords: (lat, lng) from browser geolocation. When provided,
+            distance_km is computed via haversine and used as a tie-breaker
+            after price and ETA. Coordinates are never stored.
 
     Returns:
         (within_budget, over_budget)
-        - within_budget: up to 3 results sorted by (total, time, -rating)
+        - within_budget: up to 3 results sorted by (total, time, distance, -rating)
         - over_budget: sorted by same key; non-empty only when within_budget
           is empty and a budget was set — to offer "closest option"
 
     Raises:
         ValueError if address is missing (required before ranking per spec).
     """
-    if not req.address:
+    if not req.address and user_coords is None:
         raise ValueError("address is required before ranking")
 
     if available_platforms is None:
@@ -216,14 +241,34 @@ def search_and_rank(
         if _dish_name_matches(lst.dish.name, req.dish_query)
     ]
 
-    # Compute totals
-    breakdowns = [calculate_total(lst, req.quantity) for lst in matching]
+    # Compute totals (with optional distance for each restaurant)
+    from app.seed.seed import RESTAURANT_COORDS
+
+    def _dist(listing: PlatformListing) -> Optional[float]:
+        if user_coords is None:
+            return None
+        rest = listing.dish.restaurant
+        rlat = getattr(rest, "lat", None)
+        rlng = getattr(rest, "lng", None)
+        if rlat is not None and rlng is not None:
+            return haversine_km(user_coords[0], user_coords[1], rlat, rlng)
+        coords = RESTAURANT_COORDS.get(rest.name)
+        if coords is None:
+            return None
+        return haversine_km(user_coords[0], user_coords[1], coords[0], coords[1])
+
+    breakdowns = [calculate_total(lst, req.quantity, distance_km=_dist(lst)) for lst in matching]
 
     # Apply preference filters
     breakdowns = [bp for bp in breakdowns if _matches_filters(bp, req)]
 
-    # Sort: cheapest → fastest → highest rated
-    breakdowns.sort(key=lambda bp: (bp.grand_total_paise, bp.delivery_time_minutes, -bp.rating_tenths))
+    # Sort: cheapest → fastest → nearest (if coords) → highest rated
+    breakdowns.sort(key=lambda bp: (
+        bp.grand_total_paise,
+        bp.delivery_time_minutes,
+        bp.distance_km if bp.distance_km is not None else float('inf'),
+        -bp.rating_tenths,
+    ))
 
     if req.budget_paise is None:
         return breakdowns[:3], []

@@ -11,16 +11,23 @@ from sqlalchemy.orm import sessionmaker
 
 from app.config import settings
 
-engine = create_engine(
-    settings.database_url,
-    pool_pre_ping=True,   # detect and recycle connections dropped by Neon
-    pool_size=5,
-    max_overflow=5,       # keep total <= 10, within Neon free-tier limit
-    connect_args={
-        # psycopg2 respects sslmode in the URL, but be explicit for safety
-        "connect_timeout": 10,
-    },
-)
+is_sqlite = settings.database_url.startswith("sqlite")
+if is_sqlite:
+    engine = create_engine(
+        settings.database_url,
+        connect_args={"check_same_thread": False},
+    )
+else:
+    engine = create_engine(
+        settings.database_url,
+        pool_pre_ping=True,   # detect and recycle connections dropped by Neon
+        pool_size=5,
+        max_overflow=5,       # keep total <= 10, within Neon free-tier limit
+        connect_args={
+            # psycopg2 respects sslmode in the URL, but be explicit for safety
+            "connect_timeout": 10,
+        },
+    )
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 

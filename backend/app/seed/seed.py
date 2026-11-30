@@ -54,6 +54,7 @@ RESTAURANTS: list[dict] = [
         "cuisine": "North Indian",
         "rating_tenths": 44,
         "locality": "Koregaon Park, Pune",
+        "lat": 18.5362, "lng": 73.8938,
         "dishes": [
             {
                 "name": "Butter Chicken",
@@ -117,6 +118,7 @@ RESTAURANTS: list[dict] = [
         "cuisine": "South Indian",
         "rating_tenths": 46,
         "locality": "FC Road, Pune",
+        "lat": 18.5195, "lng": 73.8378,
         "dishes": [
             {
                 "name": "Masala Dosa",
@@ -180,6 +182,7 @@ RESTAURANTS: list[dict] = [
         "cuisine": "Chinese",
         "rating_tenths": 41,
         "locality": "Viman Nagar, Pune",
+        "lat": 18.5679, "lng": 73.9143,
         "dishes": [
             {
                 "name": "Veg Hakka Noodles",
@@ -243,6 +246,7 @@ RESTAURANTS: list[dict] = [
         "cuisine": "Italian",
         "rating_tenths": 43,
         "locality": "Baner, Pune",
+        "lat": 18.5590, "lng": 73.7868,
         "dishes": [
             {
                 "name": "Margherita Pizza",
@@ -306,6 +310,7 @@ RESTAURANTS: list[dict] = [
         "cuisine": "Street Food",
         "rating_tenths": 42,
         "locality": "Camp, Pune",
+        "lat": 18.5146, "lng": 73.8794,
         "dishes": [
             {
                 "name": "Egg Frankie",
@@ -369,6 +374,7 @@ RESTAURANTS: list[dict] = [
         "cuisine": "Gujarati",
         "rating_tenths": 45,
         "locality": "Sadashiv Peth, Pune",
+        "lat": 18.5096, "lng": 73.8484,
         "dishes": [
             {
                 "name": "Gujarati Thali",
@@ -432,6 +438,7 @@ RESTAURANTS: list[dict] = [
         "cuisine": "American",
         "rating_tenths": 40,
         "locality": "Wakad, Pune",
+        "lat": 18.5987, "lng": 73.7607,
         "dishes": [
             {
                 "name": "Classic Veg Burger",
@@ -495,6 +502,7 @@ RESTAURANTS: list[dict] = [
         "cuisine": "Hyderabadi",
         "rating_tenths": 47,
         "locality": "Hadapsar, Pune",
+        "lat": 18.5089, "lng": 73.9260,
         "dishes": [
             {
                 "name": "Hyderabadi Dum Biryani",
@@ -554,6 +562,14 @@ RESTAURANTS: list[dict] = [
         ],
     },
 ]
+
+# In-memory Pune coordinates per simulated seed restaurant (used for haversine
+# distance ranking when browser geolocation is provided; never stored in orders).
+RESTAURANT_COORDS: dict[str, tuple[float, float]] = {
+    r["name"]: (r["lat"], r["lng"])
+    for r in RESTAURANTS
+    if "lat" in r and "lng" in r
+}
 
 
 # ── Seed function ──────────────────────────────────────────────────────────────
