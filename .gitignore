@@ -1,0 +1,34 @@
+# Environment
+.env
+*.env
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+dist/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+
+# Node
+node_modules/
+.next/
+out/
+build/
+
+# macOS
+.DS_Store
+
+# Docker volumes (if mapped locally)
+postgres-data/
+
+# IDE
+.idea/
+.vscode/
+*.swp

@@ -1,0 +1,206 @@
+"""LangGraph conversation graph for MealMate AI.
+
+Graph topology
+──────────────
+  START
+    │
+    ▼
+  extract_intent          ← parse user message
+    │
+    ▼  (router)
+  ┌──────────────────────────────────────────┐
+  │  cancel  greeting  allergy  unclear      │
+  │  search  add_cart  readback  confirm     │
+  │  group_collect                           │
+  └──────────────────────────────────────────┘
+    │
+    ▼
+  END
+
+The graph is stateless between requests; the caller passes in the full
+ConversationState and receives the updated state.
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import Optional
+
+from sqlalchemy.orm import Session
+
+from app.agent.nodes import (
+    node_add_to_cart,
+    node_allergy_disclaimer,
+    node_ask_missing,
+    node_cancel,
+    node_confirm_order,
+    node_extract_intent,
+    node_greeting,
+    node_group_build_cart,
+    node_group_collect,
+    node_readback_cart,
+    node_search,
+    node_start_group_order,
+    node_unclear,
+)
+from app.agent.state import ConversationState
+
+
+# ── Default state factory ──────────────────────────────────────────────────────
+
+def default_state(session_id: Optional[str] = None, language: str = "en-IN") -> ConversationState:
+    return ConversationState(
+        session_id=session_id or str(uuid.uuid4()),
+        language=language,
+        messages=[],
+        current_dish=None,
+        current_quantity=1,
+        current_address=None,
+        current_platform=None,
+        prefer_veg=None,
+        max_spice=None,
+        budget_paise=None,
+        search_results=[],
+        down_platforms=[],
+        cart=[],
+        pending_confirmation=False,
+        confirmation_read_back=False,
+        is_group_order=False,
+        group_members=[],
+        current_group_member_index=0,
+        unclear_count=0,
+        response_text="",
+        order_placed=False,
+        order_id=None,
+    )
+
+
+# ── Main turn function ─────────────────────────────────────────────────────────
+
+def run_turn(
+    state: ConversationState,
+    user_message: str,
+    db: Session,
+) -> ConversationState:
+    """
+    Process one user turn and return the updated ConversationState.
+
+    This is intentionally a simple function graph rather than a compiled
+    LangGraph StateGraph — it gives us full control over the routing logic
+    while still being replaceable with a compiled graph later.
+    """
+    # Append user message to history
+    state = dict(state)   # shallow copy so we don't mutate the caller's dict
+    state["messages"] = list(state["messages"]) + [
+        {"role": "user", "content": user_message}
+    ]
+    state["order_placed"] = False
+    state["order_id"] = None
+
+    # ── Step 1: extract intent ────────────────────────────────────────────────
+    intent_updates = node_extract_intent(state, db)
+    intent = intent_updates.pop("_intent", None)
+    allergy = intent_updates.pop("_allergy", False)
+    state.update(intent_updates)
+
+    # ── Step 2: route ─────────────────────────────────────────────────────────
+    result_updates: dict = {}
+
+    if allergy:
+        result_updates = node_allergy_disclaimer(state, db)
+
+    elif intent is None or intent.intent == "unknown":
+        # Check for special demo/admin commands before giving up
+        raw_msg = state["messages"][-1]["content"] if state["messages"] else ""
+        if raw_msg.strip().lower() in ("restore platforms", "_restore_"):
+            state["down_platforms"] = []
+            result_updates = {"response_text": "Both platforms restored.", "down_platforms": []}
+        else:
+            result_updates = node_unclear(state, db)
+
+    elif intent.is_cancellation or intent.intent == "cancel":
+        result_updates = node_cancel(state, db)
+
+    elif intent.intent == "greeting":
+        result_updates = node_greeting(state, db)
+
+    elif intent.intent == "group_order":
+        result_updates = node_start_group_order(state, db, intent)
+
+    elif intent.is_confirmation or intent.intent == "confirm_order":
+        # Spec rule: must have read-back before confirmation is accepted
+        if state.get("pending_confirmation") and state.get("confirmation_read_back"):
+            result_updates = node_confirm_order(state, db)
+        elif intent.is_confirmation and not state.get("cart"):
+            # bare "yes" with empty cart — ask for a dish
+            result_updates = node_ask_missing(state, db, "dish")
+        elif state.get("cart"):
+            # They asked to confirm or said yes without prior read-back — read back first
+            result_updates = node_readback_cart(state, db)
+        else:
+            result_updates = node_ask_missing(state, db, "dish")
+
+    elif intent.intent in ("search", "set_address", "set_quantity") or intent.dish_name:
+        # Group order with all dishes already known — only need address
+        if state.get("is_group_order") and state.get("group_members"):
+            if not state.get("current_address"):
+                result_updates = node_ask_missing(state, db, "address")
+            else:
+                result_updates = node_group_collect(state, db)
+
+        # Regular single order — need dish first, then address
+        elif not state.get("current_dish"):
+            result_updates = node_ask_missing(state, db, "dish")
+
+        elif not state.get("current_address"):
+            result_updates = node_ask_missing(state, db, "address")
+
+        else:
+            result_updates = node_search(state, db)
+
+    elif intent.intent == "select_result" or (
+        intent.result_index is not None and state.get("search_results")
+    ):
+        idx = intent.result_index if intent.result_index is not None else 0
+        if state.get("is_group_order"):
+            result_updates = node_add_to_cart(state, db, result_index=idx,
+                                               person_name=intent.person_name)
+        else:
+            result_updates = node_add_to_cart(state, db, result_index=idx)
+
+    elif intent.intent == "add_to_cart":
+        result_updates = node_add_to_cart(state, db, result_index=0)
+
+    elif intent.intent == "set_address":
+        if state.get("current_dish"):
+            result_updates = node_search(state, db)
+        else:
+            result_updates = node_ask_missing(state, db, "dish")
+
+    else:
+        # Catch-all: group order with address just set
+        if state.get("is_group_order") and state.get("group_members") and state.get("current_address"):
+            result_updates = node_group_collect(state, db)
+        # Regular: if we have a dish and address, search
+        elif state.get("current_dish") and state.get("current_address"):
+            result_updates = node_search(state, db)
+        elif state.get("current_dish"):
+            result_updates = node_ask_missing(state, db, "address")
+        else:
+            result_updates = node_unclear(state, db)
+
+    # ── Step 3: apply result updates ─────────────────────────────────────────
+    state.update(result_updates)
+
+    # Append assistant response to history
+    if state.get("response_text"):
+        state["messages"] = list(state["messages"]) + [
+            {"role": "assistant", "content": state["response_text"]}
+        ]
+
+    # Reset unclear counter on a successful response
+    if result_updates.get("response_text") and "say that again" not in result_updates["response_text"]:
+        if not result_updates.get("unclear_count"):
+            state["unclear_count"] = 0
+
+    return ConversationState(**state)
