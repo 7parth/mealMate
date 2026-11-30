@@ -4,21 +4,29 @@ A voice-first food ordering assistant for India. Speak or type in Marathi, Hindi
 
 > **All restaurants, dishes and prices are simulated. No real order or payment takes place.**
 
-## Run in one Docker command
+## Quick start (pre-built Docker image)
 
-Build and start the self-contained image (no `.env` or API keys required):
+Run directly from Docker Hub with one command (no `.env` or API keys required):
 
 ```bash
-docker build -t mealmate . && docker run --rm -p 3000:3000 mealmate
+docker run --rm -p 3000:3000 7parth/mealmate:latest
 ```
 
-Or using Docker Compose:
+Then open **http://localhost:3000**.
+
+> Note: `7parth/mealmate:latest` is built for `linux/arm64` (Apple Silicon / ARM64). On `amd64` / x86_64 hosts, build locally or via Compose below.
+
+## Build and run from source
 
 ```bash
 docker compose up --build
 ```
 
-Then open **http://localhost:3000**.
+Or build and run the single container directly:
+
+```bash
+docker build -t mealmate . && docker run --rm -p 3000:3000 mealmate
+```
 
 ## Optional environment variables
 
@@ -29,7 +37,7 @@ docker run --rm -p 3000:3000 \
   -e SARVAM_API_KEY=your_key \
   -e LLM_PROVIDER=sarvam \
   -e DATABASE_URL=postgresql://... \
-  mealmate
+  7parth/mealmate:latest
 ```
 
 Without keys, MealMate runs in offline mode using browser Web Speech API and the deterministic rule-based intent parser backed by local SQLite storage.
@@ -46,6 +54,16 @@ cd backend
 # Frontend (separate terminal)
 cd frontend
 npm install && npm run dev
+```
+
+## Verification
+
+```bash
+# Backend unit tests
+cd backend && LLM_PROVIDER=none .venv/bin/python -m pytest app/pricing/test_engine.py app/agent/test_multilingual_location.py
+
+# Frontend production build
+cd frontend && npm run build
 ```
 
 ## Stack
