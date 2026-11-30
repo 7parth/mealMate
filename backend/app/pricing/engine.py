@@ -222,8 +222,8 @@ def search_and_rank(
     # Apply preference filters
     breakdowns = [bp for bp in breakdowns if _matches_filters(bp, req)]
 
-    # Sort: cheapest → fastest → highest rated
-    breakdowns.sort(key=lambda bp: (bp.grand_total_paise, bp.delivery_time_minutes, -bp.rating_tenths))
+    # Sort: cheapest → highest rated → fastest
+    breakdowns.sort(key=lambda bp: (bp.grand_total_paise, -bp.rating_tenths, bp.delivery_time_minutes))
 
     if req.budget_paise is None:
         return breakdowns[:3], []

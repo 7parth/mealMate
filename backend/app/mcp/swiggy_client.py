@@ -198,7 +198,9 @@ def _failed(payload: Any) -> bool:
 
 def read_tool_data(result: Any) -> Any:
     """Extract machine-readable payload from an MCP CallToolResult."""
-    structured = getattr(result, "structuredContent", None)
+    structured = getattr(result, "structured_content", None) or getattr(
+        result, "structuredContent", None
+    )
     content = getattr(result, "content", None) or []
     text = next((getattr(b, "text", None) for b in content if getattr(b, "type", None) == "text"), None)
 
@@ -209,7 +211,8 @@ def read_tool_data(result: Any) -> Any:
         except json.JSONDecodeError:
             pass
 
-    if getattr(result, "isError", False) or _failed(structured) or _failed(envelope):
+    is_err = bool(getattr(result, "is_error", False) or getattr(result, "isError", False))
+    if is_err or _failed(structured) or _failed(envelope):
         error = (structured or {}).get("error") or (envelope or {}).get("error")
         message = error.get("message") if isinstance(error, dict) else error
         raise SwiggyToolError(message or text or "Swiggy MCP tool call failed")

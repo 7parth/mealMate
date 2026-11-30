@@ -354,9 +354,16 @@ export default function AssistantPage() {
 
         const queryToSearch = cleanedQuery || trimmed;
 
-        // 4. Search live Swiggy menu and present options for the user to pick
+        // 4. Search live Swiggy menu and sort by lowest price, then highest rating
         const liveRes = await searchSwiggyMcpMenu(queryToSearch, selectedAddressId);
-        const items = liveRes.items ?? [];
+        const items = [...(liveRes.items ?? [])].sort((a, b) => {
+          const priceA = typeof a.price === 'number' ? a.price : Number.POSITIVE_INFINITY;
+          const priceB = typeof b.price === 'number' ? b.price : Number.POSITIVE_INFINITY;
+          if (priceA !== priceB) return priceA - priceB;
+          const ratingA = Number(a.rating) || 0;
+          const ratingB = Number(b.rating) || 0;
+          return ratingB - ratingA;
+        });
         setLiveResults(items);
 
         if (items.length === 0) {
