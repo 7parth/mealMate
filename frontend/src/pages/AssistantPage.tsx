@@ -82,12 +82,9 @@ const LANGUAGES: { code: AppLanguage; label: string }[] = [
 ];
 
 const WELCOME_BY_LANG: Record<AppLanguage, string> = {
-  'en-IN':
-    'Tell me what you are hungry for, your budget, and your delivery area (e.g. Hostel, Home, or Office).',
-  'hi-IN':
-    'बताइए आप क्या खाना चाहेंगे, आपका बजट क्या है, और डिलीवरी का पता (जैसे हॉस्टल, घर या ऑफिस)।',
-  'mr-IN':
-    'तुम्हाला काय खायचे आहे, तुमचे बजेट आणि डिलिव्हरीचा पत्ता (उदा. होस्टेल, घर किंवा ऑफिस) सांगा.',
+  'en-IN': 'What would you like to eat?',
+  'hi-IN': 'आप क्या खाना चाहेंगे?',
+  'mr-IN': 'तुम्हाला काय खायचे आहे?',
 };
 
 const PLACEHOLDER_BY_LANG: Record<AppLanguage, string> = {
@@ -131,13 +128,38 @@ export function pickSpeechVoice(
 
 function getTimeGreetingHint(lang: AppLanguage): string {
   const hr = new Date().getHours();
+  // Between 11 pm and 5 am: no time-based food suggestions
+  if (hr >= 23 || hr < 5) return '';
   if (lang === 'hi-IN') {
-    return hr < 11 ? 'सुबह का नाश्ता: इडली या मसाला डोसा?' : hr < 16 ? 'दोपहर का खाना: बिरयानी या थाली?' : 'रात का खाना: पनीर या बिरयानी?';
+    return hr < 11
+      ? 'सुबह का नाश्ता: इडली या मसाला डोसा?'
+      : hr < 16
+      ? 'दोपहर का खाना: बिरयानी या थाली?'
+      : 'रात का खाना: पनीर या बिरयानी?';
   }
   if (lang === 'mr-IN') {
-    return hr < 11 ? 'सकाळचा नाश्ता: इडली किंवा मसाला डोसा?' : hr < 16 ? 'दुपारचे जेवण: बिर्याणी किंवा थाळी?' : 'रात्रीचे जेवण: पनीर किंवा बिर्याणी?';
+    return hr < 11
+      ? 'सकाळचा नाश्ता: इडली किंवा मसाला डोसा?'
+      : hr < 16
+      ? 'दुपारचे जेवण: बिर्याणी किंवा थाळी?'
+      : 'रात्रीचे जेवण: पनीर किंवा बिर्याणी?';
   }
-  return hr < 11 ? 'Good morning — idli sambar or masala dosa?' : hr < 16 ? 'Lunchtime — veg biryani or thali?' : 'Dinner time — paneer tikka, biryani or noodles?';
+  return hr < 11
+    ? 'Good morning — idli sambar or masala dosa?'
+    : hr < 16
+    ? 'Lunchtime — veg biryani or thali?'
+    : 'Dinner time — paneer tikka, biryani or noodles?';
+}
+
+/** Strip emoji and markdown, and keep spoken TTS replies to 1-2 short sentences. */
+function stripForTTS(raw: string): string {
+  const noEmoji = raw
+    .replace(/[\p{Emoji_Presentation}\p{Extended_Pictographic}]/gu, '')
+    .replace(/[*_`#>•]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const sentences = noEmoji.split(/(?<=[.!?।])\s+/).filter(Boolean);
+  return sentences.slice(0, 2).join(' ').trim();
 }
 
 export default function AssistantPage() {
@@ -387,10 +409,11 @@ export default function AssistantPage() {
         const session = await createSession(language);
         if (!cancelled) {
           setSessionId(session.session_id);
+          const hint = getTimeGreetingHint(language);
           setMessages([
             {
               role: 'assistant',
-              text: `${WELCOME_BY_LANG[language]}\n${getTimeGreetingHint(language)}`,
+              text: hint ? `${WELCOME_BY_LANG[language]}\n${hint}` : WELCOME_BY_LANG[language],
             },
           ]);
           clearCartState();
@@ -449,7 +472,7 @@ export default function AssistantPage() {
   }, [alwaysOnMic, voiceState, interimTranscript]);
 
   async function speakReply(text: string, rateOverride?: number, langOverride?: AppLanguage) {
-    const clean = text.trim();
+    const clean = stripForTTS(text);
     if (mutedRef.current || !clean) {
       if (voiceStateRef.current === 'thinking' || voiceStateRef.current === 'speaking') {
         updateVoiceState(alwaysOnMicRef.current ? 'listening' : 'idle');
@@ -1065,10 +1088,11 @@ export default function AssistantPage() {
     try {
       const s = await createSession(language);
       setSessionId(s.session_id);
+      const hint = getTimeGreetingHint(language);
       setMessages([
         {
           role: 'assistant',
-          text: `${WELCOME_BY_LANG[language]}\n${getTimeGreetingHint(language)}`,
+          text: hint ? `${WELCOME_BY_LANG[language]}\n${hint}` : WELCOME_BY_LANG[language],
         },
       ]);
       clearCartState();
