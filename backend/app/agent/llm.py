@@ -23,6 +23,7 @@ from rapidfuzz.distance import Levenshtein
 
 from app.config import settings
 from app.db.models import DietType, Platform, SpiceLevel
+from app.lang import LEXICONS, normalize_text
 
 
 # ── Shared data structures ─────────────────────────────────────────────────────
@@ -550,14 +551,16 @@ def _extract_budget(text: str) -> Optional[float]:
 
 
 def _extract_result_index(text: str) -> Optional[int]:
+    norm = normalize_text(text)
     t = _normalize_digits(text).lower().strip()
-    # Try longest key first (so "second one" matches before "second")
-    for word in sorted(_ORDINAL_MAP.keys(), key=len, reverse=True):
-        if re.search(r'[\u0900-\u097F]', word):
-            if _has_devanagari_word(text, word):
-                return _ORDINAL_MAP[word]
-        elif re.search(rf'\b{re.escape(word)}\b', t):
-            return _ORDINAL_MAP[word]
+    # Check lexicon ordinals across all languages (including transliterated "सेकंड", "फर्स्ट", "थर्ड")
+    for lex in LEXICONS.values():
+        for word, idx in sorted(lex["ordinals"].items(), key=lambda x: len(x[0]), reverse=True):
+            if re.search(r'[\u0900-\u097F]', word):
+                if _has_devanagari_word(text, word) or word in norm:
+                    return idx
+            elif re.search(rf'\b{re.escape(word)}\b', t):
+                return idx
     # "option 2", "result 3", "number 2", or bare "1" / "2" / "3"
     m = re.search(r'(?:option|result|number|no\.?)\s*(\d)', t)
     if m:
@@ -571,6 +574,7 @@ def _extract_result_index(text: str) -> Optional[int]:
 
 def _rule_based_extract(text: str, context: ConversationContext) -> IntentResult:
     t = text.strip()
+    norm = normalize_text(t)
     result = IntentResult(
         debug_note="rule-based fallback",
         detected_language=_detect_language(t),
@@ -582,21 +586,30 @@ def _rule_based_extract(text: str, context: ConversationContext) -> IntentResult
         result.is_cancellation = True
         return result
 
-    # --- Explicit confirmation phrases ---
+    # --- Explicit confirmation / checkout phrases (including transliterated Devanagari) ---
     _EXPLICIT_CONFIRM = [
         r'\bconfirm\s+order\b',
         r'\bplace\s+order\b',
         r'\bcheckout\b',
     ]
-    if _flag(t, _EXPLICIT_CONFIRM):
+    lex_confirm_phrases = [
+        p
+        for lex in LEXICONS.values()
+        for p in (lex["confirmOrder"] + lex["checkout"])
+    ]
+    if _flag(t, _EXPLICIT_CONFIRM) or any(p in norm for p in lex_confirm_phrases):
         result.intent = "confirm_order"
         return result
 
-    # --- Confirmation ---
-    if context.pending_confirmation and _is_confirm(t):
+    # --- Confirmation ("yes", "हाँ", "होय", "येस", "ओके", "han") ---
+    lex_yes = [w for lex in LEXICONS.values() for w in lex["yes"] if re.search(r'[\u0900-\u097F]', w)]
+    is_dev_yes = any(_has_devanagari_word(t, w) for w in lex_yes)
+    if context.pending_confirmation and (_is_confirm(t) or is_dev_yes):
         result.intent = "confirm_order"
         result.is_confirmation = True
         return result
+    if _is_confirm(t) or is_dev_yes:
+        result.is_confirmation = True
 
     # --- Allergy mention ---
     if _flag(t, _ALLERGY_PATTERNS):
@@ -725,7 +738,10 @@ def _rule_based_extract(text: str, context: ConversationContext) -> IntentResult
     if result.address is None and _looks_like_address(t, context):
         result.address = t.strip()
 
-    if _flag(t, _VEG_PATTERNS) or any(w in t for w in _VEG_DEVANAGARI):
+    # Note: veg dish words ("veg biryani", "व्हेज", "वेज", "पनीर") enforce veg filter when not non-veg
+    if _flag(t, _VEG_PATTERNS) or any(w in t for w in _VEG_DEVANAGARI) or (
+        result.dish_name and ("veg" in result.dish_name or result.dish_name == "paneer")
+    ):
         result.prefer_veg = True
     elif (_flag(t, _NONVEG_PATTERNS) or any(w in t for w in _NONVEG_DEVANAGARI)) and not result.dish_name:
         result.prefer_veg = False
@@ -736,7 +752,9 @@ def _rule_based_extract(text: str, context: ConversationContext) -> IntentResult
             break
 
     # --- Intent classification ---
-    if result.result_index is not None and not result.dish_name:
+    if result.result_index is not None and (
+        not result.dish_name or result.dish_name == context.current_dish
+    ):
         result.intent = "select_result"
     elif result.dish_name and result.address:
         result.intent = "search"

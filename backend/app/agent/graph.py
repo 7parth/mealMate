@@ -23,6 +23,7 @@ ConversationState and receives the updated state.
 
 from __future__ import annotations
 
+import re
 import uuid
 from typing import Optional
 
@@ -129,35 +130,98 @@ def run_turn(
         result_updates = node_cancel(state, db)
         result_updates["pending_question"] = None
 
-    elif pq and pq.get("type") == "address" and intent is not None and (
+    elif pq and pq.get("type") == "replace_cart" and intent is not None:
+        # Fix 6: explicit Yes/Keep for cross-restaurant cart replacement
+        if intent.is_confirmation:
+            from app.db.models import PlatformListing
+            from app.pricing.engine import calculate_total
+            listing = db.get(PlatformListing, pq.get("listing_id"))
+            if listing and listing.is_available:
+                bp = calculate_total(listing, max(1, min(10, pq.get("quantity", 1))))
+                new_item = {
+                    "listing_id": pq["listing_id"],
+                    "platform": bp.platform.value,
+                    "dish_name": bp.dish_name,
+                    "restaurant_name": bp.restaurant_name,
+                    "quantity": bp.quantity,
+                    "grand_total_paise": bp.grand_total_paise,
+                    "breakdown": bp.to_rupees(),
+                    "person_name": pq.get("person_name"),
+                }
+                result_updates = {
+                    "cart": [new_item],
+                    "cart_history": (list(state.get("cart_history", [])) + [list(state.get("cart", []))])[-10:],
+                    "pending_question": None,
+                    "pending_confirmation": False,
+                    "confirmation_read_back": False,
+                    "response_text": f"Replaced cart with {bp.quantity} × {bp.dish_name} from {bp.restaurant_name} — ₹{bp.grand_total_paise / 100:.0f}.",
+                }
+            else:
+                result_updates = {"pending_question": None, "response_text": "That item is no longer available."}
+        elif intent.is_cancellation or re.search(r'\b(no|keep)\b|रखो|ठेवा|नको|नाही|नहीं', state["messages"][-1]["content"], re.IGNORECASE):
+            from app.lang import reply_text as _rt
+            result_updates = {
+                "pending_question": None,
+                "response_text": _rt(lang, "kept_cart"),
+            }
+        else:
+            from app.lang import reply_text as _rt
+            result_updates = {
+                "response_text": _rt(
+                    lang,
+                    "replace_cart",
+                    summary=", ".join(f"{c['quantity']} {c['dish_name']}" for c in state.get("cart", [])),
+                    new_item=pq.get("new_item", "this item"),
+                    new_restaurant=pq.get("new_restaurant", "another restaurant"),
+                )
+            }
+
+    elif pq and pq.get("type") in ("address", "confirm_address") and intent is not None and (
         intent.address or intent.is_confirmation
     ):
-        # Fix C: answer to pending address question -> set address and resume stored intent
-        chosen_addr = intent.address or "Hostel"
-        state["current_address"] = chosen_addr
-        state["pending_question"] = None
-        resume = pq.get("resume_intent")
-        if resume == "add_to_cart":
-            if pq.get("resume_quantity"):
-                state["current_quantity"] = pq["resume_quantity"]
-            result_updates = node_add_to_cart(
-                state,
-                db,
-                result_index=pq.get("resume_index", 0),
-                person_name=pq.get("person_name"),
-            )
-            result_updates["current_address"] = chosen_addr
-            result_updates["pending_question"] = None
-        elif resume == "confirm_order":
-            result_updates = node_readback_cart(state, db)
-            result_updates["current_address"] = chosen_addr
-            result_updates["pending_question"] = None
-        else:
+        # Fix 9: if user names a new/different address, ask "Deliver to <addr>? Yes/No" first
+        if intent.address and (
+            pq.get("type") == "address"
+            or intent.address.lower() != (pq.get("address") or "").lower()
+        ):
+            from app.lang import reply_text as _rt
+            new_addr = intent.address
             result_updates = {
-                "current_address": chosen_addr,
-                "pending_question": None,
-                "response_text": f"Delivery address set to {chosen_addr}.",
+                "pending_question": {
+                    **pq,
+                    "type": "confirm_address",
+                    "address": new_addr,
+                },
+                "response_text": _rt(lang, "confirm_address", address=new_addr),
             }
+        else:
+            # Explicit yes -> confirm address and resume stored intent
+            chosen_addr = pq.get("address") or intent.address or "Hostel"
+            state["current_address"] = chosen_addr
+            state["pending_question"] = None
+            resume = pq.get("resume_intent")
+            if resume == "add_to_cart":
+                if pq.get("resume_quantity"):
+                    state["current_quantity"] = pq["resume_quantity"]
+                result_updates = node_add_to_cart(
+                    state,
+                    db,
+                    result_index=pq.get("resume_index", 0),
+                    person_name=pq.get("person_name"),
+                )
+                result_updates["current_address"] = chosen_addr
+                result_updates["pending_question"] = None
+            elif resume == "confirm_order":
+                result_updates = node_readback_cart(state, db)
+                result_updates["current_address"] = chosen_addr
+                result_updates["pending_question"] = None
+            else:
+                from app.lang import reply_text as _rt
+                result_updates = {
+                    "current_address": chosen_addr,
+                    "pending_question": None,
+                    "response_text": _rt(lang, "address_saved", address=chosen_addr),
+                }
 
     elif intent is not None and intent.intent in ("chitchat", "greeting") and (
         pq or state.get("search_results") or state.get("cart")
@@ -301,7 +365,7 @@ def run_turn(
     elif intent.intent == "select_result" or (
         intent.result_index is not None and state.get("search_results")
     ) or (
-        intent.intent == "add_to_cart" and state.get("search_results") and not intent.address
+        intent.intent == "add_to_cart" and state.get("search_results") and not intent.address and not intent.dish_name
     ):
         results = state.get("search_results", [])
         idx = intent.result_index if intent.result_index is not None else 0

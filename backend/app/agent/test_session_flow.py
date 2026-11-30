@@ -135,8 +135,13 @@ class TestFixCPendingQuestionsAndFixEFuzzyAddress:
         assert s_chat["pending_question"] == s1["pending_question"]
         assert "still waiting for your delivery address" in s_chat["response_text"].lower()
 
-        # Step 2: reply "hostel" -> sets address AND resumes add_to_cart
-        s2 = run_turn(s_chat, "hostel", db=FakeDB())  # type: ignore[arg-type]
+        # Step 2: reply "hostel" -> asks "Deliver to Hostel? Say yes, or choose another."
+        s2_confirm = run_turn(s_chat, "hostel", db=FakeDB())  # type: ignore[arg-type]
+        assert s2_confirm["pending_question"]["type"] == "confirm_address"
+        assert "Deliver to Hostel?" in s2_confirm["response_text"]
+
+        # Step 2b: reply "yes" -> sets address AND resumes add_to_cart
+        s2 = run_turn(s2_confirm, "yes", db=FakeDB())  # type: ignore[arg-type]
         assert s2["current_address"] == "Hostel"
         assert s2["pending_question"] is None
         assert len(s2["cart"]) == 1

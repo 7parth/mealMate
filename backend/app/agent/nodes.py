@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from app.agent.llm import ConversationContext, extract_intent
 from app.agent.state import CartItemState, ConversationState, GroupMemberState
 from app.db.models import DietType, Platform, SpiceLevel
+from app.lang import reply_text
 from app.pricing.engine import (
     GroupMemberOrder,
     SearchRequest,
@@ -221,13 +222,17 @@ def node_search(
     else:
         results = []
         dish = state["current_dish"]
-        response = {
-            "hi-IN": f'अभी "{dish}" नहीं मिला। कृपया कोई और डिश बताएं।',
-            "mr-IN": f'सध्या "{dish}" मिळाले नाही. कृपया दुसरी डिश सांगा.',
-            "en-IN": f'I couldn\'t find "{dish}" right now. Could you try a different dish name?',
-        }[lang]
+        response = reply_text(lang, "not_found", query=dish)
 
     return {"search_results": results, "response_text": response, **address_update}
+
+
+def _selection_hint(lang: str, count: int) -> str:
+    if count <= 1:
+        return reply_text(lang, "select_one")
+    if count == 2:
+        return reply_text(lang, "select_two")
+    return reply_text(lang, "select_three")
 
 
 def _format_results(results: list[dict], state: ConversationState) -> str:
@@ -249,7 +254,7 @@ def _format_results(results: list[dict], state: ConversationState) -> str:
                 f"{i}. {r['restaurant']} (Swiggy डेमो) — कुल ₹{r['grand_total']:.0f}, "
                 f"{r['delivery_time_minutes']} मिनट{dist}।"
             )
-        lines.append("कार्ट में जोड़ने के लिए पहला, दूसरा या तीसरा बोलें।")
+        lines.append(_selection_hint(lang, len(results)))
         return "\n".join(lines)
 
     if lang == "mr-IN":
@@ -260,7 +265,7 @@ def _format_results(results: list[dict], state: ConversationState) -> str:
                 f"{i}. {r['restaurant']} (Swiggy डेमो) — एकूण ₹{r['grand_total']:.0f}, "
                 f"{r['delivery_time_minutes']} मिनिटे{dist}."
             )
-        lines.append("कार्टमध्ये जोडण्यासाठी पहिला, दुसरा किंवा तिसरा असे म्हणा.")
+        lines.append(_selection_hint(lang, len(results)))
         return "\n".join(lines)
 
     lines = [f"Here are the best options for {state['current_dish']}:\n"]
@@ -270,7 +275,7 @@ def _format_results(results: list[dict], state: ConversationState) -> str:
         lines.append(_breakdown_summary(r))
         lines.append("")
 
-    lines.append('Say "first one", "second one", or "third one" to add to cart.')
+    lines.append(_selection_hint(lang, len(results)))
     # Honest trade-off callout when a faster or higher-rated option exists
     if len(results) >= 2:
         top = results[0]
@@ -330,6 +335,28 @@ def node_add_to_cart(
 
     prev_cart = list(state.get("cart", []))
     add_qty = max(1, state.get("current_quantity", 1))
+
+    # Fix 6: One restaurant per cart — ask before replacing instead of silently wiping
+    if prev_cart and prev_cart[0]["restaurant_name"] != listing.dish.restaurant.name:
+        summary = ", ".join(f"{c['quantity']} {c['dish_name']} ({c['restaurant_name']})" for c in prev_cart)
+        return {
+            "pending_question": {
+                "type": "replace_cart",
+                "listing_id": listing_id,
+                "quantity": add_qty,
+                "person_name": person_name,
+                "new_item": listing.dish.name,
+                "new_restaurant": listing.dish.restaurant.name,
+            },
+            "response_text": reply_text(
+                lang,
+                "replace_cart",
+                summary=summary,
+                new_item=listing.dish.name,
+                new_restaurant=listing.dish.restaurant.name,
+            ),
+        }
+
     existing_idx = next(
         (
             i

@@ -98,6 +98,33 @@ const PLACEHOLDER_BY_LANG: Record<AppLanguage, string> = {
   'mr-IN': 'तुमची ऑर्डर टाइप करा...',
 };
 
+const CHECKOUT_LABELS: Record<
+  AppLanguage,
+  { placeBtn: string; addHint: string; confirmBtn: string; cancelBtn: string; noReal: string }
+> = {
+  'en-IN': {
+    placeBtn: 'PLACE DEMO ORDER',
+    addHint: 'Add an item first',
+    confirmBtn: 'CONFIRM DEMO ORDER',
+    cancelBtn: 'CANCEL',
+    noReal: 'No real order or payment takes place.',
+  },
+  'hi-IN': {
+    placeBtn: 'डेमो ऑर्डर करें',
+    addHint: 'पहले कोई आइटम जोड़ें',
+    confirmBtn: 'ऑर्डर कन्फर्म करें',
+    cancelBtn: 'रद्द करें',
+    noReal: 'कोई असली ऑर्डर या पेमेंट नहीं होता है।',
+  },
+  'mr-IN': {
+    placeBtn: 'डेमो ऑर्डर करा',
+    addHint: 'आधी एखादा आयटम जोडा',
+    confirmBtn: 'ऑर्डर कन्फर्म करा',
+    cancelBtn: 'रद्द करा',
+    noReal: 'कोणतीही खरी ऑर्डर किंवा पेमेंट होत नाही.',
+  },
+};
+
 const getSpeechRecognitionCtor = () =>
   window.SpeechRecognition ?? window.webkitSpeechRecognition;
 
@@ -207,6 +234,8 @@ export default function AssistantPage() {
   const [showMyAddresses, setShowMyAddresses] = useState(false);
   const [newAddrLabel, setNewAddrLabel] = useState('');
   const [newAddrNote, setNewAddrNote] = useState('');
+  const [checkoutModalOpen, setCheckoutModalOpen] = useState(false);
+  const [pendingQuestionType, setPendingQuestionType] = useState<string | null>(null);
 
   const { cart, results, pendingConfirm, setCartState, clearCartState } = useCartStore();
   const setResults = useCallback(
@@ -1165,8 +1194,14 @@ export default function AssistantPage() {
       if (typeof snapAddr === 'string' && snapAddr.trim()) {
         setConfirmedAddress(snapAddr);
       }
+      const pq = res.state_snapshot?.pending_question as { type?: string } | null | undefined;
+      setPendingQuestionType(pq?.type ?? null);
+      if (res.pending_confirmation && (res.cart?.length ?? 0) > 0) {
+        setCheckoutModalOpen(true);
+      }
       if (res.order_placed && res.order_id) {
         setOrderId(res.order_id);
+        setCheckoutModalOpen(false);
       }
       spoke = true;
       void speakReply(res.response_text, undefined, res.lang);
@@ -1345,7 +1380,7 @@ export default function AssistantPage() {
       </header>
 
       {/* ── Main two-column workspace ──────────────────────────────────────── */}
-      <main className="flex-1 page-content py-8 grid lg:grid-cols-2 gap-10 items-start">
+      <main className="flex-1 page-content py-8 pb-28 md:pb-8 grid lg:grid-cols-2 gap-10 items-start">
         {/* Left: Conversation + Input */}
         <section className="flex flex-col gap-5">
           <div>
@@ -1936,7 +1971,7 @@ export default function AssistantPage() {
                           <span className="text-[10px] font-sans uppercase tracking-widest px-2 py-0.5 rounded-full bg-charcoal/10 text-charcoal font-semibold">
                             {item.platform}
                           </span>
-                          {idx === 0 && (
+                          {idx === 0 && results.length >= 2 && (
                             <span className="text-[10px] font-sans uppercase tracking-widest px-2 py-0.5 rounded-full bg-lettuce text-cream font-semibold">
                               CHEAPEST
                             </span>
@@ -2009,8 +2044,39 @@ export default function AssistantPage() {
             </div>
           )}
 
-          {/* Cart + Confirm */}
-          {cart.length > 0 && (
+          {/* Quick Yes/Keep or Address-Confirm action buttons when pending_question is active */}
+          {(pendingQuestionType === 'replace_cart' || pendingQuestionType === 'confirm_address') && (
+            <div className="bg-chocolate/70 border border-butter/60 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+              <span className="text-xs font-sans text-cream">
+                {pendingQuestionType === 'replace_cart'
+                  ? 'Replace your current cart with the new restaurant?'
+                  : 'Confirm delivery address?'}
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void submitMessage('yes')}
+                  className="min-h-[44px] px-5 py-2 rounded-full bg-lettuce text-cream text-xs font-sans font-semibold uppercase tracking-wider hover:opacity-90"
+                >
+                  Yes
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    pendingQuestionType === 'replace_cart'
+                      ? void submitMessage('keep')
+                      : setShowMyAddresses(true)
+                  }
+                  className="min-h-[44px] px-5 py-2 rounded-full border border-cream/35 text-cream text-xs font-sans font-semibold uppercase tracking-wider hover:bg-cream/10"
+                >
+                  {pendingQuestionType === 'replace_cart' ? 'Keep' : 'Change'}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Cart + Always-visible PLACE DEMO ORDER */}
+          {!liveMcpMode && (
             <div className="bg-cream text-charcoal rounded-2xl p-5 shadow-lg">
               <div className="flex items-center justify-between mb-3">
                 <div>
@@ -2030,77 +2096,193 @@ export default function AssistantPage() {
                     </p>
                   )}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => void submitMessage('undo')}
-                  className="text-[11px] font-sans uppercase tracking-wider text-terracotta hover:underline"
-                >
-                  Undo
-                </button>
-              </div>
-              <div className="flex flex-col gap-2">
-                {cart.map((c, i) => (
-                  <div
-                    key={`${c.listing_id}-${i}`}
-                    className="flex items-center justify-between gap-2 text-sm font-sans py-1.5 border-b border-charcoal/10 last:border-none"
+                {cart.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void submitMessage('undo')}
+                    className="text-[11px] font-sans uppercase tracking-wider text-terracotta hover:underline"
                   >
-                    <div className="min-w-0 flex-1">
-                      <p className="font-semibold truncate">
-                        {c.quantity}× {c.dish_name}
-                      </p>
-                      <p className="text-xs text-charcoal/65 truncate">
-                        {c.restaurant_name} · {c.platform}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        aria-label={`Decrease ${c.dish_name} quantity`}
-                        onClick={() => void submitMessage(`remove one ${c.dish_name}`)}
-                        className="w-7 h-7 rounded-full border border-charcoal/25 text-charcoal font-bold flex items-center justify-center hover:bg-charcoal/10"
-                      >
-                        −
-                      </button>
-                      <span className="w-5 text-center text-xs font-semibold">{c.quantity}</span>
-                      <button
-                        type="button"
-                        aria-label={`Increase ${c.dish_name} quantity`}
-                        disabled={c.quantity >= 10}
-                        onClick={() => void submitMessage(`add one more ${c.dish_name}`)}
-                        className="w-7 h-7 rounded-full border border-charcoal/25 text-charcoal font-bold flex items-center justify-center hover:bg-charcoal/10 disabled:opacity-40"
-                      >
-                        +
-                      </button>
-                    </div>
-                    <span className="font-serif font-bold text-base ml-1">
-                      ₹{c.grand_total_rupees}
-                    </span>
-                  </div>
-                ))}
+                    Undo
+                  </button>
+                )}
               </div>
 
-              {pendingConfirm && (
-                <div className="mt-4 flex gap-3">
-                  <button
-                    type="button"
-                    onClick={() => void submitMessage('yes, confirm')}
-                    className="flex-1 bg-lettuce text-cream font-sans text-xs font-semibold uppercase tracking-widest py-3 rounded-full hover:opacity-90 transition-opacity"
-                  >
-                    CONFIRM DEMO ORDER
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void submitMessage('cancel')}
-                    className="px-5 border border-charcoal/25 text-charcoal font-sans text-xs font-semibold uppercase tracking-widest py-3 rounded-full hover:bg-charcoal/5 transition-colors"
-                  >
-                    CANCEL
-                  </button>
+              {cart.length > 0 ? (
+                <div className="flex flex-col gap-2">
+                  {cart.map((c, i) => (
+                    <div
+                      key={`${c.listing_id}-${i}`}
+                      className="flex items-center justify-between gap-2 text-sm font-sans py-1.5 border-b border-charcoal/10 last:border-none"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="font-semibold truncate">
+                          {c.quantity}× {c.dish_name}
+                        </p>
+                        <p className="text-xs text-charcoal/65 truncate">
+                          {c.restaurant_name} · {c.platform}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          aria-label={`Decrease ${c.dish_name} quantity`}
+                          onClick={() => void submitMessage(`remove one ${c.dish_name}`)}
+                          className="w-8 h-8 rounded-full border border-charcoal/25 text-charcoal font-bold flex items-center justify-center hover:bg-charcoal/10"
+                        >
+                          −
+                        </button>
+                        <span className="w-5 text-center text-xs font-semibold">{c.quantity}</span>
+                        <button
+                          type="button"
+                          aria-label={`Increase ${c.dish_name} quantity`}
+                          disabled={c.quantity >= 10}
+                          onClick={() => void submitMessage(`add one more ${c.dish_name}`)}
+                          className="w-8 h-8 rounded-full border border-charcoal/25 text-charcoal font-bold flex items-center justify-center hover:bg-charcoal/10 disabled:opacity-40"
+                        >
+                          +
+                        </button>
+                      </div>
+                      <span className="font-serif font-bold text-base ml-1">
+                        ₹{c.grand_total_rupees}
+                      </span>
+                    </div>
+                  ))}
                 </div>
+              ) : (
+                <p className="text-xs font-sans text-charcoal/60 py-2">
+                  {CHECKOUT_LABELS[language].addHint}
+                </p>
               )}
+
+              {/* Sticky desktop checkout footer inside cart panel */}
+              <div className="sticky bottom-3 mt-4 pt-3 border-t border-charcoal/15 bg-cream">
+                <div className="flex items-center justify-between text-sm font-sans mb-2.5">
+                  <span className="text-charcoal/75">Total</span>
+                  <span className="font-serif font-bold text-lg">
+                    ₹{cart.reduce((sum, c) => sum + c.grand_total_rupees, 0).toFixed(0)}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  disabled={cart.length === 0}
+                  onClick={() => setCheckoutModalOpen(true)}
+                  className="w-full min-h-[44px] bg-lettuce text-cream font-sans text-xs font-semibold uppercase tracking-widest py-3 rounded-full hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity"
+                >
+                  {CHECKOUT_LABELS[language].placeBtn}
+                </button>
+              </div>
             </div>
           )}
         </section>
       </main>
+
+      {/* Mobile sticky bottom checkout bar (always reachable on 390px viewports) */}
+      {!liveMcpMode && (
+        <div className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-chocolate/95 backdrop-blur-md border-t border-cream/20 px-4 py-2.5 flex items-center justify-between gap-3">
+          <div className="text-xs font-sans text-cream">
+            <span className="font-semibold">
+              {cart.reduce((sum, c) => sum + c.quantity, 0)} item(s)
+            </span>{' '}
+            ·{' '}
+            <span className="font-serif font-bold text-sm">
+              ₹{cart.reduce((sum, c) => sum + c.grand_total_rupees, 0).toFixed(0)}
+            </span>
+          </div>
+          <button
+            type="button"
+            disabled={cart.length === 0}
+            onClick={() => setCheckoutModalOpen(true)}
+            className="min-h-[44px] px-5 bg-lettuce text-cream font-sans text-xs font-semibold uppercase tracking-widest rounded-full hover:opacity-90 disabled:opacity-40"
+          >
+            {CHECKOUT_LABELS[language].placeBtn}
+          </button>
+        </div>
+      )}
+
+      {/* Demo Order Confirmation Modal */}
+      {checkoutModalOpen && cart.length > 0 && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirm demo order"
+          className="fixed inset-0 z-50 bg-charcoal/70 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div className="bg-cream text-charcoal rounded-2xl p-6 max-w-md w-full shadow-2xl border-2 border-butter">
+            <p className="text-[10px] font-sans uppercase tracking-widest text-terracotta font-semibold mb-1">
+              SIMULATED DEMO CHECKOUT
+            </p>
+            <h2 className="font-serif text-2xl font-bold mb-3">
+              {cart[0]?.restaurant_name}
+            </h2>
+            <div className="flex flex-col gap-1.5 border-y border-charcoal/15 py-3 mb-3 text-sm font-sans">
+              {cart.map((c, i) => (
+                <div key={`${c.listing_id}-modal-${i}`} className="flex justify-between">
+                  <span>
+                    {c.quantity}× {c.dish_name}
+                  </span>
+                  <span className="font-semibold">₹{c.grand_total_rupees}</span>
+                </div>
+              ))}
+            </div>
+            <div className="text-xs font-sans text-charcoal/80 mb-3">
+              <p className="font-semibold mb-1">
+                Delivering to: {confirmedAddress || 'Select an address below'}
+              </p>
+              {!confirmedAddress && (
+                <div className="flex flex-wrap gap-1.5 mt-1">
+                  {savedAddresses.map((a) => (
+                    <button
+                      key={a.label}
+                      type="button"
+                      onClick={() => {
+                        setConfirmedAddress(a.label);
+                        setUsualAddress(a.label);
+                        void submitMessage(a.label);
+                      }}
+                      className="px-3 py-1 rounded-full border border-terracotta text-terracotta text-xs hover:bg-terracotta/10"
+                    >
+                      {a.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="flex items-center justify-between font-serif text-lg font-bold mb-2">
+              <span>Total</span>
+              <span>₹{cart.reduce((sum, c) => sum + c.grand_total_rupees, 0).toFixed(0)}</span>
+            </div>
+            <p className="text-[11px] font-sans text-charcoal/65 mb-4">
+              {CHECKOUT_LABELS[language].noReal}
+            </p>
+            <div className="flex gap-3">
+              <button
+                type="button"
+                disabled={!confirmedAddress}
+                onClick={async () => {
+                  if (!pendingConfirm) {
+                    await submitMessage('confirm order');
+                  }
+                  await submitMessage('yes, confirm');
+                  setCheckoutModalOpen(false);
+                }}
+                className="flex-1 min-h-[44px] bg-lettuce text-cream font-sans text-xs font-semibold uppercase tracking-widest rounded-full hover:opacity-90 disabled:opacity-45"
+              >
+                {CHECKOUT_LABELS[language].confirmBtn}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCheckoutModalOpen(false);
+                  void submitMessage('cancel');
+                }}
+                className="min-h-[44px] px-5 border border-charcoal/25 text-charcoal font-sans text-xs font-semibold uppercase tracking-widest rounded-full hover:bg-charcoal/5"
+              >
+                {CHECKOUT_LABELS[language].cancelBtn}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <SpotlightTour
         steps={TOUR_STEPS}

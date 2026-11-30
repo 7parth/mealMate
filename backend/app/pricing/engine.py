@@ -108,6 +108,13 @@ class SearchRequest:
 
 # ── Core calculation ───────────────────────────────────────────────────────────
 
+def cart_line_total_paise(unit_final_paise: int, quantity: int) -> int:
+    """Exact integer-paise line total (no float rounding drift): e.g. 3 x 34100 = 102300."""
+    if quantity < 1:
+        raise ValueError(f"quantity must be >= 1, got {quantity}")
+    return int(unit_final_paise) * int(quantity)
+
+
 def calculate_total(listing: PlatformListing, quantity: int, distance_km: Optional[float] = None) -> PriceBreakdown:
     """
     Compute the full price breakdown for one listing at the given quantity.
