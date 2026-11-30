@@ -469,12 +469,12 @@ export default function AssistantPage() {
 
       vadIntervalRef.current = setInterval(() => {
         if (!alwaysOnMicRef.current) return;
-        // Only barge-in via VAD when assistant is speaking (outside 300ms echo guard)
+        // Only barge-in via VAD when assistant is speaking (outside 500ms echo guard)
         if (voiceStateRef.current !== 'speaking') {
           hotFrames = 0;
           return;
         }
-        if (Date.now() - ttsStartedAtRef.current < 300) {
+        if (Date.now() - ttsStartedAtRef.current < 500) {
           hotFrames = 0;
           return;
         }
@@ -484,9 +484,10 @@ export default function AssistantPage() {
           sum += data[i] * data[i];
         }
         const rms = Math.sqrt(sum / data.length);
-        if (rms > 0.045) {
+        // Require stronger, sustained speech (~240ms) so room noise or speaker bleed won't interrupt
+        if (rms > 0.11) {
           hotFrames += 1;
-          if (hotFrames >= 2) {
+          if (hotFrames >= 4) {
             hotFrames = 0;
             triggerVoiceBargeIn();
           }
@@ -570,8 +571,8 @@ export default function AssistantPage() {
         return;
       }
 
-      // If user starts speaking while assistant is speaking/thinking, interrupt immediately!
-      if (voiceStateRef.current === 'speaking' || voiceStateRef.current === 'thinking') {
+      // If user starts speaking (>= 4 chars, not noise) while assistant is speaking/thinking, interrupt
+      if ((voiceStateRef.current === 'speaking' || voiceStateRef.current === 'thinking') && normInterim.length >= 4) {
         triggerVoiceBargeIn();
       }
 
