@@ -15,6 +15,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import SpotlightTour from '../components/SpotlightTour';
+import { UI_STRINGS } from '../i18n';
 import { useCartStore, usePrefsStore } from '../store/useMealMateStore';
 import {
   detectLiveLanguage,
@@ -50,36 +51,6 @@ import type {
 //   idle -> listening -> thinking -> speaking -> idle
 type VoiceState = 'idle' | 'listening' | 'thinking' | 'speaking';
 
-const SUGGESTION_CHIPS = [
-  'मला २०० रुपयांच्या आत व्हेज बिर्याणी हवी आहे',
-  'मुझे 150 के अंदर पनीर चाहिए',
-  'Veg biryani under 200',
-  'I want masala dosa',
-];
-
-const TOUR_STEPS = [
-  {
-    target: 'language',
-    title: '1. Speak or type in 3 languages',
-    body: 'Switch between English, हिन्दी, or मराठी — or speak naturally in Hinglish/Marathlish and MealMate auto-detects it.',
-  },
-  {
-    target: 'mic',
-    title: '2. Hands-free voice & barge-in',
-    body: 'Tap the mic once to keep it open. Speak naturally (auto-sends after a pause), or speak anytime while MealMate talks to interrupt.',
-  },
-  {
-    target: 'location',
-    title: '3. Prompts & location ranking',
-    body: 'Tap a sample prompt or Use my location (falls back to Hostel, Home, or Office) to rank nearby restaurants.',
-  },
-  {
-    target: 'datasource',
-    title: '4. Simulated vs Live Swiggy MCP',
-    body: 'Browse simulated Pune options with full fee breakdowns, or connect Swiggy OAuth for live search & cart preview. Checkout stays simulated.',
-  },
-] as const;
-
 function hasOptionList(text: string): boolean {
   return /(?:^|\n)\s*(?:1[.)]|1️⃣)\s+/.test(text);
 }
@@ -89,45 +60,6 @@ const LANGUAGES: { code: AppLanguage; label: string }[] = [
   { code: 'hi-IN', label: 'हिन्दी' },
   { code: 'mr-IN', label: 'मराठी' },
 ];
-
-const WELCOME_BY_LANG: Record<AppLanguage, string> = {
-  'en-IN': 'What would you like to eat?',
-  'hi-IN': 'आप क्या खाना चाहेंगे?',
-  'mr-IN': 'तुम्हाला काय खायचे आहे?',
-};
-
-const PLACEHOLDER_BY_LANG: Record<AppLanguage, string> = {
-  'en-IN': 'Type your food request...',
-  'hi-IN': 'अपना ऑर्डर लिखें...',
-  'mr-IN': 'तुमची ऑर्डर टाइप करा...',
-};
-
-const CHECKOUT_LABELS: Record<
-  AppLanguage,
-  { placeBtn: string; addHint: string; confirmBtn: string; cancelBtn: string; noReal: string }
-> = {
-  'en-IN': {
-    placeBtn: 'PLACE DEMO ORDER',
-    addHint: 'Add an item first',
-    confirmBtn: 'CONFIRM DEMO ORDER',
-    cancelBtn: 'CANCEL',
-    noReal: 'No real order or payment takes place.',
-  },
-  'hi-IN': {
-    placeBtn: 'डेमो ऑर्डर करें',
-    addHint: 'पहले कोई आइटम जोड़ें',
-    confirmBtn: 'ऑर्डर कन्फर्म करें',
-    cancelBtn: 'रद्द करें',
-    noReal: 'कोई असली ऑर्डर या पेमेंट नहीं होता है।',
-  },
-  'mr-IN': {
-    placeBtn: 'डेमो ऑर्डर करा',
-    addHint: 'आधी एखादा आयटम जोडा',
-    confirmBtn: 'ऑर्डर कन्फर्म करा',
-    cancelBtn: 'रद्द करा',
-    noReal: 'कोणतीही खरी ऑर्डर किंवा पेमेंट होत नाही.',
-  },
-};
 
 const getSpeechRecognitionCtor = () =>
   window.SpeechRecognition ?? window.webkitSpeechRecognition;
@@ -242,6 +174,7 @@ export default function AssistantPage() {
   const [pendingQuestionType, setPendingQuestionType] = useState<string | null>(null);
 
   const { cart, results, pendingConfirm, setCartState, clearCartState } = useCartStore();
+  const t = UI_STRINGS[language];
   const setResults = useCallback(
     (next: SearchResultItem[]) => setCartState(useCartStore.getState().cart, next),
     [setCartState]
@@ -281,7 +214,7 @@ export default function AssistantPage() {
   // Escape closes tour; scroll active target into view
   useEffect(() => {
     if (tourStep === null) return;
-    const step = TOUR_STEPS[tourStep];
+    const step = t.tourSteps[tourStep];
     if (step) {
       document
         .querySelector(`[data-tour="${step.target}"]`)
@@ -463,7 +396,7 @@ export default function AssistantPage() {
           setMessages([
             {
               role: 'assistant',
-              text: hint ? `${WELCOME_BY_LANG[language]}\n${hint}` : WELCOME_BY_LANG[language],
+              text: hint ? `${UI_STRINGS[language].welcome}\n${hint}` : UI_STRINGS[language].welcome,
             },
           ]);
           clearCartState();
@@ -979,7 +912,7 @@ export default function AssistantPage() {
         const lastText =
           lastSpokenTextRef.current ||
           messages.filter((m) => m.role === 'assistant').slice(-1)[0]?.text ||
-          WELCOME_BY_LANG[language];
+          UI_STRINGS[language].welcome;
         setMessages((prev) => [...prev, { role: 'assistant', text: lastText }]);
         spoke = true;
         void speakReply(lastText);
@@ -991,7 +924,7 @@ export default function AssistantPage() {
         const lastText =
           lastSpokenTextRef.current ||
           messages.filter((m) => m.role === 'assistant').slice(-1)[0]?.text ||
-          WELCOME_BY_LANG[language];
+          UI_STRINGS[language].welcome;
         setMessages((prev) => [
           ...prev,
           { role: 'assistant', text: `Speaking slower (0.75x): ${lastText}` },
@@ -1261,7 +1194,7 @@ export default function AssistantPage() {
       setMessages([
         {
           role: 'assistant',
-          text: hint ? `${WELCOME_BY_LANG[language]}\n${hint}` : WELCOME_BY_LANG[language],
+          text: hint ? `${UI_STRINGS[language].welcome}\n${hint}` : UI_STRINGS[language].welcome,
         },
       ]);
       clearCartState();
@@ -1315,9 +1248,9 @@ export default function AssistantPage() {
             <span className="text-[10px] font-sans uppercase tracking-widest px-3 py-1 rounded-full bg-cream/15 text-cream/90">
               {backendOnline
                 ? llmProvider === 'none'
-                  ? 'Key not set · offline mode'
-                  : `AI mode: ${llmProvider}`
-                : 'Backend disconnected'}
+                  ? t.offlineMode
+                  : `${t.aiModePrefix}: ${llmProvider}`
+                : t.backendDisconnected}
             </span>
           </div>
 
@@ -1346,7 +1279,7 @@ export default function AssistantPage() {
             <button
               type="button"
               onClick={handleToggleMute}
-              aria-label={muted ? 'Unmute assistant voice' : 'Mute assistant voice'}
+              aria-label={muted ? t.unmuteVoice : t.muteVoice}
               className="w-9 h-9 rounded-full bg-cream/10 hover:bg-cream/20 flex items-center justify-center transition-colors"
             >
               {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
@@ -1355,7 +1288,7 @@ export default function AssistantPage() {
             <button
               type="button"
               onClick={() => setSpeechRate(speechRate < 0.9 ? 1.0 : 0.75)}
-              aria-label={speechRate < 0.9 ? 'Normal speech speed' : 'Slower speech speed'}
+              aria-label={speechRate < 0.9 ? t.normalSpeed : t.slowerSpeed}
               className={`px-2.5 h-9 rounded-full text-[11px] font-sans transition-colors ${
                 speechRate < 0.9
                   ? 'bg-butter text-charcoal font-semibold'
@@ -1368,7 +1301,7 @@ export default function AssistantPage() {
             <button
               type="button"
               onClick={handleResetSession}
-              aria-label="Start new session"
+              aria-label={t.newSession}
               className="w-9 h-9 rounded-full bg-cream/10 hover:bg-cream/20 flex items-center justify-center transition-colors"
             >
               <RotateCcw size={16} />
@@ -1377,11 +1310,11 @@ export default function AssistantPage() {
             <button
               type="button"
               onClick={() => setTourStep((prev) => (prev === null ? 0 : null))}
-              aria-label="How it works tour"
+              aria-label={t.tourAria}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-cream/10 hover:bg-cream/20 text-xs font-sans text-cream/90 transition-colors"
             >
               <HelpCircle size={14} />
-              <span>Tour</span>
+              <span>{t.tour}</span>
             </button>
 
             <button
@@ -1390,7 +1323,7 @@ export default function AssistantPage() {
               className="flex items-center gap-1.5 text-xs font-sans uppercase tracking-widest text-cream/80 hover:text-cream transition-colors ml-2"
             >
               <ArrowLeft size={14} />
-              BACK TO MEALMATE
+              {t.backToMealmate}
             </button>
           </div>
         </div>
@@ -1402,10 +1335,10 @@ export default function AssistantPage() {
         <section className="flex flex-col gap-5">
           <div>
             <p className="text-xs font-sans uppercase tracking-[0.22em] text-cream/65 mb-2">
-              YOUR FOOD ASSISTANT
+              {t.eyebrow}
             </p>
             <h1 className="font-serif text-3xl sm:text-4xl font-bold uppercase leading-tight">
-              TELL US WHAT YOU&apos;RE HUNGRY FOR.
+              {t.headline}
             </h1>
           </div>
 
@@ -1429,23 +1362,23 @@ export default function AssistantPage() {
                 <span>
                   {voiceState === 'speaking'
                     ? alwaysOnMic
-                      ? 'Speaking... (mic open — speak anytime to interrupt)'
-                      : 'Speaking... (tap mic or speak to interrupt)'
+                      ? t.speakingMicOpen
+                      : t.speakingTapToInterrupt
                     : voiceState === 'thinking'
-                    ? 'Thinking...'
+                    ? t.thinking
                     : alwaysOnMic
-                    ? 'Hands-free mic open — speak naturally'
-                    : 'Listening...'}
+                    ? t.listeningHandsFree
+                    : t.listening}
                 </span>
               </div>
               <button
                 type="button"
                 onClick={handleStopControl}
-                aria-label="Stop"
+                aria-label={t.stop}
                 className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-cream text-terracotta font-semibold uppercase tracking-wider text-[10px] hover:bg-butter transition-colors"
               >
                 <Square size={10} fill="currentColor" />
-                Stop
+                {t.stop}
               </button>
             </div>
           )}
@@ -1476,7 +1409,7 @@ export default function AssistantPage() {
                       className="max-w-[85%] self-start rounded-xl px-3 py-1.5 text-xs font-sans bg-cream/5 text-cream/50 italic truncate"
                       title={m.text}
                     >
-                      Outdated options — {firstLine}
+                      {t.outdatedOptions} — {firstLine}
                     </div>
                   );
                 }
@@ -1507,7 +1440,7 @@ export default function AssistantPage() {
                 <span className="w-1.5 h-1.5 rounded-full bg-cream/70 animate-bounce" />
                 <span className="w-1.5 h-1.5 rounded-full bg-cream/70 animate-bounce [animation-delay:120ms]" />
                 <span className="w-1.5 h-1.5 rounded-full bg-cream/70 animate-bounce [animation-delay:240ms]" />
-                <span className="ml-1 italic">Thinking...</span>
+                <span className="ml-1 italic">{t.thinking}</span>
               </div>
             )}
           </div>
@@ -1534,7 +1467,7 @@ export default function AssistantPage() {
                 <button
                   type="button"
                   onClick={handleMicPress}
-                  aria-label={alwaysOnMic ? 'Turn off always-open voice mode' : micLabel}
+                  aria-label={alwaysOnMic ? t.turnOffHandsFree : micLabel}
                   aria-pressed={alwaysOnMic}
                   className={`relative z-10 w-12 h-12 rounded-full flex items-center justify-center transition-colors ${micClass}`}
                 >
@@ -1542,7 +1475,7 @@ export default function AssistantPage() {
                 </button>
               </div>
               <span
-                aria-label="Speech recognition language"
+                aria-label={t.speechLangAria}
                 className="text-[10px] font-sans uppercase tracking-wider px-2 py-1 rounded-full bg-cream/10 text-cream/85 border border-cream/20 flex-shrink-0"
               >
                 {language}
@@ -1553,8 +1486,8 @@ export default function AssistantPage() {
                 type="text"
                 value={inputValue}
                 onChange={(e) => setInputValue(e.target.value)}
-                placeholder={PLACEHOLDER_BY_LANG[language]}
-                aria-label="Food request"
+                placeholder={t.placeholder}
+                aria-label={t.foodRequestAria}
                 className="flex-1 bg-cream/10 border border-cream/30 text-cream placeholder-cream/45 rounded-full px-5 py-3 text-sm font-sans focus:outline-none focus:ring-2 focus:ring-butter"
               />
 
@@ -1563,7 +1496,7 @@ export default function AssistantPage() {
                 disabled={voiceState === 'thinking' || !inputValue.trim()}
                 className="bg-cream text-terracotta font-sans text-xs font-semibold uppercase tracking-widest px-5 py-3.5 rounded-full hover:bg-butter disabled:opacity-45 transition-colors flex items-center gap-2 flex-shrink-0"
               >
-                <span>SEND</span>
+                <span>{t.send}</span>
                 <Send size={14} />
               </button>
             </div>
@@ -1571,19 +1504,19 @@ export default function AssistantPage() {
             <div className="text-xs font-sans text-cream/75 italic min-h-4 pl-2">
               {voiceState === 'listening'
                 ? interimTranscript
-                  ? `Hearing: "${interimTranscript}"`
+                  ? `${t.hearingPrefix}: "${interimTranscript}"`
                   : alwaysOnMic
-                  ? 'Hands-free mic open — speak naturally (auto-sends after pause)'
-                  : 'Listening... speak naturally (auto-sends after pause)'
+                  ? t.micHandsFreeHint
+                  : t.micListeningHint
                 : voiceState === 'idle' && alwaysOnMic
-                ? 'Hands-free mic open'
+                ? t.handsFreeOpen
                 : ''}
             </div>
           </form>
 
           {/* Suggestion chips */}
-          <div className="flex flex-wrap gap-2" role="list" aria-label="Suggestion chips">
-            {SUGGESTION_CHIPS.map((chip) => (
+          <div className="flex flex-wrap gap-2" role="list" aria-label={t.suggestionChipsAria}>
+            {t.suggestionChips.map((chip) => (
               <button
                 key={chip}
                 type="button"
@@ -1616,10 +1549,10 @@ export default function AssistantPage() {
             >
               <MapPin size={13} />
               {locationStatus === 'pending'
-                ? 'Locating...'
+                ? t.locating
                 : locationStatus === 'granted'
-                ? 'Location active'
-                : 'Use my location'}
+                ? t.locationActive
+                : t.useMyLocation}
             </button>
             {savedAddresses.map((addr) => (
               <button
@@ -1644,28 +1577,28 @@ export default function AssistantPage() {
               onClick={() => setShowMyAddresses((v) => !v)}
               className="px-3 py-1.5 rounded-full border border-dashed border-cream/35 text-cream/80 hover:bg-cream/10 transition-colors"
             >
-              {showMyAddresses ? 'Close addresses' : '+ My addresses'}
+              {showMyAddresses ? t.closeAddresses : t.addAddressesBtn}
             </button>
           </div>
 
           {showMyAddresses && (
             <div className="bg-chocolate/45 border border-cream/20 rounded-2xl p-3.5 flex flex-col gap-2 text-xs font-sans">
               <p className="text-[10px] uppercase tracking-wider text-cream/70">
-                My addresses (saved on this device only)
+                {t.myAddressesTitle}
               </p>
               <div className="flex flex-wrap gap-2">
                 <input
                   type="text"
                   value={newAddrLabel}
                   onChange={(e) => setNewAddrLabel(e.target.value)}
-                  placeholder="Label (e.g. Hostel)"
+                  placeholder={t.labelPlaceholder}
                   className="flex-1 min-w-[110px] bg-cream/10 border border-cream/25 rounded-full px-3 py-1.5 text-cream placeholder-cream/45 focus:outline-none"
                 />
                 <input
                   type="text"
                   value={newAddrNote}
                   onChange={(e) => setNewAddrNote(e.target.value)}
-                  placeholder="Optional street/room note"
+                  placeholder={t.notePlaceholder}
                   className="flex-1 min-w-[150px] bg-cream/10 border border-cream/25 rounded-full px-3 py-1.5 text-cream placeholder-cream/45 focus:outline-none"
                 />
                 <button
@@ -1679,7 +1612,7 @@ export default function AssistantPage() {
                   }}
                   className="px-4 py-1.5 rounded-full bg-butter text-charcoal font-semibold hover:opacity-90"
                 >
-                  Save
+                  {t.save}
                 </button>
               </div>
             </div>
@@ -1687,7 +1620,7 @@ export default function AssistantPage() {
 
           {/* Device-only dietary preferences (saved in localStorage) */}
           <div className="flex flex-wrap items-center gap-2 text-[11px] font-sans">
-            <span className="uppercase tracking-wider text-cream/60">Prefs:</span>
+            <span className="uppercase tracking-wider text-cream/60">{t.prefsLabel}</span>
             <button
               type="button"
               onClick={toggleVegOnly}
@@ -1697,7 +1630,7 @@ export default function AssistantPage() {
                   : 'border-cream/25 text-cream/80 hover:bg-cream/10'
               }`}
             >
-              Veg only
+              {t.vegOnly}
             </button>
             <button
               type="button"
@@ -1708,7 +1641,7 @@ export default function AssistantPage() {
                   : 'border-cream/25 text-cream/80 hover:bg-cream/10'
               }`}
             >
-              Jain
+              {t.jain}
             </button>
             <button
               type="button"
@@ -1719,7 +1652,7 @@ export default function AssistantPage() {
                   : 'border-cream/25 text-cream/80 hover:bg-cream/10'
               }`}
             >
-              No onion-garlic
+              {t.noOnionGarlic}
             </button>
           </div>
 
@@ -1730,7 +1663,7 @@ export default function AssistantPage() {
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[11px] font-sans uppercase tracking-wider text-cream/75">
-                Data source:
+                {t.dataSource}
               </span>
               <div className="flex items-center bg-cream/10 rounded-full p-0.5 text-[11px] font-sans">
                 <button
@@ -1742,7 +1675,7 @@ export default function AssistantPage() {
                       : 'text-cream/80 hover:text-cream'
                   }`}
                 >
-                  Simulated
+                  {t.simulated}
                 </button>
                 <button
                   type="button"
@@ -1753,7 +1686,7 @@ export default function AssistantPage() {
                       : 'text-cream/80 hover:text-cream'
                   }`}
                 >
-                  Live Swiggy MCP
+                  {t.liveSwiggyMcp}
                 </button>
               </div>
             </div>
@@ -1763,7 +1696,7 @@ export default function AssistantPage() {
                 {mcpConnected ? (
                   <>
                     <span className="text-[10px] uppercase tracking-wider px-2.5 py-1 rounded-full bg-lettuce/90 text-cream font-semibold">
-                      Swiggy Connected
+                      {t.swiggyConnected}
                     </span>
                     {mcpAddresses.length > 0 && (
                       <select
@@ -1789,7 +1722,7 @@ export default function AssistantPage() {
                       onClick={() => void handleDisconnectSwiggyMcp()}
                       className="text-[11px] underline text-cream/75 hover:text-cream"
                     >
-                      Disconnect
+                      {t.disconnect}
                     </button>
                   </>
                 ) : (
@@ -1798,11 +1731,11 @@ export default function AssistantPage() {
                     onClick={() => void handleConnectSwiggyMcp()}
                     className="bg-butter text-charcoal font-semibold text-xs uppercase tracking-wider px-4 py-1.5 rounded-full hover:opacity-90 transition-opacity"
                   >
-                    Connect Swiggy (OAuth)
+                    {t.connectSwiggy}
                   </button>
                 )}
                 <span className="w-full text-[10px] text-cream/60">
-                  Search &amp; cart preview only — checkout stays simulated.
+                  {t.liveCheckoutNote}
                 </span>
               </div>
             )}
@@ -1810,7 +1743,7 @@ export default function AssistantPage() {
 
           {/* Demo platform outage toggle */}
           <div className="flex items-center gap-2 text-[11px] font-sans text-cream/70 pt-1">
-            <span className="uppercase tracking-wider">Demo outage:</span>
+            <span className="uppercase tracking-wider">{t.demoOutage}</span>
             <button
               type="button"
               onClick={() => handleToggleDownPlatform('swiggy')}
@@ -1820,7 +1753,7 @@ export default function AssistantPage() {
                   : 'border-cream/30 text-cream/80 hover:bg-cream/10'
               }`}
             >
-              Swiggy {downPlatform === 'swiggy' ? 'down' : 'up'}
+              {downPlatform === 'swiggy' ? t.swiggyDown : t.swiggyUp}
             </button>
           </div>
         </section>
@@ -1830,11 +1763,11 @@ export default function AssistantPage() {
           {orderId !== null && (
             <div className="bg-cream text-charcoal rounded-2xl p-6 shadow-xl border-2 border-lettuce">
               <p className="text-xs font-sans font-semibold uppercase tracking-widest text-lettuce mb-1">
-                DEMO ORDER PLACED
+                {t.demoOrderPlaced}
               </p>
-              <h2 className="font-serif text-3xl font-bold mb-2">Order #{orderId}</h2>
+              <h2 className="font-serif text-3xl font-bold mb-2">{t.orderLabel} #{orderId}</h2>
               <p className="text-sm font-sans text-charcoal/75">
-                No real order or payment takes place. Simulated confirmation only.
+                {t.noRealOrderNote}
               </p>
             </div>
           )}
@@ -1990,10 +1923,10 @@ export default function AssistantPage() {
             <div className="flex flex-col gap-3">
               <div className="flex items-center justify-between">
                 <p className="text-xs font-sans uppercase tracking-[0.2em] text-cream/75">
-                  SWIGGY OPTIONS (SIMULATED)
+                  {t.swiggyOptionsTitle}
                 </p>
                 <span className="text-[10px] font-sans uppercase tracking-wider bg-cream/15 px-2.5 py-1 rounded-full">
-                  {results.length} found
+                  {results.length} {t.foundSuffix}
                 </span>
               </div>
 
@@ -2012,19 +1945,19 @@ export default function AssistantPage() {
                           </span>
                           {idx === 0 && results.length >= 2 && (
                             <span className="text-[10px] font-sans uppercase tracking-widest px-2 py-0.5 rounded-full bg-lettuce text-cream font-semibold">
-                              CHEAPEST
+                              {t.cheapest}
                             </span>
                           )}
                           <span className="text-[10px] font-sans uppercase tracking-wider text-charcoal/50">
-                            SIMULATED
+                            {t.simulatedTag}
                           </span>
                         </div>
                         <h3 className="font-serif text-xl font-bold">{item.dish}</h3>
                         <p className="text-xs font-sans text-charcoal/70">
-                          {item.restaurant} · {item.delivery_time_minutes} min · ★ {item.rating}
+                          {item.restaurant} · {item.delivery_time_minutes} {t.minUnit} · ★ {item.rating}
                           {typeof item.distance_km === 'number' && (
                             <span className="ml-2 text-terracotta font-medium">
-                              · {item.distance_km.toFixed(1)} km away
+                              · {item.distance_km.toFixed(1)} {t.kmAway}
                             </span>
                           )}
                         </p>
@@ -2037,7 +1970,7 @@ export default function AssistantPage() {
                           onClick={() => setExpandedIdx(isExpanded ? null : idx)}
                           className="inline-flex items-center gap-1 text-[11px] font-sans text-terracotta hover:underline mt-1"
                         >
-                          Breakdown
+                          {t.breakdown}
                           {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
                         </button>
                       </div>
@@ -2045,17 +1978,17 @@ export default function AssistantPage() {
 
                     {isExpanded && (
                       <div className="mt-4 pt-3 border-t border-charcoal/10 grid grid-cols-2 gap-y-1 text-xs font-sans text-charcoal/75">
-                        <span>Food ({item.quantity}×)</span>
+                        <span>{t.foodLabel} ({item.quantity}×)</span>
                         <span className="text-right">₹{item.items_total}</span>
-                        <span>Delivery</span>
+                        <span>{t.delivery}</span>
                         <span className="text-right">₹{item.delivery_fee}</span>
-                        <span>Platform fee</span>
+                        <span>{t.platformFee}</span>
                         <span className="text-right">₹{item.platform_fee}</span>
-                        <span>Packaging</span>
+                        <span>{t.packaging}</span>
                         <span className="text-right">₹{item.packaging_fee}</span>
-                        <span>Tax (GST)</span>
+                        <span>{t.taxGst}</span>
                         <span className="text-right">₹{item.tax}</span>
-                        <span>Discount</span>
+                        <span>{t.discount}</span>
                         <span className="text-right text-lettuce">-₹{item.coupon_discount}</span>
                       </div>
                     )}
@@ -2065,7 +1998,7 @@ export default function AssistantPage() {
                       onClick={() => void submitMessage(['first', 'second', 'third'][idx] ?? 'first')}
                       className="mt-4 w-full bg-terracotta text-cream font-sans text-xs font-semibold uppercase tracking-widest py-3 rounded-full hover:bg-chocolate transition-colors"
                     >
-                      SELECT OPTION {idx + 1} →
+                      {t.selectOption} {idx + 1} →
                     </button>
                   </div>
                 );
@@ -2074,11 +2007,10 @@ export default function AssistantPage() {
           ) : (
             <div className="bg-chocolate/30 border border-cream/15 rounded-2xl p-8 text-center">
               <p className="text-xs font-sans uppercase tracking-widest text-cream/60 mb-2">
-                SIMULATED SWIGGY RESULTS
+                {t.simulatedResultsTitle}
               </p>
               <p className="text-sm font-sans text-cream/80">
-                Ask for a dish (and your delivery area like Hostel or Home) to see
-                ranked Swiggy options with final prices here.
+                {t.simulatedResultsHint}
               </p>
             </div>
           )}
@@ -2088,8 +2020,8 @@ export default function AssistantPage() {
             <div className="bg-chocolate/70 border border-butter/60 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
               <span className="text-xs font-sans text-cream">
                 {pendingQuestionType === 'replace_cart'
-                  ? 'Replace your current cart with the new restaurant?'
-                  : 'Confirm delivery address?'}
+                  ? t.replaceCartPrompt
+                  : t.confirmAddressPrompt}
               </span>
               <div className="flex items-center gap-2">
                 <button
@@ -2097,7 +2029,7 @@ export default function AssistantPage() {
                   onClick={() => void submitMessage('yes')}
                   className="min-h-[44px] px-5 py-2 rounded-full bg-lettuce text-cream text-xs font-sans font-semibold uppercase tracking-wider hover:opacity-90"
                 >
-                  Yes
+                  {t.yes}
                 </button>
                 <button
                   type="button"
@@ -2108,7 +2040,7 @@ export default function AssistantPage() {
                   }
                   className="min-h-[44px] px-5 py-2 rounded-full border border-cream/35 text-cream text-xs font-sans font-semibold uppercase tracking-wider hover:bg-cream/10"
                 >
-                  {pendingQuestionType === 'replace_cart' ? 'Keep' : 'Change'}
+                  {pendingQuestionType === 'replace_cart' ? t.keep : t.change}
                 </button>
               </div>
             </div>
@@ -2120,17 +2052,17 @@ export default function AssistantPage() {
               <div className="flex items-center justify-between mb-3">
                 <div>
                   <p className="text-xs font-sans font-semibold uppercase tracking-widest text-terracotta">
-                    YOUR CART
+                    {t.yourCart}
                   </p>
                   {confirmedAddress && (
                     <p className="text-xs font-sans text-charcoal/70 mt-0.5">
-                      Delivering to: <span className="font-semibold">{confirmedAddress}</span>{' '}
+                      {t.deliveringTo} <span className="font-semibold">{confirmedAddress}</span>{' '}
                       <button
                         type="button"
                         onClick={() => setShowMyAddresses(true)}
                         className="underline text-terracotta hover:opacity-80"
                       >
-                        (change)
+                        {t.changeLink}
                       </button>
                     </p>
                   )}
@@ -2141,7 +2073,7 @@ export default function AssistantPage() {
                     onClick={() => void submitMessage('undo')}
                     className="text-[11px] font-sans uppercase tracking-wider text-terracotta hover:underline"
                   >
-                    Undo
+                    {t.undo}
                   </button>
                 )}
               </div>
@@ -2189,14 +2121,14 @@ export default function AssistantPage() {
                 </div>
               ) : (
                 <p className="text-xs font-sans text-charcoal/60 py-2">
-                  {CHECKOUT_LABELS[language].addHint}
+                  {t.addHint}
                 </p>
               )}
 
               {/* Sticky desktop checkout footer inside cart panel */}
               <div className="sticky bottom-3 mt-4 pt-3 border-t border-charcoal/15 bg-cream">
                 <div className="flex items-center justify-between text-sm font-sans mb-2.5">
-                  <span className="text-charcoal/75">Total</span>
+                  <span className="text-charcoal/75">{t.total}</span>
                   <span className="font-serif font-bold text-lg">
                     ₹{cart.reduce((sum, c) => sum + c.grand_total_rupees, 0).toFixed(0)}
                   </span>
@@ -2207,7 +2139,7 @@ export default function AssistantPage() {
                   onClick={() => setCheckoutModalOpen(true)}
                   className="w-full min-h-[44px] bg-lettuce text-cream font-sans text-xs font-semibold uppercase tracking-widest py-3 rounded-full hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity"
                 >
-                  {CHECKOUT_LABELS[language].placeBtn}
+                  {t.placeBtn}
                 </button>
               </div>
             </div>
@@ -2220,7 +2152,7 @@ export default function AssistantPage() {
         <div className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-chocolate/95 backdrop-blur-md border-t border-cream/20 px-4 py-2.5 flex items-center justify-between gap-3">
           <div className="text-xs font-sans text-cream">
             <span className="font-semibold">
-              {cart.reduce((sum, c) => sum + c.quantity, 0)} item(s)
+              {cart.reduce((sum, c) => sum + c.quantity, 0)} {t.itemsSuffix}
             </span>{' '}
             ·{' '}
             <span className="font-serif font-bold text-sm">
@@ -2233,7 +2165,7 @@ export default function AssistantPage() {
             onClick={() => setCheckoutModalOpen(true)}
             className="min-h-[44px] px-5 bg-lettuce text-cream font-sans text-xs font-semibold uppercase tracking-widest rounded-full hover:opacity-90 disabled:opacity-40"
           >
-            {CHECKOUT_LABELS[language].placeBtn}
+            {t.placeBtn}
           </button>
         </div>
       )}
@@ -2243,12 +2175,12 @@ export default function AssistantPage() {
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Confirm demo order"
+          aria-label={t.confirmBtn}
           className="fixed inset-0 z-50 bg-charcoal/70 backdrop-blur-sm flex items-center justify-center p-4"
         >
           <div className="bg-cream text-charcoal rounded-2xl p-6 max-w-md w-full shadow-2xl border-2 border-butter">
             <p className="text-[10px] font-sans uppercase tracking-widest text-terracotta font-semibold mb-1">
-              SIMULATED DEMO CHECKOUT
+              {t.simulatedDemoCheckout}
             </p>
             <h2 className="font-serif text-2xl font-bold mb-3">
               {cart[0]?.restaurant_name}
@@ -2265,7 +2197,7 @@ export default function AssistantPage() {
             </div>
             <div className="text-xs font-sans text-charcoal/80 mb-3">
               <p className="font-semibold mb-1">
-                Delivering to: {confirmedAddress || 'Select an address below'}
+                {t.deliveringTo} {confirmedAddress || t.selectAddressBelow}
               </p>
               {!confirmedAddress && (
                 <div className="flex flex-wrap gap-1.5 mt-1">
@@ -2287,11 +2219,11 @@ export default function AssistantPage() {
               )}
             </div>
             <div className="flex items-center justify-between font-serif text-lg font-bold mb-2">
-              <span>Total</span>
+              <span>{t.total}</span>
               <span>₹{cart.reduce((sum, c) => sum + c.grand_total_rupees, 0).toFixed(0)}</span>
             </div>
             <p className="text-[11px] font-sans text-charcoal/65 mb-4">
-              {CHECKOUT_LABELS[language].noReal}
+              {t.noReal}
             </p>
             <div className="flex gap-3">
               <button
@@ -2306,7 +2238,7 @@ export default function AssistantPage() {
                 }}
                 className="flex-1 min-h-[44px] bg-lettuce text-cream font-sans text-xs font-semibold uppercase tracking-widest rounded-full hover:opacity-90 disabled:opacity-45"
               >
-                {CHECKOUT_LABELS[language].confirmBtn}
+                {t.confirmBtn}
               </button>
               <button
                 type="button"
@@ -2316,7 +2248,7 @@ export default function AssistantPage() {
                 }}
                 className="min-h-[44px] px-5 border border-charcoal/25 text-charcoal font-sans text-xs font-semibold uppercase tracking-widest rounded-full hover:bg-charcoal/5"
               >
-                {CHECKOUT_LABELS[language].cancelBtn}
+                {t.cancelBtn}
               </button>
             </div>
           </div>
@@ -2324,7 +2256,7 @@ export default function AssistantPage() {
       )}
 
       <SpotlightTour
-        steps={TOUR_STEPS}
+        steps={t.tourSteps}
         currentStep={tourStep}
         onStepChange={setTourStep}
         onClose={closeTour}
@@ -2332,7 +2264,7 @@ export default function AssistantPage() {
 
       <footer className="px-6 py-4 text-center border-t border-cream/10">
         <p className="text-xs font-sans text-cream/55">
-          All restaurants, dishes and prices are simulated. Not real Swiggy data.
+          {t.footerDisclaimer}
         </p>
       </footer>
     </div>
