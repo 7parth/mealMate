@@ -218,6 +218,11 @@ export default function AssistantPage() {
     }
     setErrorMsg(null);
     setIsSubmitting(true);
+    const priceText = item.price !== undefined ? ` (₹${item.price})` : '';
+    setMessages((prev) => [
+      ...prev,
+      { role: 'assistant', text: `Adding ${quantity}× ${item.name}${priceText} to your cart...` },
+    ]);
     try {
       const cartRes = await addSwiggyMcpCartItem({
         restaurantId: item.restaurant_id,
@@ -228,7 +233,6 @@ export default function AssistantPage() {
       });
       const updated = cartRes.data ?? null;
       setLiveCart(updated);
-      const priceText = item.price !== undefined ? ` (₹${item.price})` : '';
       const totalText =
         updated?.pricing?.to_pay !== undefined
           ? ` Cart total: ₹${updated.pricing.to_pay}.`
@@ -340,8 +344,7 @@ export default function AssistantPage() {
           }
         }
 
-        // 3. Detect explicit "add <dish> to/in cart" intent
-        const isAddIntent = /\b(add|order|put|get me)\b/i.test(lower);
+        // 3. Strip filler words to get clean dish query, always show options first
         const cleanedQuery = trimmed
           .replace(/\b(please|can you|i want to|i'd like to|add|order|put|get me)\b/gi, '')
           .replace(/\b(in|to|into)\s+(my\s+)?cart\b/gi, '')
@@ -351,21 +354,7 @@ export default function AssistantPage() {
 
         const queryToSearch = cleanedQuery || trimmed;
 
-        // If user named a dish already in liveResults with "add ...", add that match directly
-        if (isAddIntent && liveResults.length > 0 && cleanedQuery) {
-          const directMatch = liveResults.find(
-            (r) =>
-              r.name.toLowerCase().includes(cleanedQuery.toLowerCase()) &&
-              r.menu_item_id &&
-              r.restaurant_id
-          );
-          if (directMatch) {
-            await handleAddLiveItem(directMatch, 1);
-            return;
-          }
-        }
-
-        // 4. Search live Swiggy menu
+        // 4. Search live Swiggy menu and present options for the user to pick
         const liveRes = await searchSwiggyMcpMenu(queryToSearch, selectedAddressId);
         const items = liveRes.items ?? [];
         setLiveResults(items);
@@ -377,26 +366,18 @@ export default function AssistantPage() {
           return;
         }
 
-        // If explicit add intent, auto-add the top valid item to live Swiggy cart
-        if (isAddIntent) {
-          const topItem = items.find((i) => i.menu_item_id && i.restaurant_id) ?? items[0];
-          if (topItem.menu_item_id && topItem.restaurant_id) {
-            await handleAddLiveItem(topItem, 1);
-            return;
-          }
-        }
-
-        // Otherwise list top options with product names and prices
-        const summaryLines = items.slice(0, 3).map((item, idx) => {
+        const summaryLines = items.slice(0, 5).map((item, idx) => {
           const price = item.price !== undefined ? ` — ₹${item.price}` : '';
           const rest = item.restaurant_name ? ` (${item.restaurant_name})` : '';
           return `${idx + 1}. ${item.name}${rest}${price}`;
         });
-        const reply = `Found ${items.length} Swiggy options for "${queryToSearch}":\n${summaryLines.join(
+        const reply = `Here are Swiggy options for "${queryToSearch}":\n${summaryLines.join(
           '\n'
-        )}\nSay "first", "second", or click Add to Cart.`;
+        )}\nWhich one would you like to add? Say "first", "second", or click ADD TO LIVE CART →.`;
         setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
-        void speakReply(`Found ${items.length} options for ${queryToSearch}.`);
+        void speakReply(
+          `Found ${items.length} options for ${queryToSearch}. Which one should I add to your cart?`
+        );
         return;
       }
 
