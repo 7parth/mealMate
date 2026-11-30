@@ -328,20 +328,49 @@ def node_add_to_cart(
             }[lang]
         }
 
-    bp = calculate_total(listing, state.get("current_quantity", 1))
-    item: CartItemState = {
-        "listing_id": listing_id,
-        "platform": bp.platform.value,
-        "dish_name": bp.dish_name,
-        "restaurant_name": bp.restaurant_name,
-        "quantity": bp.quantity,
-        "grand_total_paise": bp.grand_total_paise,
-        "breakdown": bp.to_rupees(),
-        "person_name": person_name,
-    }
-
     prev_cart = list(state.get("cart", []))
-    new_cart = prev_cart + [item]
+    add_qty = max(1, state.get("current_quantity", 1))
+    existing_idx = next(
+        (
+            i
+            for i, c in enumerate(prev_cart)
+            if c["listing_id"] == listing_id and c.get("person_name") == person_name
+        ),
+        None,
+    )
+
+    if existing_idx is not None:
+        old_qty = prev_cart[existing_idx]["quantity"]
+        new_qty = min(10, old_qty + add_qty)
+        cap_note = (
+            " (capped at 10 per item)"
+            if old_qty + add_qty > 10
+            else ""
+        )
+        bp = calculate_total(listing, new_qty)
+        merged_item: CartItemState = {
+            **prev_cart[existing_idx],
+            "quantity": bp.quantity,
+            "grand_total_paise": bp.grand_total_paise,
+            "breakdown": bp.to_rupees(),
+        }
+        new_cart = prev_cart[:existing_idx] + [merged_item] + prev_cart[existing_idx + 1:]
+    else:
+        capped_qty = min(10, add_qty)
+        cap_note = " (capped at 10 per item)" if add_qty > 10 else ""
+        bp = calculate_total(listing, capped_qty)
+        item: CartItemState = {
+            "listing_id": listing_id,
+            "platform": bp.platform.value,
+            "dish_name": bp.dish_name,
+            "restaurant_name": bp.restaurant_name,
+            "quantity": bp.quantity,
+            "grand_total_paise": bp.grand_total_paise,
+            "breakdown": bp.to_rupees(),
+            "person_name": person_name,
+        }
+        new_cart = prev_cart + [item]
+
     new_history = (list(state.get("cart_history", [])) + [prev_cart])[-10:]
     cart_total_paise = sum(c["grand_total_paise"] for c in new_cart)
     total_str = _rupees(bp.grand_total_paise)
@@ -358,16 +387,16 @@ def node_add_to_cart(
 
     response = {
         "hi-IN": (
-            f"{bp.quantity} {bp.dish_name}, {bp.restaurant_name} से कार्ट में जोड़ दिया है। "
+            f"{bp.quantity} {bp.dish_name}, {bp.restaurant_name} से कार्ट में अपडेट कर दिया है{cap_note}। "
             f"कुल {total_str}। ऑर्डर पक्का करने के लिए confirm order बोलें।{guardrail_note}"
         ),
         "mr-IN": (
-            f"{bp.quantity} {bp.dish_name}, {bp.restaurant_name} मधून कार्टमध्ये जोडले आहे. "
+            f"{bp.quantity} {bp.dish_name}, {bp.restaurant_name} मधून कार्टमध्ये अपडेट केले आहे{cap_note}. "
             f"एकूण {total_str}. ऑर्डर तपासण्यासाठी confirm order म्हणा.{guardrail_note}"
         ),
         "en-IN": (
             f"Added {bp.quantity} × {bp.dish_name} from {bp.restaurant_name} "
-            f"({_platform_label(bp.platform.value)}) — {total_str}.{guardrail_note}\n"
+            f"({_platform_label(bp.platform.value)}) — {total_str}{cap_note}.{guardrail_note}\n"
             'Say "confirm order" to review and place, or keep adding items.'
         ),
     }[lang]
@@ -584,32 +613,92 @@ def node_remove_from_cart(state: ConversationState, db: Session, dish_query: str
     }
 
 
-def node_update_cart_quantity(state: ConversationState, db: Session, new_qty: int) -> dict:
-    """Update the quantity of the most recently added cart item."""
+def node_update_cart_quantity(
+    state: ConversationState,
+    db: Session,
+    new_qty: int,
+    item_index: int = -1,
+) -> dict:
+    """Update the quantity of a cart item (capped at 10) and recalculate totals."""
     cart = list(state.get("cart", []))
     if not cart:
         return {"response_text": "Your cart is empty."}
     from app.db.models import PlatformListing
-    last = cart[-1]
-    listing = db.get(PlatformListing, last["listing_id"])
+    idx = item_index if 0 <= item_index < len(cart) else len(cart) - 1
+    target = cart[idx]
+    listing = db.get(PlatformListing, target["listing_id"])
     if not listing:
         return {"response_text": "Could not update that item right now."}
-    bp = calculate_total(listing, max(1, min(20, new_qty)))
+
+    capped = max(1, min(10, new_qty))
+    cap_note = " (maximum 10 per item)" if new_qty > 10 else ""
+    bp = calculate_total(listing, capped)
     updated_item: CartItemState = {
-        **last,
+        **target,
         "quantity": bp.quantity,
         "grand_total_paise": bp.grand_total_paise,
         "breakdown": bp.to_rupees(),
     }
-    new_cart = cart[:-1] + [updated_item]
+    new_cart = cart[:idx] + [updated_item] + cart[idx + 1:]
     new_history = (list(state.get("cart_history", [])) + [cart])[-10:]
+    cart_total = sum(c["grand_total_paise"] for c in new_cart)
+    budget_paise = state.get("budget_paise")
+    guardrail = ""
+    if budget_paise and cart_total > budget_paise:
+        guardrail = (
+            f"\n⚠️ Budget guardrail: cart total {_rupees(cart_total)} exceeds your "
+            f"{_rupees(budget_paise)} budget."
+        )
     return {
         "cart": new_cart,
         "cart_history": new_history,
         "pending_confirmation": False,
         "confirmation_read_back": False,
-        "response_text": f"Updated {bp.dish_name} to {bp.quantity}× — {_rupees(bp.grand_total_paise)}.",
+        "response_text": (
+            f"Updated {bp.dish_name} to {bp.quantity}× — {_rupees(bp.grand_total_paise)}"
+            f"{cap_note}. Cart total: {_rupees(cart_total)}.{guardrail}"
+        ),
     }
+
+
+def node_add_more(
+    state: ConversationState,
+    db: Session,
+    delta: int = 1,
+    dish_query: Optional[str] = None,
+) -> dict:
+    """Increment quantity of matching or last cart item."""
+    cart = list(state.get("cart", []))
+    if not cart:
+        return {"response_text": "Your cart is empty. What would you like to order?"}
+    idx = len(cart) - 1
+    if dish_query:
+        q = dish_query.lower().strip()
+        found = next((i for i, c in enumerate(cart) if q in c["dish_name"].lower()), None)
+        if found is None:
+            names = ", ".join(c["dish_name"] for c in cart)
+            return {"response_text": f"Which item? In your cart: {names}"}
+        idx = found
+    new_qty = cart[idx]["quantity"] + delta
+    return node_update_cart_quantity(state, db, new_qty, item_index=idx)
+
+
+def node_remove_one(state: ConversationState, db: Session, dish_query: str) -> dict:
+    """Decrease quantity of matching cart item by 1, or remove if at 1."""
+    cart = list(state.get("cart", []))
+    if not cart:
+        return {"response_text": "Your cart is empty."}
+    q = dish_query.lower().strip()
+    idx = (
+        next((i for i, c in enumerate(cart) if q in c["dish_name"].lower()), None)
+        if q
+        else len(cart) - 1
+    )
+    if idx is None:
+        return {"response_text": f'I couldn\'t find "{dish_query}" in your cart.'}
+    if cart[idx]["quantity"] <= 1:
+        return node_remove_from_cart(state, db, cart[idx]["dish_name"])
+    return node_update_cart_quantity(state, db, cart[idx]["quantity"] - 1, item_index=idx)
 
 
 def node_order_status(state: ConversationState, db: Session) -> dict:

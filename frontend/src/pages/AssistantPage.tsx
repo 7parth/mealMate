@@ -1819,24 +1819,53 @@ export default function AssistantPage() {
           {/* Cart + Confirm */}
           {cart.length > 0 && (
             <div className="bg-cream text-charcoal rounded-2xl p-5 shadow-lg">
-              <p className="text-xs font-sans font-semibold uppercase tracking-widest text-terracotta mb-3">
-                YOUR CART
-              </p>
+              <div className="flex items-center justify-between mb-3">
+                <p className="text-xs font-sans font-semibold uppercase tracking-widest text-terracotta">
+                  YOUR CART
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void submitMessage('undo')}
+                  className="text-[11px] font-sans uppercase tracking-wider text-terracotta hover:underline"
+                >
+                  Undo
+                </button>
+              </div>
               <div className="flex flex-col gap-2">
                 {cart.map((c, i) => (
                   <div
                     key={`${c.listing_id}-${i}`}
-                    className="flex items-center justify-between text-sm font-sans py-1.5 border-b border-charcoal/10 last:border-none"
+                    className="flex items-center justify-between gap-2 text-sm font-sans py-1.5 border-b border-charcoal/10 last:border-none"
                   >
-                    <div>
-                      <p className="font-semibold">
+                    <div className="min-w-0 flex-1">
+                      <p className="font-semibold truncate">
                         {c.quantity}× {c.dish_name}
                       </p>
-                      <p className="text-xs text-charcoal/65">
+                      <p className="text-xs text-charcoal/65 truncate">
                         {c.restaurant_name} · {c.platform}
                       </p>
                     </div>
-                    <span className="font-serif font-bold text-base">
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        aria-label={`Decrease ${c.dish_name} quantity`}
+                        onClick={() => void submitMessage(`remove one ${c.dish_name}`)}
+                        className="w-7 h-7 rounded-full border border-charcoal/25 text-charcoal font-bold flex items-center justify-center hover:bg-charcoal/10"
+                      >
+                        −
+                      </button>
+                      <span className="w-5 text-center text-xs font-semibold">{c.quantity}</span>
+                      <button
+                        type="button"
+                        aria-label={`Increase ${c.dish_name} quantity`}
+                        disabled={c.quantity >= 10}
+                        onClick={() => void submitMessage(`add one more ${c.dish_name}`)}
+                        className="w-7 h-7 rounded-full border border-charcoal/25 text-charcoal font-bold flex items-center justify-center hover:bg-charcoal/10 disabled:opacity-40"
+                      >
+                        +
+                      </button>
+                    </div>
+                    <span className="font-serif font-bold text-base ml-1">
                       ₹{c.grand_total_rupees}
                     </span>
                   </div>

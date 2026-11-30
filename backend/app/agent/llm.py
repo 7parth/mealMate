@@ -62,6 +62,7 @@ class IntentResult:
     sort_by: Optional[str] = None            # "cheapest" | "fastest" | "rating"
     vague_suggestion: Optional[str] = None   # disambiguation prompt for vague queries
     remove_dish: Optional[str] = None        # dish to remove ("forget the roti")
+    delta_quantity: Optional[int] = None     # relative qty change (+1 for "one more", -1 for "remove one")
 
     # Group order: pre-parsed list of members (LLM only)
     group_members: list[dict] = field(default_factory=list)
@@ -546,12 +547,52 @@ def _rule_based_extract(text: str, context: ConversationContext) -> IntentResult
         result.intent = "order_status"
         return result
 
+    m_rem_one = re.search(r'\b(?:remove|drop|minus)\s+(?:one|1)\s+(?:of\s+)?(.+)', lower)
+    if m_rem_one or "एक कम" in t or "एक हटाओ" in t:
+        rem_target = (
+            (_extract_dish(m_rem_one.group(1)) or m_rem_one.group(1).strip())
+            if m_rem_one
+            else (_extract_dish(t) or "")
+        )
+        result.intent = "remove_one"
+        result.remove_dish = rem_target
+        result.delta_quantity = -1
+        return result
+
     m_rem = re.search(r'\b(?:forget|remove|delete|drop)\s+(?:the\s+)?(.+)', lower)
-    if m_rem:
-        rem_dish = _extract_dish(m_rem.group(1)) or m_rem.group(1).strip()
+    if m_rem or "हटाओ" in t or "काढून टाक" in t:
+        rem_text = m_rem.group(1) if m_rem else t
+        rem_dish = _extract_dish(rem_text) or rem_text.strip()
         result.intent = "remove_item"
         result.remove_dish = rem_dish
         return result
+
+    # --- Relative quantity adjustments ("add one more", "double it", "एक और", "आणखी एक", "३ कर") ---
+    if re.search(r'\bdouble\s+it\b', lower):
+        result.intent = "double_qty"
+        return result
+
+    if re.search(r'\b(?:add\s+)?(?:one\s+more|another)\b', lower) or any(
+        p in t for p in ("एक और", "आणखी एक", "अजून एक")
+    ):
+        result.intent = "add_more"
+        result.delta_quantity = 1
+        result.dish_name = _extract_dish(t)
+        return result
+
+    if "दो और" in t or re.search(r'\b(?:add\s+)?(?:two|2)\s+more\b', lower):
+        result.intent = "add_more"
+        result.delta_quantity = 2
+        result.dish_name = _extract_dish(t)
+        return result
+
+    m_make = re.search(r'\b(?:make\s+it|change\s+to|set\s+to)\s+(\d+|one|two|three|four|five)\b', lower)
+    if m_make or re.search(r'^[\s]*([०-९\d]+)\s*कर\s*$', _normalize_digits(t)):
+        qty_val = _extract_quantity(t)
+        if qty_val is not None:
+            result.intent = "set_quantity"
+            result.quantity = qty_val
+            return result
 
     # --- Sort preference ---
     if re.search(r'\b(fastest|quickest|soonest|jaldi|fast)\b', lower):

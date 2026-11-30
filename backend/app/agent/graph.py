@@ -29,6 +29,7 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 from app.agent.nodes import (
+    node_add_more,
     node_add_to_cart,
     node_allergy_disclaimer,
     node_ask_missing,
@@ -41,6 +42,7 @@ from app.agent.nodes import (
     node_order_status,
     node_readback_cart,
     node_remove_from_cart,
+    node_remove_one,
     node_search,
     node_start_group_order,
     node_unclear,
@@ -143,6 +145,24 @@ def run_turn(
 
     elif intent.intent == "remove_item" and getattr(intent, "remove_dish", None):
         result_updates = node_remove_from_cart(state, db, intent.remove_dish)
+
+    elif intent.intent == "remove_one":
+        result_updates = node_remove_one(state, db, getattr(intent, "remove_dish", "") or "")
+
+    elif intent.intent == "add_more":
+        result_updates = node_add_more(
+            state,
+            db,
+            delta=getattr(intent, "delta_quantity", None) or 1,
+            dish_query=intent.dish_name,
+        )
+
+    elif intent.intent == "double_qty":
+        cart = state.get("cart", [])
+        if cart:
+            result_updates = node_update_cart_quantity(state, db, cart[-1]["quantity"] * 2)
+        else:
+            result_updates = node_ask_missing(state, db, "dish")
 
     elif intent.intent == "vague_query" and getattr(intent, "vague_suggestion", None):
         result_updates = {"response_text": intent.vague_suggestion}

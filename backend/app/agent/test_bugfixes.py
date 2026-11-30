@@ -117,3 +117,34 @@ class TestFix3DishSynonymsAndRelevance:
         assert _dish_name_matches("Dryfruit Milk (150 ML)", "paneer") is False
 
 
+class TestFix4RepeatedItemsAndQuantity:
+    @pytest.mark.parametrize(
+        "phrase,expected_intent",
+        [
+            ("add one more", "add_more"),
+            ("one more", "add_more"),
+            ("another", "add_more"),
+            ("एक और", "add_more"),
+            ("आणखी एक", "add_more"),
+            ("double it", "double_qty"),
+            ("remove one roti", "remove_one"),
+            ("रोटी हटाओ", "remove_item"),
+        ],
+    )
+    def test_quantity_and_remove_intents(self, phrase: str, expected_intent: str):
+        r = _rule_based_extract(phrase, _ctx(dish="plain roti"))
+        assert r.intent == expected_intent
+
+    def test_make_it_3_and_devanagari_qty(self):
+        r = _rule_based_extract("make it 3", _ctx(dish="veg biryani"))
+        assert r.intent == "set_quantity"
+        assert r.quantity == 3
+        r_mr = _rule_based_extract("३ कर", _ctx(dish="plain roti"))
+        assert r_mr.intent == "set_quantity"
+        assert r_mr.quantity == 3
+        r_roti = _rule_based_extract("add two rotis", _ctx())
+        assert r_roti.dish_name == "plain roti"
+        assert r_roti.quantity == 2
+
+
+
