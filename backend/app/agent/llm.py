@@ -456,20 +456,24 @@ def _extract_address(text: str) -> Optional[str]:
 
 def _looks_like_address(text: str, context: ConversationContext) -> bool:
     """
-    When the agent has a dish but no address, treat any input that isn't a
-    command, dish name, or ordinal as a likely address.
-    This handles bare locality names like "Koregaon Park Pune" or "Home".
+    Only treat free-form text as an address when the user has a dish/pending
+    question AND the text isn't chit-chat, commands, dishes, or ordinals.
     """
     if not context.current_dish or context.current_address:
         return False
     t = text.strip().lower()
-    # Not a command or known dish
     is_command = _is_cancel(t) or _is_confirm(t)
-    has_dish = bool(_extract_dish(t))
+    has_dish = bool(_extract_dish(text))
     has_ordinal = _extract_result_index(t) is not None
-    if is_command or has_dish or has_ordinal or "food" in t:
+    chit_chat = {
+        "sorry", "hello", "hi", "hey", "thanks", "thank you", "ok", "okay",
+        "what", "help", "food", "food food", "i am mean", "delivery ka",
+    }
+    if is_command or has_dish or has_ordinal or "food" in t or t in chit_chat or "?" in t:
         return False
-    # Must be at least 5 chars and look like a place (not just a number)
+    # Require either >= 2 words or >= 6 chars and not starting with question/chit-chat words
+    if re.match(r'^(what|why|how|who|when|where|i am|sorry|please|delivery)\b', t):
+        return False
     return len(t) >= 5 and not t.isdigit()
 
 

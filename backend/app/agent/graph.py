@@ -241,19 +241,26 @@ def run_turn(
             else:
                 result_updates = node_group_collect(state, db)
 
-        # Regular single order — need dish first, then address (or geolocation coords)
+        # Regular single order — search and show options FIRST (address asked at selection/checkout)
         elif not state.get("current_dish"):
             result_updates = node_ask_missing(state, db, "dish")
-
-        elif not state.get("current_address") and user_coords is None:
-            result_updates = node_ask_missing(state, db, "address")
 
         else:
             result_updates = node_search(state, db, user_coords=user_coords)
 
     elif intent.intent == "set_address":
-        if state.get("current_dish"):
-            result_updates = node_search(state, db)
+        if state.get("current_dish") and not state.get("search_results"):
+            result_updates = node_search(state, db, user_coords=user_coords)
+        elif state.get("current_address"):
+            lang = state.get("language", "en-IN")
+            addr = state["current_address"]
+            result_updates = {
+                "response_text": {
+                    "hi-IN": f"डिलीवरी पता {addr} सेट हो गया है।",
+                    "mr-IN": f"डिलिव्हरी पत्ता {addr} सेट झाला आहे.",
+                    "en-IN": f"Delivery address set to {addr}.",
+                }.get(lang, f"Delivery address set to {addr}.")
+            }
         else:
             result_updates = node_ask_missing(state, db, "dish")
 

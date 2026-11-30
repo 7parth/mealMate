@@ -211,9 +211,6 @@ def search_and_rank(
     Raises:
         ValueError if address is missing (required before ranking per spec).
     """
-    if not req.address and user_coords is None:
-        raise ValueError("address is required before ranking")
-
     if available_platforms is None:
         available_platforms = [Platform.swiggy]
 

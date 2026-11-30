@@ -384,11 +384,12 @@ class TestBudgetFiltering:
 
 class TestSearchAndRankGuards:
 
-    def test_raises_without_address(self, monkeypatch):
-        """search_and_rank must raise ValueError if address is missing."""
+    def test_allows_search_without_address(self):
+        """Address is optional when searching — options are shown first."""
         from app.pricing.engine import search_and_rank
         req = SearchRequest(dish_query="biryani", address=None)
-        with pytest.raises(ValueError, match="address is required"):
+        # Reaches db.query (AttributeError on None db) instead of raising ValueError("address is required")
+        with pytest.raises(AttributeError):
             search_and_rank(req, db=None)  # type: ignore[arg-type]
 
 

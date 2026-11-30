@@ -40,3 +40,41 @@ class TestFixASessionState:
         assert s3["session_id"] == "sess-123"
         assert s3["current_dish"] == "veg biryani"
         assert len(s3["search_results"]) == 1
+
+
+class TestFixBAddressLast:
+    def test_mala_ek_biryani_have_searches_without_asking_address(self, monkeypatch):
+        from app.pricing.engine import PriceBreakdown
+        from app.db.models import DietType, Platform, SpiceLevel
+        import app.agent.nodes as nodes_mod
+
+        fake_bp = PriceBreakdown(
+            listing_id=1,
+            platform=Platform.swiggy,
+            dish_id=1,
+            dish_name="Veg Biryani",
+            restaurant_id=1,
+            restaurant_name="Shreyas",
+            quantity=1,
+            diet_type=DietType.veg,
+            spice_level=SpiceLevel.medium,
+            delivery_time_minutes=25,
+            rating_tenths=43,
+            item_price_paise=15000,
+            items_total_paise=15000,
+            delivery_fee_paise=2000,
+            platform_fee_paise=500,
+            packaging_fee_paise=500,
+            tax_paise=750,
+            coupon_discount_paise=0,
+            grand_total_paise=18750,
+        )
+        monkeypatch.setattr(nodes_mod, "search_and_rank", lambda *a, **kw: ([fake_bp], []))
+
+        state = default_state(session_id="sess-b", language="mr-IN")
+        updated = run_turn(state, "Mala ek biryani have", db=None)  # type: ignore[arg-type]
+        assert len(updated["search_results"]) == 1
+        assert updated["current_address"] is None
+        assert "पत्ता" not in updated["response_text"]
+        assert "address" not in updated["response_text"].lower()
+
