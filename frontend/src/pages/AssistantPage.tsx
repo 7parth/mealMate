@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   ChevronDown,
   ChevronUp,
+  HelpCircle,
   MapPin,
   Mic,
   MicOff,
@@ -12,6 +13,7 @@ import {
   Square,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import {
   addSwiggyMcpCartItem,
@@ -49,6 +51,29 @@ const SUGGESTION_CHIPS = [
 ];
 
 const ADDRESS_CHIPS = ['Hostel', 'Home', 'Office'] as const;
+
+const TOUR_STEPS = [
+  {
+    target: 'language',
+    title: '1. Speak or type in 3 languages',
+    body: 'Switch between English, हिन्दी, or मराठी — or speak naturally in Hinglish/Marathlish and MealMate auto-detects it.',
+  },
+  {
+    target: 'mic',
+    title: '2. Hands-free voice & barge-in',
+    body: 'Tap the mic once to keep it open. Speak naturally (auto-sends after a pause), or speak anytime while MealMate talks to interrupt.',
+  },
+  {
+    target: 'location',
+    title: '3. Prompts & location ranking',
+    body: 'Tap a sample prompt or Use my location (falls back to Hostel, Home, or Office) to rank nearby restaurants.',
+  },
+  {
+    target: 'datasource',
+    title: '4. Simulated vs Live Swiggy MCP',
+    body: 'Browse simulated Pune options with full fee breakdowns, or connect Swiggy OAuth for live search & cart preview. Checkout stays simulated.',
+  },
+] as const;
 
 const LANGUAGES: { code: AppLanguage; label: string }[] = [
   { code: 'en-IN', label: 'English' },
@@ -106,6 +131,7 @@ export function pickSpeechVoice(
 
 export default function AssistantPage() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const inputRef = useRef<HTMLInputElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -147,6 +173,40 @@ export default function AssistantPage() {
   const [pendingConfirm, setPendingConfirm] = useState(false);
   const [orderId, setOrderId] = useState<number | null>(null);
   const [expandedIdx, setExpandedIdx] = useState<number | null>(0);
+  const [tourStep, setTourStep] = useState<number | null>(() =>
+    searchParams.get('tour') === '1' ? 0 : null
+  );
+
+  // Sync ?tour=1 query param if navigated from landing page while mounted
+  useEffect(() => {
+    if (searchParams.get('tour') === '1') {
+      setTourStep(0);
+    }
+  }, [searchParams]);
+
+  // Escape closes tour; scroll active target into view
+  useEffect(() => {
+    if (tourStep === null) return;
+    const step = TOUR_STEPS[tourStep];
+    if (step) {
+      document
+        .querySelector(`[data-tour="${step.target}"]`)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeTour();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [tourStep]);
+
+  function closeTour() {
+    setTourStep(null);
+    if (searchParams.has('tour')) {
+      searchParams.delete('tour');
+      setSearchParams(searchParams, { replace: true });
+    }
+  }
 
   const updateVoiceState = useCallback((next: VoiceState) => {
     voiceStateRef.current = next;
@@ -958,7 +1018,12 @@ export default function AssistantPage() {
 
           <div className="flex items-center gap-3">
             {/* Language switcher */}
-            <div className="flex items-center bg-cream/10 rounded-full p-1">
+            <div
+              data-tour="language"
+              className={`flex items-center bg-cream/10 rounded-full p-1 transition-shadow ${
+                tourStep === 0 ? 'ring-2 ring-butter ring-offset-2 ring-offset-terracotta' : ''
+              }`}
+            >
               {LANGUAGES.map((l) => (
                 <button
                   key={l.code}
@@ -991,6 +1056,16 @@ export default function AssistantPage() {
               className="w-9 h-9 rounded-full bg-cream/10 hover:bg-cream/20 flex items-center justify-center transition-colors"
             >
               <RotateCcw size={16} />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTourStep((prev) => (prev === null ? 0 : null))}
+              aria-label="How it works tour"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-cream/10 hover:bg-cream/20 text-xs font-sans text-cream/90 transition-colors"
+            >
+              <HelpCircle size={14} />
+              <span>Tour</span>
             </button>
 
             <button
@@ -1104,7 +1179,12 @@ export default function AssistantPage() {
             className="flex flex-col gap-2"
           >
             <div className="flex items-center gap-3">
-              <div className="relative flex-shrink-0">
+              <div
+                data-tour="mic"
+                className={`relative flex-shrink-0 rounded-full transition-shadow ${
+                  tourStep === 1 ? 'ring-2 ring-butter ring-offset-2 ring-offset-terracotta' : ''
+                }`}
+              >
                 {(voiceState === 'listening' || alwaysOnMic) && (
                   <span
                     className="absolute inset-0 rounded-full bg-cream/35 animate-pulse-ring"
@@ -1178,7 +1258,12 @@ export default function AssistantPage() {
           </div>
 
           {/* Geolocation & Address fallback chips */}
-          <div className="flex flex-wrap items-center gap-2 text-xs font-sans">
+          <div
+            data-tour="location"
+            className={`flex flex-wrap items-center gap-2 text-xs font-sans rounded-xl p-1 transition-shadow ${
+              tourStep === 2 ? 'ring-2 ring-butter ring-offset-2 ring-offset-terracotta' : ''
+            }`}
+          >
             <button
               type="button"
               onClick={handleUseMyLocation}
@@ -1209,7 +1294,12 @@ export default function AssistantPage() {
           </div>
 
           {/* Data source mode: Simulated (default) vs Live Swiggy MCP (search & cart only) */}
-          <div className="bg-chocolate/35 border border-cream/15 rounded-2xl p-3.5 flex flex-col gap-2.5">
+          <div
+            data-tour="datasource"
+            className={`bg-chocolate/35 border border-cream/15 rounded-2xl p-3.5 flex flex-col gap-2.5 transition-shadow ${
+              tourStep === 3 ? 'ring-2 ring-butter ring-offset-2 ring-offset-terracotta' : ''
+            }`}
+          >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[11px] font-sans uppercase tracking-wider text-cream/75">
                 Data source:
@@ -1614,6 +1704,66 @@ export default function AssistantPage() {
           )}
         </section>
       </main>
+
+      {/* Lightweight non-blocking interactive feature tour */}
+      {tourStep !== null && TOUR_STEPS[tourStep] && (
+        <aside
+          role="dialog"
+          aria-label="MealMate quick tour"
+          className="fixed bottom-5 right-5 z-50 w-[min(360px,calc(100vw-2.5rem))] bg-chocolate border-2 border-butter text-cream rounded-2xl p-4 shadow-2xl"
+        >
+          <div className="flex items-start justify-between gap-2 mb-1.5">
+            <span className="text-[10px] font-sans uppercase tracking-widest text-butter font-semibold">
+              Quick Guide · {tourStep + 1} / {TOUR_STEPS.length}
+            </span>
+            <button
+              type="button"
+              onClick={closeTour}
+              aria-label="Close tour"
+              className="text-cream/70 hover:text-cream"
+            >
+              <X size={14} />
+            </button>
+          </div>
+          <h3 className="font-serif text-base font-bold mb-1">
+            {TOUR_STEPS[tourStep].title}
+          </h3>
+          <p className="text-xs font-sans text-cream/85 leading-relaxed mb-3">
+            {TOUR_STEPS[tourStep].body}
+          </p>
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={closeTour}
+              className="text-[11px] font-sans text-cream/70 hover:text-cream underline"
+            >
+              Skip
+            </button>
+            <div className="flex items-center gap-2">
+              {tourStep > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setTourStep((s) => (s !== null ? s - 1 : 0))}
+                  className="px-3 py-1.5 rounded-full border border-cream/30 text-xs font-sans text-cream hover:bg-cream/10"
+                >
+                  Back
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() =>
+                  tourStep < TOUR_STEPS.length - 1
+                    ? setTourStep(tourStep + 1)
+                    : closeTour()
+                }
+                className="px-4 py-1.5 rounded-full bg-butter text-charcoal text-xs font-sans font-semibold hover:opacity-90"
+              >
+                {tourStep < TOUR_STEPS.length - 1 ? 'Next →' : 'Done'}
+              </button>
+            </div>
+          </div>
+        </aside>
+      )}
 
       <footer className="px-6 py-4 text-center border-t border-cream/10">
         <p className="text-xs font-sans text-cream/55">

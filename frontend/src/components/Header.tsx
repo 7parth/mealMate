@@ -67,7 +67,7 @@ export default function Header({ bgIsLight = false, onJumpToProgress }: HeaderPr
           <nav className="hidden md:flex items-center gap-8" aria-label="Main navigation">
             {[
               { label: 'HOME', action: () => jumpTo(0) },
-              { label: 'HOW IT WORKS', action: () => jumpTo(0.42) },
+              { label: 'HOW IT WORKS', action: () => navigate('/assistant?tour=1') },
               { label: 'STORY', action: () => jumpTo(0.74) },
               { label: 'ASSISTANT', action: () => navigate('/assistant') },
             ].map(({ label, action }) => (
