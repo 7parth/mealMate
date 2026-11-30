@@ -143,3 +143,13 @@ async def get_live_cart(
         raise HTTPException(status_code=401, detail=str(exc)) from exc
     except SwiggyToolError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.post("/cart/flush")
+async def flush_live_cart() -> dict[str, Any]:
+    try:
+        return await swiggy_client.call_food_tool("flush_food_cart", {})
+    except SwiggyAuthRequiredError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+    except SwiggyToolError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc

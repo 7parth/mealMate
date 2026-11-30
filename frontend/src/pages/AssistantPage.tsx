@@ -14,8 +14,10 @@ import {
 import {
   addSwiggyMcpCartItem,
   createSession,
+  flushSwiggyMcpCart,
   getHealth,
   getSwiggyMcpAddresses,
+  getSwiggyMcpCart,
   getSwiggyMcpStatus,
   logoutSwiggyMcp,
   searchSwiggyMcpMenu,
@@ -187,7 +189,29 @@ export default function AssistantPage() {
     setLiveCart(null);
   }
 
-  async function handleAddLiveItem(item: SwiggyMcpMenuItem) {
+  // Load existing live Swiggy cart when address is ready
+  useEffect(() => {
+    if (!liveMcpMode || !mcpConnected || !selectedAddressId) return;
+    getSwiggyMcpCart(selectedAddressId)
+      .then((res) => setLiveCart(res.data ?? null))
+      .catch(() => {});
+  }, [liveMcpMode, mcpConnected, selectedAddressId]);
+
+  async function handleClearLiveCart() {
+    setErrorMsg(null);
+    try {
+      await flushSwiggyMcpCart();
+      setLiveCart(null);
+      setMessages((prev) => [
+        ...prev,
+        { role: 'assistant', text: 'Cleared your live Swiggy cart.' },
+      ]);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to clear Swiggy cart');
+    }
+  }
+
+  async function handleAddLiveItem(item: SwiggyMcpMenuItem, quantity = 1) {
     if (!selectedAddressId || !item.restaurant_id || !item.menu_item_id) {
       setErrorMsg('Missing Swiggy address, restaurant ID, or menu item ID.');
       return;
@@ -200,11 +224,20 @@ export default function AssistantPage() {
         restaurantName: item.restaurant_name ?? 'Swiggy Restaurant',
         addressId: selectedAddressId,
         menuItemId: item.menu_item_id,
-        quantity: 1,
+        quantity,
       });
-      setLiveCart(cartRes.data ?? null);
-      const reply = `Added ${item.name} to your live Swiggy cart preview. Checkout remains simulated.`;
+      const updated = cartRes.data ?? null;
+      setLiveCart(updated);
+      const priceText = item.price !== undefined ? ` (₹${item.price})` : '';
+      const totalText =
+        updated?.pricing?.to_pay !== undefined
+          ? ` Cart total: ₹${updated.pricing.to_pay}.`
+          : '';
+      const reply = `Added ${quantity}× ${item.name}${priceText} from ${
+        item.restaurant_name ?? 'Swiggy'
+      } to your cart.${totalText} Checkout remains simulated.`;
       setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
+      void speakReply(reply);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to update Swiggy cart');
     } finally {
@@ -283,15 +316,87 @@ export default function AssistantPage() {
           setErrorMsg('Select a Swiggy delivery address first.');
           return;
         }
-        const liveRes = await searchSwiggyMcpMenu(trimmed, selectedAddressId);
+
+        const lower = trimmed.toLowerCase();
+
+        // 1. Check clear cart command
+        if (/\b(clear|empty|flush)\b.*\bcart\b/.test(lower)) {
+          await handleClearLiveCart();
+          return;
+        }
+
+        // 2. Check ordinal selection from current results (e.g. "first", "option 2", "add 1st")
+        const ordinalPatterns: [RegExp, number][] = [
+          [/\b(first|1st|one|option\s*1)\b/, 0],
+          [/\b(second|2nd|two|option\s*2)\b/, 1],
+          [/\b(third|3rd|three|option\s*3)\b/, 2],
+          [/\b(fourth|4th|four|option\s*4)\b/, 3],
+          [/\b(fifth|5th|five|option\s*5)\b/, 4],
+        ];
+        for (const [pat, idx] of ordinalPatterns) {
+          if (pat.test(lower) && liveResults[idx]) {
+            await handleAddLiveItem(liveResults[idx], 1);
+            return;
+          }
+        }
+
+        // 3. Detect explicit "add <dish> to/in cart" intent
+        const isAddIntent = /\b(add|order|put|get me)\b/i.test(lower);
+        const cleanedQuery = trimmed
+          .replace(/\b(please|can you|i want to|i'd like to|add|order|put|get me)\b/gi, '')
+          .replace(/\b(in|to|into)\s+(my\s+)?cart\b/gi, '')
+          .replace(/^(a|an|the|some)\s+/i, '')
+          .replace(/\s+/g, ' ')
+          .trim();
+
+        const queryToSearch = cleanedQuery || trimmed;
+
+        // If user named a dish already in liveResults with "add ...", add that match directly
+        if (isAddIntent && liveResults.length > 0 && cleanedQuery) {
+          const directMatch = liveResults.find(
+            (r) =>
+              r.name.toLowerCase().includes(cleanedQuery.toLowerCase()) &&
+              r.menu_item_id &&
+              r.restaurant_id
+          );
+          if (directMatch) {
+            await handleAddLiveItem(directMatch, 1);
+            return;
+          }
+        }
+
+        // 4. Search live Swiggy menu
+        const liveRes = await searchSwiggyMcpMenu(queryToSearch, selectedAddressId);
         const items = liveRes.items ?? [];
         setLiveResults(items);
-        const reply =
-          items.length > 0
-            ? `Found ${items.length} live Swiggy menu items for "${trimmed}". Select one to preview in cart (checkout stays simulated).`
-            : `No live Swiggy menu items found for "${trimmed}".`;
+
+        if (items.length === 0) {
+          const reply = `No live Swiggy menu items found for "${queryToSearch}".`;
+          setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
+          void speakReply(reply);
+          return;
+        }
+
+        // If explicit add intent, auto-add the top valid item to live Swiggy cart
+        if (isAddIntent) {
+          const topItem = items.find((i) => i.menu_item_id && i.restaurant_id) ?? items[0];
+          if (topItem.menu_item_id && topItem.restaurant_id) {
+            await handleAddLiveItem(topItem, 1);
+            return;
+          }
+        }
+
+        // Otherwise list top options with product names and prices
+        const summaryLines = items.slice(0, 3).map((item, idx) => {
+          const price = item.price !== undefined ? ` — ₹${item.price}` : '';
+          const rest = item.restaurant_name ? ` (${item.restaurant_name})` : '';
+          return `${idx + 1}. ${item.name}${rest}${price}`;
+        });
+        const reply = `Found ${items.length} Swiggy options for "${queryToSearch}":\n${summaryLines.join(
+          '\n'
+        )}\nSay "first", "second", or click Add to Cart.`;
         setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
-        void speakReply(reply);
+        void speakReply(`Found ${items.length} options for ${queryToSearch}.`);
         return;
       }
 
@@ -665,6 +770,85 @@ export default function AssistantPage() {
           {/* Ranked search results (Live MCP vs Simulated) */}
           {liveMcpMode ? (
             <>
+              {/* Dedicated Live Swiggy Cart Tile */}
+              <div className="bg-cream text-charcoal rounded-2xl p-5 shadow-lg border-2 border-butter">
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <div>
+                    <p className="text-xs font-sans font-semibold uppercase tracking-widest text-terracotta">
+                      YOUR SWIGGY CART (LIVE)
+                    </p>
+                    {liveCart?.restaurant?.name && (
+                      <p className="text-xs font-sans text-charcoal/70 mt-0.5">
+                        {liveCart.restaurant.name}
+                      </p>
+                    )}
+                  </div>
+                  {(liveCart?.items?.length ?? 0) > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => void handleClearLiveCart()}
+                      className="text-[11px] font-sans uppercase tracking-wider text-terracotta hover:underline"
+                    >
+                      Clear cart
+                    </button>
+                  )}
+                </div>
+
+                {liveCart && (liveCart.items?.length ?? 0) > 0 ? (
+                  <>
+                    <div className="flex flex-col gap-2">
+                      {liveCart.items?.map((c, i) => (
+                        <div
+                          key={`${c.menu_item_id}-${i}`}
+                          className="flex items-center justify-between text-sm font-sans py-1.5 border-b border-charcoal/10 last:border-none"
+                        >
+                          <span className="font-medium">
+                            {c.quantity}× {c.name}
+                          </span>
+                          <span className="font-serif font-bold">₹{c.final_price}</span>
+                        </div>
+                      ))}
+                    </div>
+                    {liveCart.pricing && (
+                      <div className="mt-3 pt-3 border-t border-charcoal/15 grid grid-cols-2 gap-y-1 text-xs font-sans text-charcoal/75">
+                        <span>Item total</span>
+                        <span className="text-right">₹{liveCart.pricing.item_total}</span>
+                        <span>Delivery</span>
+                        <span className="text-right">₹{liveCart.pricing.delivery_charge}</span>
+                        <span>Taxes &amp; charges</span>
+                        <span className="text-right">₹{liveCart.pricing.taxes_and_charges}</span>
+                        <span className="font-bold text-charcoal pt-1">To pay</span>
+                        <span className="text-right font-serif font-bold text-base text-charcoal pt-1">
+                          ₹{liveCart.pricing.to_pay}
+                        </span>
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const demoNum = Math.floor(100000 + Math.random() * 900000);
+                        setOrderId(demoNum);
+                        setMessages((prev) => [
+                          ...prev,
+                          {
+                            role: 'assistant',
+                            text: `Simulated Demo Order #${demoNum} created from your live Swiggy cart preview. No real order was placed.`,
+                          },
+                        ]);
+                      }}
+                      className="mt-4 w-full bg-lettuce text-cream font-sans text-xs font-semibold uppercase tracking-widest py-3 rounded-full hover:opacity-90 transition-opacity"
+                    >
+                      SIMULATE DEMO CHECKOUT (NO REAL ORDER)
+                    </button>
+                  </>
+                ) : (
+                  <p className="text-xs font-sans text-charcoal/65">
+                    Your Swiggy cart is empty. Search for a dish or say &ldquo;add veg
+                    biryani in my cart&rdquo;.
+                  </p>
+                )}
+              </div>
+
               {liveResults.length > 0 ? (
                 <div className="flex flex-col gap-3">
                   <div className="flex items-center justify-between">
@@ -685,7 +869,7 @@ export default function AssistantPage() {
                         <div>
                           <div className="flex items-center gap-2 mb-1">
                             <span className="text-[10px] font-sans uppercase tracking-widest px-2 py-0.5 rounded-full bg-butter/40 text-charcoal font-semibold">
-                              LIVE SWIGGY
+                              LIVE SWIGGY #{idx + 1}
                             </span>
                             {item.isVeg !== undefined && (
                               <span className="text-[10px] font-sans uppercase tracking-wider text-charcoal/70">
@@ -724,60 +908,9 @@ export default function AssistantPage() {
                   </p>
                   <p className="text-sm font-sans text-cream/80">
                     Connect your Swiggy account via OAuth, pick a saved address, and search
-                    for a dish to see live Swiggy menu results. Checkout remains simulated.
+                    for a dish or say &ldquo;add veg biryani in my cart&rdquo;. Checkout
+                    remains simulated.
                   </p>
-                </div>
-              )}
-
-              {liveCart && (liveCart.items?.length ?? 0) > 0 && (
-                <div className="bg-cream text-charcoal rounded-2xl p-5 shadow-lg">
-                  <p className="text-xs font-sans font-semibold uppercase tracking-widest text-terracotta mb-3">
-                    LIVE SWIGGY CART PREVIEW ({liveCart.restaurant?.name ?? 'Swiggy'})
-                  </p>
-                  <div className="flex flex-col gap-2">
-                    {liveCart.items?.map((c, i) => (
-                      <div
-                        key={`${c.menu_item_id}-${i}`}
-                        className="flex items-center justify-between text-sm font-sans py-1.5 border-b border-charcoal/10 last:border-none"
-                      >
-                        <span>
-                          {c.quantity}× {c.name}
-                        </span>
-                        <span className="font-serif font-bold">₹{c.final_price}</span>
-                      </div>
-                    ))}
-                  </div>
-                  {liveCart.pricing && (
-                    <div className="mt-3 pt-3 border-t border-charcoal/15 grid grid-cols-2 gap-y-1 text-xs font-sans text-charcoal/75">
-                      <span>Item total</span>
-                      <span className="text-right">₹{liveCart.pricing.item_total}</span>
-                      <span>Delivery</span>
-                      <span className="text-right">₹{liveCart.pricing.delivery_charge}</span>
-                      <span>Taxes &amp; charges</span>
-                      <span className="text-right">₹{liveCart.pricing.taxes_and_charges}</span>
-                      <span className="font-bold text-charcoal">To pay</span>
-                      <span className="text-right font-serif font-bold text-base text-charcoal">
-                        ₹{liveCart.pricing.to_pay}
-                      </span>
-                    </div>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const demoNum = Math.floor(100000 + Math.random() * 900000);
-                      setOrderId(demoNum);
-                      setMessages((prev) => [
-                        ...prev,
-                        {
-                          role: 'assistant',
-                          text: `Simulated Demo Order #${demoNum} created from your live Swiggy cart preview. No real order was placed.`,
-                        },
-                      ]);
-                    }}
-                    className="mt-4 w-full bg-lettuce text-cream font-sans text-xs font-semibold uppercase tracking-widest py-3 rounded-full hover:opacity-90 transition-opacity"
-                  >
-                    SIMULATE DEMO CHECKOUT (NO REAL ORDER)
-                  </button>
                 </div>
               )}
             </>

@@ -119,3 +119,13 @@ export function addSwiggyMcpCartItem(params: {
     }),
   });
 }
+
+export function getSwiggyMcpCart(addressId: string): Promise<SwiggyMcpCartResponse> {
+  return requestJson<SwiggyMcpCartResponse>(
+    `/swiggy-mcp/cart?address_id=${encodeURIComponent(addressId)}`
+  );
+}
+
+export function flushSwiggyMcpCart(): Promise<unknown> {
+  return requestJson('/swiggy-mcp/cart/flush', { method: 'POST' });
+}
