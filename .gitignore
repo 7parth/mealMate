@@ -1,8 +1,37 @@
-node_modules/
-dist/
+# Environment
 .env
 .env.local
+*.env
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+dist/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+
+# Node
+node_modules/
+.next/
+out/
+build/
 storage/
 *.log
+
+# macOS
 .DS_Store
-__pycache__/
+
+# Docker volumes (if mapped locally)
+postgres-data/
+
+# IDE
+.idea/
+.vscode/
+*.swp

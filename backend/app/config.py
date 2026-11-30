@@ -1,0 +1,35 @@
+"""Central configuration loaded from environment variables."""
+
+import os
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Walk up from this file (app/config.py) to find the .env at the project root
+# or the backend directory — whichever exists first.
+_here = os.path.dirname(__file__)
+_env_candidates = [
+    os.path.join(_here, "..", "..", ".env"),   # project root  (WhisperFlow/.env)
+    os.path.join(_here, "..", ".env"),          # backend root  (backend/.env)
+    ".env",                                     # cwd fallback
+]
+_env_file = next((p for p in _env_candidates if os.path.isfile(p)), ".env")
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=_env_file, extra="ignore")
+
+    # Database
+    database_url: str = "postgresql://mealmate:changeme@localhost:5432/mealmate"
+
+    # LLM
+    llm_provider: str = "none"  # openai | anthropic | gemini | sarvam | none
+    openai_api_key: str = ""
+    anthropic_api_key: str = ""
+    gemini_api_key: str = ""
+    sarvam_api_key: str = ""
+
+    # App
+    secret_key: str = "dev-secret-change-me"
+    backend_port: int = 8000
+
+
+settings = Settings()

@@ -1,0 +1,322 @@
+"""Price engine for MealMate AI.
+
+RULE: Only this module does price arithmetic. The LLM never touches numbers.
+
+Formula (all values in integer paise):
+    total = (item_price × quantity) + delivery_fee + platform_fee
+            + packaging_fee + tax - coupon_discount
+
+Tax is stored pre-computed per listing (5% GST on item_price × 1 unit).
+For quantity > 1 we scale tax proportionally.
+
+Ranking: cheapest total first, then shortest delivery time, then highest rating.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Optional
+
+from sqlalchemy.orm import Session
+
+from app.db.models import Dish, DietType, Platform, PlatformListing, Restaurant, SpiceLevel
+
+
+# ── Value objects ──────────────────────────────────────────────────────────────
+
+@dataclass(frozen=True)
+class PriceBreakdown:
+    """Immutable price breakdown for one listing at a given quantity."""
+    listing_id: int
+    platform: Platform
+    dish_id: int
+    dish_name: str
+    restaurant_id: int
+    restaurant_name: str
+    quantity: int
+    diet_type: DietType
+    spice_level: SpiceLevel
+    delivery_time_minutes: int
+    rating_tenths: int           # e.g. 44 means 4.4 stars
+
+    # All money in paise
+    item_price_paise: int        # per-unit price
+    items_total_paise: int       # item_price × quantity
+    delivery_fee_paise: int
+    platform_fee_paise: int
+    packaging_fee_paise: int
+    tax_paise: int               # scaled by quantity
+    coupon_discount_paise: int
+    grand_total_paise: int
+
+    @property
+    def rating(self) -> float:
+        return self.rating_tenths / 10
+
+    def to_rupees(self) -> dict:
+        """Return a human-readable dict with values in rupees (float)."""
+        def r(p: int) -> float:
+            return round(p / 100, 2)
+        return {
+            "platform": self.platform.value,
+            "dish": self.dish_name,
+            "restaurant": self.restaurant_name,
+            "quantity": self.quantity,
+            "item_price": r(self.item_price_paise),
+            "items_total": r(self.items_total_paise),
+            "delivery_fee": r(self.delivery_fee_paise),
+            "platform_fee": r(self.platform_fee_paise),
+            "packaging_fee": r(self.packaging_fee_paise),
+            "tax": r(self.tax_paise),
+            "coupon_discount": r(self.coupon_discount_paise),
+            "grand_total": r(self.grand_total_paise),
+            "delivery_time_minutes": self.delivery_time_minutes,
+            "rating": self.rating,
+        }
+
+
+@dataclass
+class SearchRequest:
+    """Everything the agent has collected so far for a single-item search."""
+    dish_query: str                          # free-text name from user
+    quantity: int = 1
+    address: Optional[str] = None           # required before ranking
+    budget_paise: Optional[int] = None      # None = no limit
+    prefer_veg: Optional[bool] = None       # None = no preference
+    max_spice: Optional[SpiceLevel] = None  # None = no limit
+    excluded_platforms: list[Platform] = field(default_factory=list)
+
+
+# ── Core calculation ───────────────────────────────────────────────────────────
+
+def calculate_total(listing: PlatformListing, quantity: int) -> PriceBreakdown:
+    """
+    Compute the full price breakdown for one listing at the given quantity.
+
+    Tax stored in the DB is for 1 unit.  We scale it linearly for quantity > 1.
+    Delivery fee, platform fee, packaging, and coupon are order-level (not per
+    unit) so they are NOT multiplied by quantity.
+    """
+    if quantity < 1:
+        raise ValueError(f"quantity must be >= 1, got {quantity}")
+
+    dish: Dish = listing.dish
+    restaurant: Restaurant = dish.restaurant
+
+    items_total = listing.item_price_paise * quantity
+    tax_scaled = listing.tax_paise * quantity   # proportional scale
+
+    grand_total = (
+        items_total
+        + listing.delivery_fee_paise
+        + listing.platform_fee_paise
+        + listing.packaging_fee_paise
+        + tax_scaled
+        - listing.coupon_discount_paise
+    )
+
+    # Grand total must never go below items_total (coupon can't exceed fees)
+    grand_total = max(grand_total, items_total)
+
+    return PriceBreakdown(
+        listing_id=listing.id,
+        platform=listing.platform,
+        dish_id=dish.id,
+        dish_name=dish.name,
+        restaurant_id=restaurant.id,
+        restaurant_name=restaurant.name,
+        quantity=quantity,
+        diet_type=dish.diet_type,
+        spice_level=dish.spice_level,
+        delivery_time_minutes=listing.delivery_time_minutes,
+        rating_tenths=restaurant.rating_tenths,
+        item_price_paise=listing.item_price_paise,
+        items_total_paise=items_total,
+        delivery_fee_paise=listing.delivery_fee_paise,
+        platform_fee_paise=listing.platform_fee_paise,
+        packaging_fee_paise=listing.packaging_fee_paise,
+        tax_paise=tax_scaled,
+        coupon_discount_paise=listing.coupon_discount_paise,
+        grand_total_paise=grand_total,
+    )
+
+
+# ── Search + rank ──────────────────────────────────────────────────────────────
+
+def _matches_filters(bp: PriceBreakdown, req: SearchRequest) -> bool:
+    """Return True if the breakdown satisfies all user filters."""
+    if req.prefer_veg is True and bp.diet_type != DietType.veg:
+        return False
+    if req.prefer_veg is False and bp.diet_type != DietType.non_veg:
+        return False
+    if req.max_spice is not None:
+        spice_order = [SpiceLevel.mild, SpiceLevel.medium, SpiceLevel.hot, SpiceLevel.very_hot]
+        if spice_order.index(bp.spice_level) > spice_order.index(req.max_spice):
+            return False
+    if bp.platform in req.excluded_platforms:
+        return False
+    return True
+
+
+def _dish_name_matches(dish_name: str, query: str) -> bool:
+    """Case-insensitive substring match — no fuzzy logic, no LLM."""
+    return query.strip().lower() in dish_name.strip().lower()
+
+
+def search_and_rank(
+    req: SearchRequest,
+    db: Session,
+    available_platforms: Optional[list[Platform]] = None,
+) -> tuple[list[PriceBreakdown], list[PriceBreakdown]]:
+    """
+    Search for dishes matching req.dish_query, compute totals, apply filters,
+    and rank results.
+
+    Args:
+        req: SearchRequest with dish name, quantity, filters.
+        db: SQLAlchemy session.
+        available_platforms: Which platforms are up. None means both.
+
+    Returns:
+        (within_budget, over_budget)
+        - within_budget: up to 3 results sorted by (total, time, -rating)
+        - over_budget: sorted by same key; non-empty only when within_budget
+          is empty and a budget was set — to offer "closest option"
+
+    Raises:
+        ValueError if address is missing (required before ranking per spec).
+    """
+    if not req.address:
+        raise ValueError("address is required before ranking")
+
+    if available_platforms is None:
+        available_platforms = [Platform.swiggy, Platform.zomato]
+
+    # Fetch all matching listings in one query with eager-loaded relationships
+    # (avoids N+1 round trips to Neon which adds ~80ms per lazy load)
+    from sqlalchemy.orm import joinedload as _joinedload
+    listings = (
+        db.query(PlatformListing)
+        .options(
+            _joinedload(PlatformListing.dish).joinedload(Dish.restaurant)
+        )
+        .join(PlatformListing.dish)
+        .join(Dish.restaurant)
+        .filter(
+            PlatformListing.is_available.is_(True),
+            Dish.is_available.is_(True),
+            PlatformListing.platform.in_(available_platforms),
+        )
+        .all()
+    )
+
+    # Filter by dish name match
+    matching = [
+        lst for lst in listings
+        if _dish_name_matches(lst.dish.name, req.dish_query)
+    ]
+
+    # Compute totals
+    breakdowns = [calculate_total(lst, req.quantity) for lst in matching]
+
+    # Apply preference filters
+    breakdowns = [bp for bp in breakdowns if _matches_filters(bp, req)]
+
+    # Sort: cheapest → fastest → highest rated
+    breakdowns.sort(key=lambda bp: (bp.grand_total_paise, bp.delivery_time_minutes, -bp.rating_tenths))
+
+    if req.budget_paise is None:
+        return breakdowns[:3], []
+
+    within = [bp for bp in breakdowns if bp.grand_total_paise <= req.budget_paise]
+    over = [bp for bp in breakdowns if bp.grand_total_paise > req.budget_paise]
+
+    if within:
+        return within[:3], []
+
+    # None within budget — return the cheapest option as a "closest" suggestion
+    return [], over[:1]
+
+
+# ── Group order helpers ────────────────────────────────────────────────────────
+
+@dataclass
+class GroupMemberOrder:
+    person_name: str
+    breakdown: PriceBreakdown
+
+
+@dataclass
+class GroupOrderSummary:
+    members: list[GroupMemberOrder]
+    platform: Platform
+
+    # Totals in paise
+    items_total_paise: int
+    shared_delivery_fee_paise: int
+    shared_platform_fee_paise: int
+    shared_packaging_fee_paise: int
+    shared_tax_paise: int
+    shared_discount_paise: int
+    grand_total_paise: int
+    per_person_fee_share_paise: int   # (all fees − discounts) / n members
+
+
+def calculate_group_order(members: list[GroupMemberOrder]) -> GroupOrderSummary:
+    """
+    Merge multiple single-item breakdowns into one group order.
+
+    Rules (from spec):
+    - All members must be on the same platform.
+    - Items are summed.
+    - Fees (delivery, platform, packaging) are taken from the first item
+      (they're order-level, not per-item) and split equally per person.
+    - Tax scales with items (already in each breakdown).
+    - Coupons: take the largest single coupon across all items.
+    - Per-person share = (all fees + taxes − coupon) / n, rounded up.
+    """
+    if not members:
+        raise ValueError("group order must have at least one member")
+
+    platforms = {m.breakdown.platform for m in members}
+    if len(platforms) > 1:
+        raise ValueError(
+            f"all group members must be on the same platform, got {platforms}"
+        )
+
+    platform = members[0].breakdown.platform
+    n = len(members)
+
+    items_total = sum(m.breakdown.items_total_paise for m in members)
+    tax_total = sum(m.breakdown.tax_paise for m in members)
+
+    # Order-level fees come from first item (they don't multiply per member)
+    first = members[0].breakdown
+    delivery = first.delivery_fee_paise
+    platform_fee = first.platform_fee_paise
+    packaging = first.packaging_fee_paise
+
+    # Best coupon across all items
+    best_coupon = max(m.breakdown.coupon_discount_paise for m in members)
+
+    grand_total = (
+        items_total + delivery + platform_fee + packaging + tax_total - best_coupon
+    )
+    grand_total = max(grand_total, items_total)
+
+    fees_only = delivery + platform_fee + packaging + tax_total - best_coupon
+    # ceil division so total is never under-collected
+    per_person = -(-fees_only // n)   # integer ceiling
+
+    return GroupOrderSummary(
+        members=members,
+        platform=platform,
+        items_total_paise=items_total,
+        shared_delivery_fee_paise=delivery,
+        shared_platform_fee_paise=platform_fee,
+        shared_packaging_fee_paise=packaging,
+        shared_tax_paise=tax_total,
+        shared_discount_paise=best_coupon,
+        grand_total_paise=grand_total,
+        per_person_fee_share_paise=per_person,
+    )
