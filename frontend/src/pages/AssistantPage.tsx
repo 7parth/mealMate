@@ -117,6 +117,11 @@ export default function AssistantPage() {
   const lastSpokenTextRef = useRef<string>('');
   const ttsStartedAtRef = useRef<number>(0);
   const voicesRef = useRef<SpeechSynthesisVoice[]>([]);
+  const alwaysOnMicRef = useRef<boolean>(false);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const vadIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const restartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [language, setLanguage] = useState<AppLanguage>('en-IN');
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -128,6 +133,7 @@ export default function AssistantPage() {
   const [interimTranscript, setInterimTranscript] = useState('');
   const [voiceState, setVoiceState] = useState<VoiceState>('idle');
   const voiceStateRef = useRef<VoiceState>('idle');
+  const [alwaysOnMic, setAlwaysOnMic] = useState(false);
   const [muted, setMuted] = useState(false);
   const mutedRef = useRef(false);
   const [downPlatform, setDownPlatform] = useState<'swiggy' | null>(null);
@@ -179,7 +185,26 @@ export default function AssistantPage() {
     }
   }, []);
 
+  const stopVadMonitor = useCallback(() => {
+    if (vadIntervalRef.current) {
+      clearInterval(vadIntervalRef.current);
+      vadIntervalRef.current = null;
+    }
+    if (audioCtxRef.current) {
+      audioCtxRef.current.close().catch(() => {});
+      audioCtxRef.current = null;
+    }
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+      mediaStreamRef.current = null;
+    }
+  }, []);
+
   const stopRecognition = useCallback(() => {
+    if (restartTimerRef.current) {
+      clearTimeout(restartTimerRef.current);
+      restartTimerRef.current = null;
+    }
     if (silenceTimerRef.current) {
       clearTimeout(silenceTimerRef.current);
       silenceTimerRef.current = null;
@@ -202,11 +227,13 @@ export default function AssistantPage() {
   // Cleanup on unmount
   useEffect(() => {
     return () => {
+      alwaysOnMicRef.current = false;
       chatAbortRef.current?.abort();
       stopTTS();
       stopRecognition();
+      stopVadMonitor();
     };
-  }, [stopTTS, stopRecognition]);
+  }, [stopTTS, stopRecognition, stopVadMonitor]);
 
   // Live Swiggy MCP mode (search & cart only; checkout remains simulated)
   const [liveMcpMode, setLiveMcpMode] = useState(false);
@@ -246,8 +273,11 @@ export default function AssistantPage() {
   // Initialize health check + session on mount or language change
   useEffect(() => {
     let cancelled = false;
+    alwaysOnMicRef.current = false;
+    setAlwaysOnMic(false);
     stopTTS();
     stopRecognition();
+    stopVadMonitor();
     chatAbortRef.current?.abort();
     updateVoiceState('idle');
 
@@ -299,7 +329,7 @@ export default function AssistantPage() {
     const clean = text.trim();
     if (mutedRef.current || !clean) {
       if (voiceStateRef.current === 'thinking' || voiceStateRef.current === 'speaking') {
-        updateVoiceState('idle');
+        updateVoiceState(alwaysOnMicRef.current ? 'listening' : 'idle');
       }
       return;
     }
@@ -314,7 +344,7 @@ export default function AssistantPage() {
 
     const finishSpeaking = () => {
       if (ttsSessionRef.current === mySession && voiceStateRef.current === 'speaking') {
-        updateVoiceState('idle');
+        updateVoiceState(alwaysOnMicRef.current ? 'listening' : 'idle');
       }
     };
 
@@ -355,13 +385,26 @@ export default function AssistantPage() {
     }
   }
 
-  // ── Voice helpers ──────────────────────────────────────────────────────────
+  // ── Voice helpers (ChatGPT-style always-open mic + VAD + barge-in) ─────────
+
+  const triggerVoiceBargeIn = useCallback(() => {
+    // Note: headphones give the best barge-in result by preventing speaker-to-mic echo.
+    if (voiceStateRef.current === 'speaking' || voiceStateRef.current === 'thinking') {
+      chatAbortRef.current?.abort();
+      chatAbortRef.current = null;
+      stopTTS();
+      updateVoiceState('listening');
+    }
+  }, [stopTTS, updateVoiceState]);
 
   function handleStopControl() {
+    alwaysOnMicRef.current = false;
+    setAlwaysOnMic(false);
     chatAbortRef.current?.abort();
     chatAbortRef.current = null;
     stopTTS();
     stopRecognition();
+    stopVadMonitor();
     updateVoiceState('idle');
   }
 
@@ -372,7 +415,7 @@ export default function AssistantPage() {
     if (next) {
       stopTTS();
       if (voiceStateRef.current === 'speaking') {
-        updateVoiceState('idle');
+        updateVoiceState(alwaysOnMicRef.current ? 'listening' : 'idle');
       }
     }
   }
@@ -398,23 +441,70 @@ export default function AssistantPage() {
     );
   }
 
-  function handleMicPress() {
-    if (voiceStateRef.current === 'listening') {
-      stopRecognition();
-      updateVoiceState('idle');
-      return;
-    }
+  const startVadMonitor = useCallback(async () => {
+    if (mediaStreamRef.current || !navigator.mediaDevices?.getUserMedia) return;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
+      if (!alwaysOnMicRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      mediaStreamRef.current = stream;
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const ctx = new AudioCtx();
+      audioCtxRef.current = ctx;
+      const source = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 512;
+      source.connect(analyser);
 
-    // Barge-in: immediately interrupt TTS / in-flight chat and start listening
-    // Note: headphones give the best barge-in result by preventing speaker-to-mic echo.
-    if (voiceStateRef.current === 'speaking' || voiceStateRef.current === 'thinking') {
-      chatAbortRef.current?.abort();
-      chatAbortRef.current = null;
-      stopTTS();
-    }
+      const data = new Float32Array(analyser.fftSize);
+      let hotFrames = 0;
 
+      vadIntervalRef.current = setInterval(() => {
+        if (!alwaysOnMicRef.current) return;
+        // Only barge-in via VAD when assistant is speaking (outside 300ms echo guard)
+        if (voiceStateRef.current !== 'speaking') {
+          hotFrames = 0;
+          return;
+        }
+        if (Date.now() - ttsStartedAtRef.current < 300) {
+          hotFrames = 0;
+          return;
+        }
+        analyser.getFloatTimeDomainData(data);
+        let sum = 0;
+        for (let i = 0; i < data.length; i++) {
+          sum += data[i] * data[i];
+        }
+        const rms = Math.sqrt(sum / data.length);
+        if (rms > 0.045) {
+          hotFrames += 1;
+          if (hotFrames >= 2) {
+            hotFrames = 0;
+            triggerVoiceBargeIn();
+          }
+        } else {
+          hotFrames = 0;
+        }
+      }, 60);
+    } catch {
+      // Fall back silently to SpeechRecognition-only barge-in if getUserMedia fails
+    }
+  }, [triggerVoiceBargeIn]);
+
+  const startContinuousRecognition = useCallback(() => {
+    if (!alwaysOnMicRef.current) return;
     const SR = getSpeechRecognitionCtor();
     if (!SR) {
+      alwaysOnMicRef.current = false;
+      setAlwaysOnMic(false);
       setErrorMsg('Voice recognition is unsupported in this browser. Please type your request below.');
       updateVoiceState('idle');
       return;
@@ -428,9 +518,16 @@ export default function AssistantPage() {
     recognitionRef.current = r;
 
     let handled = false;
-    setErrorMsg(null);
-    setInterimTranscript('');
-    updateVoiceState('listening');
+
+    const scheduleRestart = (delayMs = 150) => {
+      if (!alwaysOnMicRef.current) return;
+      if (restartTimerRef.current) clearTimeout(restartTimerRef.current);
+      restartTimerRef.current = setTimeout(() => {
+        if (alwaysOnMicRef.current) {
+          startContinuousRecognition();
+        }
+      }, delayMs);
+    };
 
     const commitTranscript = (raw: string) => {
       if (handled) return;
@@ -441,7 +538,11 @@ export default function AssistantPage() {
       }
       if (cleaned.length < 2) {
         setInterimTranscript('');
-        updateVoiceState('idle');
+        if (alwaysOnMicRef.current && voiceStateRef.current === 'listening') {
+          scheduleRestart(120);
+        } else {
+          updateVoiceState('idle');
+        }
         return;
       }
       handled = true;
@@ -453,6 +554,8 @@ export default function AssistantPage() {
       setInterimTranscript('');
       setInputValue('');
       void submitMessage(cleaned);
+      // Keep mic open for voice barge-in during thinking/speaking
+      scheduleRestart(250);
     };
 
     r.onresult = (e: SpeechRecognitionEvent) => {
@@ -465,6 +568,11 @@ export default function AssistantPage() {
       const normSpoken = lastSpokenTextRef.current.trim().toLowerCase();
       if (normInterim && normSpoken && (normSpoken === normInterim || (normInterim.length > 6 && normSpoken.includes(normInterim)))) {
         return;
+      }
+
+      // If user starts speaking while assistant is speaking/thinking, interrupt immediately!
+      if (voiceStateRef.current === 'speaking' || voiceStateRef.current === 'thinking') {
+        triggerVoiceBargeIn();
       }
 
       setInterimTranscript(interim);
@@ -482,6 +590,14 @@ export default function AssistantPage() {
       if (handled) return;
       handled = true;
       stopRecognition();
+      // In always-on mode, no-speech and aborted are normal idle pauses — silently keep listening
+      if (alwaysOnMicRef.current && (e.error === 'no-speech' || e.error === 'aborted')) {
+        scheduleRestart(180);
+        return;
+      }
+      alwaysOnMicRef.current = false;
+      setAlwaysOnMic(false);
+      stopVadMonitor();
       updateVoiceState('idle');
       const errMap: Record<string, string> = {
         'not-allowed': 'Microphone permission was denied. Please allow mic access or type your request.',
@@ -491,10 +607,13 @@ export default function AssistantPage() {
       };
       setErrorMsg(errMap[e.error] ?? `Voice input error (${e.error || 'unknown'}). Please type your request.`);
     };
+
     r.onend = () => {
       if (!handled) {
         recognitionRef.current = null;
-        if (voiceStateRef.current === 'listening') {
+        if (alwaysOnMicRef.current) {
+          scheduleRestart(150);
+        } else if (voiceStateRef.current === 'listening') {
           updateVoiceState('idle');
         }
       }
@@ -503,10 +622,37 @@ export default function AssistantPage() {
     try {
       r.start();
     } catch {
-      stopRecognition();
-      updateVoiceState('idle');
-      setErrorMsg('Could not start microphone. Please try again or type below.');
+      if (alwaysOnMicRef.current) {
+        scheduleRestart(300);
+      } else {
+        stopRecognition();
+        updateVoiceState('idle');
+        setErrorMsg('Could not start microphone. Please try again or type below.');
+      }
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [language, stopRecognition, stopVadMonitor, triggerVoiceBargeIn, updateVoiceState]);
+
+  function handleMicPress() {
+    if (alwaysOnMicRef.current) {
+      // Turn off always-open voice mode
+      handleStopControl();
+      return;
+    }
+
+    const SR = getSpeechRecognitionCtor();
+    if (!SR) {
+      setErrorMsg('Voice recognition is unsupported in this browser. Please type your request below.');
+      return;
+    }
+
+    // Turn on always-open hands-free voice mode (ChatGPT Voice style)
+    setErrorMsg(null);
+    alwaysOnMicRef.current = true;
+    setAlwaysOnMic(true);
+    updateVoiceState('listening');
+    void startVadMonitor();
+    startContinuousRecognition();
   }
 
   // ── Live MCP helpers ────────────────────────────────────────────────────────
@@ -724,7 +870,7 @@ export default function AssistantPage() {
       if (chatAbortRef.current === controller) {
         chatAbortRef.current = null;
         if (!spoke && voiceStateRef.current === 'thinking') {
-          updateVoiceState('idle');
+          updateVoiceState(alwaysOnMicRef.current ? 'listening' : 'idle');
         }
       }
     }
@@ -890,9 +1036,13 @@ export default function AssistantPage() {
                 <span className="w-2 h-2 rounded-full bg-butter animate-pulse" />
                 <span>
                   {voiceState === 'speaking'
-                    ? 'Speaking... (tap mic or speak to interrupt)'
+                    ? alwaysOnMic
+                      ? 'Speaking... (mic open — speak anytime to interrupt)'
+                      : 'Speaking... (tap mic or speak to interrupt)'
                     : voiceState === 'thinking'
                     ? 'Thinking...'
+                    : alwaysOnMic
+                    ? 'Hands-free mic open — speak naturally'
                     : 'Listening...'}
                 </span>
               </div>
@@ -954,7 +1104,7 @@ export default function AssistantPage() {
           >
             <div className="flex items-center gap-3">
               <div className="relative flex-shrink-0">
-                {voiceState === 'listening' && (
+                {(voiceState === 'listening' || alwaysOnMic) && (
                   <span
                     className="absolute inset-0 rounded-full bg-cream/35 animate-pulse-ring"
                     aria-hidden="true"
@@ -963,11 +1113,11 @@ export default function AssistantPage() {
                 <button
                   type="button"
                   onClick={handleMicPress}
-                  aria-label={micLabel}
-                  aria-pressed={voiceState === 'listening'}
+                  aria-label={alwaysOnMic ? 'Turn off always-open voice mode' : micLabel}
+                  aria-pressed={alwaysOnMic}
                   className={`relative z-10 w-12 h-12 rounded-full flex items-center justify-center transition-colors ${micClass}`}
                 >
-                  {micIcon}
+                  {alwaysOnMic ? <MicOff size={20} /> : micIcon}
                 </button>
               </div>
 
@@ -995,9 +1145,15 @@ export default function AssistantPage() {
               {voiceState === 'listening'
                 ? interimTranscript
                   ? `Hearing: "${interimTranscript}"`
+                  : alwaysOnMic
+                  ? 'Hands-free mic open — speak naturally (auto-sends after pause)'
                   : 'Listening... speak naturally (auto-sends after pause)'
                 : voiceState === 'speaking'
-                ? 'Speaking... tap mic to interrupt'
+                ? alwaysOnMic
+                  ? 'Speaking... speak anytime to interrupt'
+                  : 'Speaking... tap mic to interrupt'
+                : alwaysOnMic
+                ? 'Hands-free mic open'
                 : ''}
             </div>
           </form>
