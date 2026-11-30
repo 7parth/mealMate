@@ -5,9 +5,9 @@ import {
   ChevronDown,
   ChevronUp,
   HelpCircle,
+  Loader2,
   MapPin,
   Mic,
-  MicOff,
   RotateCcw,
   Send,
   Square,
@@ -324,7 +324,13 @@ export default function AssistantPage() {
     };
   }, []);
 
+  const ttsSafetyTimerRef = useRef<number | null>(null);
+
   const stopTTS = useCallback(() => {
+    if (ttsSafetyTimerRef.current) {
+      clearTimeout(ttsSafetyTimerRef.current);
+      ttsSafetyTimerRef.current = null;
+    }
     ttsSessionRef.current += 1;
     ttsAbortRef.current?.abort();
     ttsAbortRef.current = null;
@@ -535,10 +541,17 @@ export default function AssistantPage() {
     updateVoiceState('speaking');
 
     const finishSpeaking = () => {
+      if (ttsSafetyTimerRef.current) {
+        clearTimeout(ttsSafetyTimerRef.current);
+        ttsSafetyTimerRef.current = null;
+      }
       if (ttsSessionRef.current === mySession && voiceStateRef.current === 'speaking') {
         updateVoiceState(alwaysOnMicRef.current ? 'listening' : 'idle');
       }
     };
+
+    const safetyMs = Math.max(3000, clean.length * 90 + 3000);
+    ttsSafetyTimerRef.current = window.setTimeout(finishSpeaking, safetyMs);
 
     const blob = await speakWithSarvam(clean, activeLang, controller.signal);
     if (ttsSessionRef.current !== mySession || controller.signal.aborted) return;
@@ -1267,10 +1280,10 @@ export default function AssistantPage() {
   }[voiceState];
 
   const micIcon =
-    voiceState === 'listening' ? (
-      <MicOff size={20} />
-    ) : voiceState === 'speaking' || voiceState === 'thinking' ? (
-      <Mic size={20} />
+    voiceState === 'thinking' ? (
+      <Loader2 size={20} className="animate-spin" />
+    ) : voiceState === 'speaking' ? (
+      <Volume2 size={20} />
     ) : (
       <Mic size={20} />
     );
@@ -1512,7 +1525,7 @@ export default function AssistantPage() {
                 data-tour="mic"
                 className="relative flex-shrink-0 rounded-full"
               >
-                {(voiceState === 'listening' || alwaysOnMic) && (
+                {(voiceState === 'listening') && (
                   <span
                     className="absolute inset-0 rounded-full bg-cream/35 animate-pulse-ring"
                     aria-hidden="true"
@@ -1525,7 +1538,7 @@ export default function AssistantPage() {
                   aria-pressed={alwaysOnMic}
                   className={`relative z-10 w-12 h-12 rounded-full flex items-center justify-center transition-colors ${micClass}`}
                 >
-                  {alwaysOnMic ? <MicOff size={20} /> : micIcon}
+                  {micIcon}
                 </button>
               </div>
               <span
@@ -1562,11 +1575,7 @@ export default function AssistantPage() {
                   : alwaysOnMic
                   ? 'Hands-free mic open — speak naturally (auto-sends after pause)'
                   : 'Listening... speak naturally (auto-sends after pause)'
-                : voiceState === 'speaking'
-                ? alwaysOnMic
-                  ? 'Speaking... speak anytime to interrupt'
-                  : 'Speaking... tap mic to interrupt'
-                : alwaysOnMic
+                : voiceState === 'idle' && alwaysOnMic
                 ? 'Hands-free mic open'
                 : ''}
             </div>
