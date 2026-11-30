@@ -77,6 +77,7 @@ def default_state(session_id: Optional[str] = None, language: str = "en-IN") -> 
         group_members=[],
         current_group_member_index=0,
         unclear_count=0,
+        pending_question=None,
         response_text="",
         order_placed=False,
         order_id=None,

@@ -74,6 +74,8 @@ class ConversationState(TypedDict):
 
     # Silence / retry tracking
     unclear_count: int                        # consecutive unclear turns
+    # Pending question awaiting an answer: {"type": "address"|"confirm"|"quantity", "resume_intent": str, ...}
+    pending_question: Optional[dict]
 
     # Final response to send back to the user
     response_text: str

@@ -78,10 +78,12 @@ def chat_turn(
         if db_session.status == SessionStatus.cancelled:
             raise HTTPException(status_code=400, detail="Session is cancelled")
 
-    # Rehydrate state
+    # Rehydrate state (merge with default_state so new keys never KeyError)
     if db_session.state_json:
         raw = json.loads(db_session.state_json)
-        state = ConversationState(**raw)
+        base = dict(default_state(session_id=sid, language=body.language or db_session.language))
+        base.update(raw)
+        state = ConversationState(**base)
     else:
         state = default_state(session_id=sid, language=body.language or db_session.language)
 
