@@ -4,17 +4,18 @@ export default {
   theme: {
     extend: {
       colors: {
-        terracotta: '#B85116',
-        cream: '#F5F0DF',
-        charcoal: '#171411',
-        chocolate: '#321A12',
-        butter: '#E9B949',
-        tomato: '#B8412D',
-        lettuce: '#5D7D45',
+        terracotta: '#B95116',
+        cream:      '#F5F0DF',
+        ivory:      '#FFF9E9',
+        charcoal:   '#211A15',
+        chocolate:  '#3A2117',
+        butter:     '#E9B949',
+        tomato:     '#B8412D',
+        lettuce:    '#637D45',
       },
       fontFamily: {
         serif: ['"Playfair Display"', 'Georgia', 'serif'],
-        sans: ['Inter', 'system-ui', 'sans-serif'],
+        sans:  ['Inter', 'system-ui', 'sans-serif'],
       },
     },
   },

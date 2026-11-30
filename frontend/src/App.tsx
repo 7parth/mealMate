@@ -1,20 +1,14 @@
-import { useState } from 'react';
-import HeroSection from './components/HeroSection';
-import Header from './components/Header';
-import Footer from './components/Footer';
+import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import LandingPage from './pages/LandingPage';
+import AssistantPage from './pages/AssistantPage';
 
-function App() {
-  const [inputValue, setInputValue] = useState('');
-
+export default function App() {
   return (
-    <div className="min-h-screen bg-terracotta text-cream">
-      <Header />
-      <main>
-        <HeroSection inputValue={inputValue} setInputValue={setInputValue} />
-      </main>
-      <Footer />
-    </div>
+    <BrowserRouter>
+      <Routes>
+        <Route path="/" element={<LandingPage />} />
+        <Route path="/assistant" element={<AssistantPage />} />
+      </Routes>
+    </BrowserRouter>
   );
 }
-
-export default App;
