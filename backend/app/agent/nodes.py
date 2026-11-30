@@ -157,9 +157,10 @@ def node_search(
         address_update["current_address"] = effective_address
 
     spice_val = state.get("max_spice")
+    # Fix 2: Option cards ALWAYS show unit price (quantity=1); cart applies user's quantity
     req = SearchRequest(
         dish_query=state["current_dish"] or "",
-        quantity=state.get("current_quantity", 1),
+        quantity=1,
         address=effective_address,
         budget_paise=state.get("budget_paise"),
         prefer_veg=state.get("prefer_veg"),
@@ -431,6 +432,7 @@ def node_add_to_cart(
     return {
         "cart": new_cart,
         "cart_history": new_history,
+        "search_results": [],
         "pending_confirmation": False,
         "confirmation_read_back": False,
         "response_text": response,

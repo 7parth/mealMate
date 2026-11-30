@@ -112,6 +112,15 @@ def run_turn(
     state["order_placed"] = False
     state["order_id"] = None
 
+    # Repair state: clear any stored address that is not in the known saved list/aliases
+    if state.get("current_address"):
+        from app.agent.llm import _extract_address as _chk_addr, _extract_dish as _chk_dish
+        cur_addr = state["current_address"]
+        if _chk_dish(cur_addr) or (
+            cur_addr != "Current area (Pune)" and _chk_addr(cur_addr, current_address=cur_addr) is None
+        ):
+            state["current_address"] = None
+
     # ── Step 1: extract intent ────────────────────────────────────────────────
     intent_updates = node_extract_intent(state, db)
     intent = intent_updates.pop("_intent", None)
@@ -178,7 +187,7 @@ def run_turn(
 
     elif pq and pq.get("type") in ("address", "confirm_address") and intent is not None and (
         intent.address or intent.is_confirmation
-    ):
+    ) and not intent.dish_name and intent.intent not in ("search", "add_to_cart", "add_more", "remove_item", "remove_one"):
         # Fix 9: if user names a new/different address, ask "Deliver to <addr>? Yes/No" first
         if intent.address and (
             pq.get("type") == "address"
@@ -392,6 +401,29 @@ def run_turn(
                                                person_name=intent.person_name)
         else:
             result_updates = node_add_to_cart(state, db, result_index=idx)
+
+    elif intent.intent == "add_to_cart" and intent.dish_name:
+        # Fix 1: "add 4 biryani" / "चार बिरयानी ऐड कीजिए"
+        cart = state.get("cart", [])
+        dish_q = intent.dish_name.lower().strip()
+        qty_to_add = intent.quantity or 1
+        in_cart_idx = next(
+            (i for i, c in enumerate(cart) if dish_q in c["dish_name"].lower() or c["dish_name"].lower() in dish_q),
+            None,
+        )
+        if in_cart_idx is not None:
+            result_updates = node_add_more(state, db, delta=qty_to_add, dish_query=cart[in_cart_idx]["dish_name"])
+        else:
+            results = state.get("search_results", [])
+            in_res_idx = next(
+                (i for i, r in enumerate(results) if dish_q in r.get("dish", "").lower()),
+                None,
+            )
+            if in_res_idx is not None:
+                state["current_quantity"] = qty_to_add
+                result_updates = node_add_to_cart(state, db, result_index=in_res_idx)
+            else:
+                result_updates = node_search(state, db, user_coords=user_coords)
 
     elif intent.intent == "set_quantity" and state.get("cart") and not intent.dish_name:
         result_updates = node_update_cart_quantity(state, db, intent.quantity or 1)

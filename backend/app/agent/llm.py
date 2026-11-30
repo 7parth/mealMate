@@ -385,19 +385,7 @@ def _strip_budget_phrases(text: str) -> str:
 
 
 def _extract_quantity(text: str) -> Optional[int]:
-    # "2 rotis", "two naans", "ek biryani", "dinner for two" etc.
-    # Deliberately excludes ordinals (first/second/third) which are handled
-    # by _extract_result_index.
-    num_map = {
-        "ek": 1, "एक": 1,
-        "do": 2, "दो": 2, "दोन": 2, "dono": 2,
-        "teen": 3, "तीन": 3,
-        "char": 4, "चार": 4,
-        "paanch": 5, "पाच": 5, "पांच": 5, "five": 5,
-    }
-    dev_num_map = {
-        "एक": 1, "दो": 2, "दोन": 2, "तीन": 3, "चार": 4, "पाच": 5, "पाँच": 5,
-    }
+    """Extract quantity (1..10) from digits, Devanagari digits, or lexicon number words."""
     t = _strip_budget_phrases(text).lower()
 
     # If this looks like an ordinal selection, don't extract a quantity
@@ -406,28 +394,37 @@ def _extract_quantity(text: str) -> Optional[int]:
     for ow in ordinal_words:
         if re.search(rf'\b{ow}\b', t):
             return None
-    for ow_dev in ("पहिला", "दुसरा", "तिसरा", "पहला", "दूसरा", "तीसरा"):
+    for ow_dev in ("पहिला", "दुसरा", "तिसरा", "पहला", "दूसरा", "तीसरा", "फर्स्ट", "सेकंड", "थर्ड"):
         if _has_devanagari_word(text, ow_dev):
             return None
 
-    # Digit — only treat as quantity when paired with a food word or count context
     m = re.search(r'\b(\d+)\b', t)
     if m:
         v = int(m.group(1))
         if 1 <= v <= 20:
             return v
-    for word, val in num_map.items():
-        if re.search(rf'\b{word}\b', t):
-            return val
-    for word, val in dev_num_map.items():
-        if _has_devanagari_word(text, word):
-            return val
-    # "one", "two", "three", "four" as standalone words
-    standalone = {"one": 1, "two": 2, "three": 3, "four": 4}
-    for word, val in standalone.items():
-        if re.search(rf'\b{word}\b', t):
-            return val
+
+    # Read number words (1..10) from all language lexicons
+    for lex in LEXICONS.values():
+        for word, val in lex["numbers"].items():
+            if re.search(r'[\u0900-\u097F]', word):
+                if _has_devanagari_word(text, word):
+                    return val
+            elif re.search(rf'\b{re.escape(word)}\b', t):
+                return val
     return None
+
+
+def _has_add_command(text: str) -> bool:
+    norm = normalize_text(text)
+    for lex in LEXICONS.values():
+        for word in lex["add"]:
+            if re.search(r'[\u0900-\u097F]', word):
+                if _has_devanagari_word(text, word) or word in norm:
+                    return True
+            elif re.search(rf'\b{re.escape(word)}\b', norm):
+                return True
+    return False
 
 
 _ADDRESS_ALIASES: dict[str, list[str]] = {
@@ -499,26 +496,8 @@ def _extract_address(text: str, current_address: Optional[str] = None) -> Option
 
 
 def _looks_like_address(text: str, context: ConversationContext) -> bool:
-    """
-    Only treat free-form text as an address when the user has a dish/pending
-    question AND the text isn't chit-chat, commands, dishes, or ordinals.
-    """
-    if not context.current_dish or context.current_address:
-        return False
-    t = text.strip().lower()
-    is_command = _is_cancel(t) or _is_confirm(t)
-    has_dish = bool(_extract_dish(text))
-    has_ordinal = _extract_result_index(t) is not None
-    chit_chat = {
-        "sorry", "hello", "hi", "hey", "thanks", "thank you", "ok", "okay",
-        "what", "help", "food", "food food", "i am mean", "delivery ka",
-    }
-    if is_command or has_dish or has_ordinal or "food" in t or t in chit_chat or "?" in t:
-        return False
-    # Require either >= 2 words or >= 6 chars and not starting with question/chit-chat words
-    if re.match(r'^(what|why|how|who|when|where|i am|sorry|please|delivery)\b', t):
-        return False
-    return len(t) >= 5 and not t.isdigit()
+    """Fix 3: Only accept addresses from known saved labels/aliases or explicit triggers."""
+    return False
 
 
 def _extract_budget(text: str) -> Optional[float]:
@@ -756,6 +735,8 @@ def _rule_based_extract(text: str, context: ConversationContext) -> IntentResult
         not result.dish_name or result.dish_name == context.current_dish
     ):
         result.intent = "select_result"
+    elif result.dish_name and _has_add_command(t) and not result.budget_rupees:
+        result.intent = "add_to_cart"
     elif result.dish_name and result.address:
         result.intent = "search"
     elif result.dish_name:
