@@ -17,8 +17,9 @@ _env_file = next((p for p in _env_candidates if os.path.isfile(p)), ".env")
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=_env_file, extra="ignore")
 
-    # Database
-    database_url: str = "postgresql://mealmate:changeme@localhost:5432/mealmate"
+    # Database (defaults to local SQLite for keyless single-container / fresh-clone runs;
+    # set DATABASE_URL in .env or environment to use Postgres / Neon)
+    database_url: str = "sqlite:///./mealmate.db"
 
     # LLM
     llm_provider: str = "none"  # openai | anthropic | gemini | sarvam | none

@@ -1,7 +1,10 @@
 """FastAPI application entry point."""
 
-from fastapi import FastAPI
+from pathlib import Path
+
+from fastapi import APIRouter, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 
 from app.api.chat import router as chat_router
 from app.api.orders import router as orders_router
@@ -24,6 +27,12 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+def _health_payload() -> dict:
+    return {"status": "ok", "llm_provider": settings.llm_provider}
+
+
+# Direct routes (used by Vite dev proxy and unit tests)
 app.include_router(sessions_router)
 app.include_router(chat_router)
 app.include_router(orders_router)
@@ -33,4 +42,42 @@ app.include_router(swiggy_mcp_router)
 
 @app.get("/health")
 def health() -> dict:
-    return {"status": "ok", "llm_provider": settings.llm_provider}
+    return _health_payload()
+
+
+# /api-prefixed routes (used when FastAPI serves the built SPA in production Docker)
+api_router = APIRouter(prefix="/api")
+api_router.include_router(sessions_router)
+api_router.include_router(chat_router)
+api_router.include_router(orders_router)
+api_router.include_router(sarvam_router)
+api_router.include_router(swiggy_mcp_router)
+
+
+@api_router.get("/health")
+def api_health() -> dict:
+    return _health_payload()
+
+
+app.include_router(api_router)
+
+
+# Serve built frontend SPA if present (copied to backend/public in Dockerfile)
+PUBLIC_DIR = Path(__file__).resolve().parent.parent / "public"
+if PUBLIC_DIR.is_dir():
+    _public_resolved = PUBLIC_DIR.resolve()
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def serve_spa(full_path: str) -> FileResponse:
+        if full_path == "api" or full_path.startswith("api/"):
+            raise HTTPException(status_code=404, detail="Not Found")
+
+        if full_path:
+            candidate = (_public_resolved / full_path).resolve()
+            if candidate.is_relative_to(_public_resolved) and candidate.is_file():
+                return FileResponse(candidate)
+
+        index_file = _public_resolved / "index.html"
+        if not index_file.is_file():
+            raise HTTPException(status_code=404, detail="Frontend build not found")
+        return FileResponse(index_file)
