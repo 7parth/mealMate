@@ -565,6 +565,15 @@ def _rule_based_extract(text: str, context: ConversationContext) -> IntentResult
         result.is_cancellation = True
         return result
 
+    # --- "more options" / "other options" while options are shown ---
+    if (
+        re.search(r'\b(?:more|other|another|all|show)\s+opt\w*', t, re.I)
+        or re.search(r'\b(?:aur|dusre|doosre)\s+(?:options?|dikhao|batao)\b', t.lower())
+        or any(p in t for p in ("इतर पर्याय", "दुसरे पर्याय", "और विकल्प", "दूसरे विकल्प"))
+    ):
+        result.intent = "list_options"
+        return result
+
     # --- Explicit confirmation / checkout phrases (including transliterated Devanagari) ---
     _EXPLICIT_CONFIRM = [
         r'\bconfirm\s+order\b',
@@ -783,7 +792,7 @@ Extract structured intent from the user message. Users speak or type in English,
 
 Return ONLY valid JSON with these fields (use null if not mentioned):
 {
-  "intent": "search|add_to_cart|add_more|double_qty|remove_item|remove_one|undo|read_cart|confirm_order|cancel|set_address|select_result|order_status|vague_query|group_order|greeting|chitchat|unknown",
+  "intent": "search|add_to_cart|add_more|double_qty|remove_item|remove_one|undo|read_cart|confirm_order|cancel|set_address|select_result|list_options|order_status|vague_query|group_order|greeting|chitchat|unknown",
   "dish_name": "string in English or null",
   "quantity": integer or null,
   "delta_quantity": integer or null,
@@ -808,6 +817,7 @@ Multilingual & context rules:
 - "add 4 biryani" / "चार बिरयानी ऐड कीजिए" / "दोन बिर्याणी जोडा" -> intent: "add_to_cart", dish_name: "biryani", quantity: 4 (or 2).
 - "one more" / "एक और" / "आणखी एक" -> intent: "add_more", delta_quantity: 1.
 - "second one" / "doosra" / "दुसरा" / "option 2" -> intent: "select_result", result_index: 1.
+- "more options" / "other options" / "show more" / "aur dikhao" / "इतर पर्याय" -> intent: "list_options" (NEVER select_result or add_to_cart).
 - Confirmations ("yes", "haan", "होय", "हो", "ऑर्डर कन्फर्म करा", "confirm order", "checkout") -> is_confirmation: true (and intent: "confirm_order" if ordering/checkout).
 - Cancellations ("cancel", "stop", "ruko", "थांबा", "नको", "नाही") -> is_cancellation: true.
 - Only set address to "Hostel", "Home", or "Office" when clearly stated; never copy food phrases into address.
@@ -922,6 +932,8 @@ def _llm_extract(text: str, context: ConversationContext, provider_override: Opt
         raw_addr = data.get("address")
         extracted_addr = _extract_address(raw_addr, current_address=getattr(context, "current_address", None)) if raw_addr else None
         parsed_intent = data.get("intent", "unknown")
+        if re.search(r'\b(?:more|other|another|all|show)\s+opt\w*', text, re.I):
+            parsed_intent = "list_options"
         if extracted_addr is None and _looks_like_address(text, context):
             extracted_addr = text.strip()
             if parsed_intent == "unknown":
@@ -1027,7 +1039,7 @@ def verbalize_search_reply(
         f"You are MealMate, a warm, natural Indian food-ordering voice assistant. "
         f"Reply in {lang_label} in 1 to 2 short spoken sentences with NO emojis, NO markdown, and NO bullet lists. "
         f"Mention the top Swiggy (simulated) option's restaurant, total price including all delivery/tax fees, and ETA, "
-        f"and ask if they want to add it (mentioning there are more options on screen if rank > 1). "
+        f"and ask if they want to add it (or pick from the other options already on their screen if there are more). "
         f"Never invent or change any price, restaurant name, or ETA from the provided JSON."
     )
     user_msg = f"Dish requested: {dish}\nVerified options JSON: {json.dumps(facts, ensure_ascii=False)}"

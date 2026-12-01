@@ -358,6 +358,32 @@ def run_turn(
     elif intent.intent == "vague_query" and getattr(intent, "vague_suggestion", None):
         result_updates = {"response_text": intent.vague_suggestion}
 
+    elif intent.intent == "list_options":
+        results = state.get("search_results", [])
+        if len(results) >= 2:
+            others = [
+                f"{r['restaurant']} for ₹{round(r['grand_total'])} ({r['delivery_time_minutes']} min)"
+                for r in results[1:3]
+            ]
+            joined = " and ".join(others)
+            result_updates = {
+                "response_text": {
+                    "hi-IN": f"अन्य विकल्प हैं: {joined}। चुनने के लिए पहला, दूसरा या तीसरा बोलें।",
+                    "mr-IN": f"इतर पर्याय आहेत: {joined}. निवडण्यासाठी पहिला, दुसरा किंवा तिसरा म्हणा.",
+                    "en-IN": f"Other options on your screen are {joined}. Say first, second, or third to pick one.",
+                }.get(lang, f"Other options on your screen are {joined}. Say first, second, or third to pick one.")
+            }
+        elif len(results) == 1:
+            result_updates = {
+                "response_text": {
+                    "hi-IN": "यही एकमात्र विकल्प मिला है। इसे जोड़ने के लिए हाँ बोलें, या कोई और डिश बताएं।",
+                    "mr-IN": "हाच एकमेव पर्याय उपलब्ध आहे. जोडण्यासाठी होय म्हणा किंवा दुसरी डिश सांगा.",
+                    "en-IN": "That's the only matching option right now. Say yes to add it, or ask for another dish.",
+                }.get(lang, "That's the only matching option right now. Say yes to add it, or ask for another dish.")
+            }
+        else:
+            result_updates = node_ask_missing(state, db, "dish")
+
     elif intent.intent == "greeting":
         result_updates = node_greeting(state, db)
 

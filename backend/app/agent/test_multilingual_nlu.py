@@ -246,6 +246,21 @@ class TestGroundedVerbalizer:
         out_bad = llm_mod.verbalize_search_reply("masala dosa", results, "en-IN", "fallback")
         assert out_bad == "fallback"
 
+    def test_more_options_lists_other_options_instead_of_adding(self, monkeypatch):
+        from app.agent.graph import default_state, run_turn
+
+        monkeypatch.setattr(llm_mod.settings, "llm_provider", "none")
+        state = default_state(language="en-IN")
+        state["search_results"] = [
+            {"restaurant": "Dosa Delight", "dish": "Masala Dosa", "grand_total": 149.0, "delivery_time_minutes": 25},
+            {"restaurant": "Udupi Sagar", "dish": "Masala Dosa", "grand_total": 165.0, "delivery_time_minutes": 20},
+            {"restaurant": "Vaishali", "dish": "Masala Dosa", "grand_total": 180.0, "delivery_time_minutes": 30},
+        ]
+        s = run_turn(state, "more optionns", db=None)  # type: ignore[arg-type]
+        assert "Udupi Sagar" in s["response_text"]
+        assert "Vaishali" in s["response_text"]
+        assert "Deliver to Hostel?" not in s["response_text"]
+
 
 class TestOption2FastEmbedFallback:
     def test_semantic_fallback_rescues_unknown_rule_utterance(self, monkeypatch):
