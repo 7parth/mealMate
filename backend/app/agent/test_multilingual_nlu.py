@@ -169,6 +169,84 @@ class TestOption1GroqJsonNlu:
         assert res.debug_note == "llm:sarvam"
 
 
+class TestGroundedVerbalizer:
+    def test_natural_format_results_has_no_emojis_and_includes_total_eta(self, monkeypatch):
+        from app.agent.graph import default_state
+        from app.agent.nodes import _format_results
+
+        monkeypatch.setattr(llm_mod.settings, "llm_provider", "none")
+        state = default_state(language="en-IN")
+        state["current_dish"] = "masala dosa"
+        results = [
+            {
+                "restaurant": "Dosa Delight",
+                "dish": "Masala Dosa",
+                "platform": "swiggy",
+                "grand_total": 149.0,
+                "delivery_time_minutes": 25,
+                "rating": 4.6,
+            }
+        ]
+        reply = _format_results(results, state)
+        assert "1️⃣" not in reply and "🍽" not in reply
+        assert "Dosa Delight" in reply
+        assert "₹149" in reply
+        assert "25 minutes" in reply
+
+    def test_groq_verbalizer_uses_grounded_reply_and_guards_hallucinated_price(self, monkeypatch):
+        monkeypatch.setattr(llm_mod.settings, "llm_provider", "groq")
+        monkeypatch.setattr(llm_mod.settings, "groq_api_key", "gsk_test_key")
+
+        results = [
+            {
+                "restaurant": "Dosa Delight",
+                "dish": "Masala Dosa",
+                "platform": "swiggy",
+                "grand_total": 149.0,
+                "delivery_time_minutes": 25,
+                "rating": 4.6,
+            }
+        ]
+
+        class GoodResp:
+            def raise_for_status(self):
+                return None
+
+            def json(self):
+                return {
+                    "choices": [
+                        {
+                            "message": {
+                                "content": "Dosa Delight has Masala Dosa for ₹149 total in about 25 minutes. Want me to add it?"
+                            }
+                        }
+                    ]
+                }
+
+        monkeypatch.setattr(httpx, "post", lambda *a, **kw: GoodResp())
+        out = llm_mod.verbalize_search_reply("masala dosa", results, "en-IN", "fallback")
+        assert "₹149" in out and out != "fallback"
+
+        class BadPriceResp:
+            def raise_for_status(self):
+                return None
+
+            def json(self):
+                return {
+                    "choices": [
+                        {
+                            "message": {
+                                "content": "Dosa Delight has Masala Dosa for ₹999 total."
+                            }
+                        }
+                    ]
+                }
+
+        monkeypatch.setattr(httpx, "post", lambda *a, **kw: BadPriceResp())
+        out_bad = llm_mod.verbalize_search_reply("masala dosa", results, "en-IN", "fallback")
+        assert out_bad == "fallback"
+
+
 class TestOption2FastEmbedFallback:
     def test_semantic_fallback_rescues_unknown_rule_utterance(self, monkeypatch):
         monkeypatch.setattr(llm_mod.settings, "llm_provider", "none")

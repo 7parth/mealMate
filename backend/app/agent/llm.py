@@ -994,3 +994,87 @@ def extract_intent(text: str, context: ConversationContext) -> IntentResult:
     if provider == "none" or not provider:
         return _rule_based_extract(text, context)
     return _llm_extract(text, context, provider_override=provider)
+
+
+def verbalize_search_reply(
+    dish: str,
+    results: list[dict],
+    lang: str,
+    fallback_text: str,
+) -> str:
+    """Turn verified search results into natural human speech via Groq/Sarvam, else fallback_text."""
+    if not results:
+        return fallback_text
+    provider = _resolve_llm_provider()
+    if provider in ("none", ""):
+        return fallback_text
+
+    top = results[0]
+    expected_total = str(round(top["grand_total"]))
+    facts = [
+        {
+            "rank": i + 1,
+            "restaurant": r["restaurant"],
+            "dish": r["dish"],
+            "total_rupees": round(r["grand_total"]),
+            "eta_minutes": r["delivery_time_minutes"],
+            "rating": r["rating"],
+        }
+        for i, r in enumerate(results[:3])
+    ]
+    lang_label = {"hi-IN": "Hindi (Devanagari)", "mr-IN": "Marathi (Devanagari)"}.get(lang, "English")
+    sys_msg = (
+        f"You are MealMate, a warm, natural Indian food-ordering voice assistant. "
+        f"Reply in {lang_label} in 1 to 2 short spoken sentences with NO emojis, NO markdown, and NO bullet lists. "
+        f"Mention the top Swiggy (simulated) option's restaurant, total price including all delivery/tax fees, and ETA, "
+        f"and ask if they want to add it (mentioning there are more options on screen if rank > 1). "
+        f"Never invent or change any price, restaurant name, or ETA from the provided JSON."
+    )
+    user_msg = f"Dish requested: {dish}\nVerified options JSON: {json.dumps(facts, ensure_ascii=False)}"
+    messages = [{"role": "system", "content": sys_msg}, {"role": "user", "content": user_msg}]
+
+    try:
+        raw = ""
+        if provider == "groq":
+            import httpx
+
+            if not settings.groq_api_key:
+                return fallback_text
+            resp = httpx.post(
+                "https://api.groq.com/openai/v1/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {settings.groq_api_key}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "model": settings.groq_model,
+                    "messages": messages,
+                    "temperature": 0.4,
+                    "max_tokens": 160,
+                },
+                timeout=8.0,
+            )
+            resp.raise_for_status()
+            raw = (resp.json()["choices"][0]["message"]["content"] or "").strip()
+        elif provider == "sarvam":
+            from sarvamai import SarvamAI
+
+            if not settings.sarvam_api_key:
+                return fallback_text
+            client = SarvamAI(api_subscription_key=settings.sarvam_api_key)
+            resp = client.chat.completions(
+                model="sarvam-105b-conversations",
+                messages=messages,
+                temperature=0.4,
+                max_tokens=160,
+            )
+            raw = (resp.choices[0].message.content or "").strip()
+        else:
+            return fallback_text
+
+        # Grounding guard: must keep the verified total price and stay concise
+        if raw and expected_total in raw and len(raw) <= 450:
+            return raw
+    except Exception:
+        pass
+    return fallback_text
