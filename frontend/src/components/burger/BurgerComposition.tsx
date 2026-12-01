@@ -108,7 +108,7 @@ export default function BurgerComposition({ onAllLoaded }: BurgerCompositionProp
       </div>
 
       {/* 4. Ripe tomato */}
-      <div className="burger-layer tomato" style={{ zIndex: 7 }}>
+      <div className="burger-layer tomato" style={{ zIndex: 8 }}>
         <img
           src="/assets/burger/tomato.png"
           alt="Ripe tomato slice"
@@ -128,7 +128,7 @@ export default function BurgerComposition({ onAllLoaded }: BurgerCompositionProp
       </div>
 
       {/* 2. Signature sauce */}
-      <div className="burger-layer sauce" style={{ zIndex: 7 }}>
+      <div className="burger-layer sauce" style={{ zIndex: 10 }}>
         <img
           src="/assets/burger/sauce.png"
           alt="Signature sauce"
@@ -138,7 +138,7 @@ export default function BurgerComposition({ onAllLoaded }: BurgerCompositionProp
       </div>
 
       {/* 1. Sesame brioche top bun */}
-      <div className="burger-layer top-bun" style={{ zIndex: 8 }}>
+      <div className="burger-layer top-bun" style={{ zIndex: 7 }}>
         <img
           src="/assets/burger/top-bun.png"
           alt="Toasted sesame brioche top bun"

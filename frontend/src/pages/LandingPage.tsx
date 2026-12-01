@@ -119,12 +119,12 @@ export default function LandingPage() {
           .to('.intelligence-copy', { y: 0, opacity: 1, duration: 0.12, ease: 'none' }, 0.24)
 
           // 0.24 -> 0.50: Explode burger layers vertically
-          .to('.top-bun', { y: -230, rotation: -4, duration: 0.26, ease: 'none' }, 0.24)
-          .to('.sauce', { y: -165, x: 12, rotation: 3, duration: 0.26, ease: 'none' }, 0.24)
-          .to('.lettuce', { y: -105, x: -18, rotation: -5, duration: 0.26, ease: 'none' }, 0.24)
-          .to('.tomato', { y: -48, x: 34, rotation: 6, duration: 0.26, ease: 'none' }, 0.24)
-          .to('.pickles', { y: 12, x: -38, rotation: -7, duration: 0.26, ease: 'none' }, 0.24)
-          .to('.onions', { y: 68, x: 28, rotation: 5, duration: 0.26, ease: 'none' }, 0.24)
+          .to('.top-bun', { y: -255, rotation: -4, duration: 0.26, ease: 'none' }, 0.24)
+          .to('.sauce', { y: -130, x: 12, rotation: 3, duration: 0.26, ease: 'none' }, 0.24)
+          .to('.lettuce', { y: -75, x: -18, rotation: -5, duration: 0.26, ease: 'none' }, 0.24)
+          .to('.tomato', { y: -20, x: 34, rotation: 6, duration: 0.26, ease: 'none' }, 0.24)
+          .to('.pickles', { y: 28, x: -38, rotation: -7, duration: 0.26, ease: 'none' }, 0.24)
+          .to('.onions', { y: 74, x: 28, rotation: 5, duration: 0.26, ease: 'none' }, 0.24)
           .to('.cheese', { y: 120, rotation: -3, duration: 0.26, ease: 'none' }, 0.24)
           .to('.patty-one', { y: 170, x: -14, rotation: 2, duration: 0.26, ease: 'none' }, 0.24)
           .to('.patty-two', { y: 222, x: 14, rotation: -2, duration: 0.26, ease: 'none' }, 0.24)
@@ -315,12 +315,12 @@ export default function LandingPage() {
                 aria-hidden="true"
               >
                 <Callout side="left" top="12%" text="BRIOCHE BUN" />
-                <Callout side="left" top="32%" text="CRISP LETTUCE" />
+                <Callout side="left" top="40%" text="CRISP LETTUCE" />
                 <Callout side="left" top="54%" text="HOUSE PICKLES" />
                 <Callout side="left" top="75%" text="SMASHED BEEF" />
 
-                <Callout side="right" top="20%" text="SIGNATURE SAUCE" />
-                <Callout side="right" top="40%" text="RIPE TOMATO" />
+                <Callout side="right" top="28%" text="SIGNATURE SAUCE" />
+                <Callout side="right" top="48%" text="RIPE TOMATO" />
                 <Callout side="right" top="60%" text="CARAMELIZED ONIONS" />
                 <Callout side="right" top="68%" text="MELTED CHEDDAR" />
               </div>
