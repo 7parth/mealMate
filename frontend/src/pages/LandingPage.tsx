@@ -316,13 +316,13 @@ export default function LandingPage() {
               >
                 <Callout side="left" top="12%" text="BRIOCHE BUN" />
                 <Callout side="left" top="32%" text="CRISP LETTUCE" />
-                <Callout side="left" top="54%" text="CARAMELIZED ONIONS" />
-                <Callout side="left" top="74%" text="SMASHED BEEF" />
+                <Callout side="left" top="54%" text="HOUSE PICKLES" />
+                <Callout side="left" top="75%" text="SMASHED BEEF" />
 
                 <Callout side="right" top="20%" text="SIGNATURE SAUCE" />
                 <Callout side="right" top="40%" text="RIPE TOMATO" />
-                <Callout side="right" top="60%" text="HOUSE PICKLES" />
-                <Callout side="right" top="80%" text="MELTED CHEDDAR" />
+                <Callout side="right" top="60%" text="CARAMELIZED ONIONS" />
+                <Callout side="right" top="68%" text="MELTED CHEDDAR" />
               </div>
 
               {/* Comparison panel */}
