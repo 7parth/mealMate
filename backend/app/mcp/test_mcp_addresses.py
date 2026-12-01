@@ -60,9 +60,9 @@ def test_account_with_selected_address_shows_in_cart_and_confirms_once(monkeypat
         "pricing": {"to_pay": 250},
     }
 
-    # First read-back asks to confirm address once + shows LIVE warning
+    # First read-back asks to confirm address once + clarifies checkout is simulated
     rb1 = build_mcp_checkout_readback(st, cart)
-    assert "LIVE: this will place a real order" in rb1
+    assert "Simulated demo checkout (no real order or payment takes place)." in rb1
     assert "Deliver to Home (Koregaon Park" in rb1
     assert "Say yes, or say change address." in rb1
     assert "Biryani Blues" in rb1

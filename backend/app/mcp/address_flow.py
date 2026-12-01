@@ -301,7 +301,7 @@ def build_mcp_checkout_readback(
     session_state.checkout_read_back = True
     session_state.pending_checkout_confirm = True
 
-    live_notice = "LIVE: this will place a real order."
+    live_notice = "Simulated demo checkout (no real order or payment takes place)."
     if not session_state.address_confirmed and addr is not None:
         return (
             f"{live_notice} Order from {rest_name}: {items_summary}. "
