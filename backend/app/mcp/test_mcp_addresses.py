@@ -2,9 +2,16 @@
 
 from __future__ import annotations
 
-import asyncio
-
 from app.agent.graph import default_state, run_turn
+
+
+def _run(coro):
+    """Drive an immediate mocked coroutine without opening an event-loop socketpair."""
+    try:
+        while True:
+            coro.send(None)
+    except StopIteration as exc:
+        return exc.value
 from app.mcp import swiggy_client
 from app.mcp.address_flow import (
     McpAddressSessionState,
@@ -39,7 +46,7 @@ def test_account_with_selected_address_shows_in_cart_and_confirms_once(monkeypat
     monkeypatch.setattr(swiggy_client, "get_addresses", fake_get_addresses)
 
     st = McpAddressSessionState()
-    asyncio.run(init_mcp_addresses(st))
+    _run(init_mcp_addresses(st))
 
     assert st.selected_address is not None
     assert st.selected_address["id"] == "addr_home"
@@ -81,11 +88,11 @@ def test_account_without_selected_address_exposes_account_chips(monkeypatch):
     monkeypatch.setattr(swiggy_client, "get_addresses", fake_get_addresses)
 
     st = McpAddressSessionState()
-    asyncio.run(init_mcp_addresses(st))
+    _run(init_mcp_addresses(st))
     assert st.selected_address is None
     assert len(st.addresses) == 2
 
-    res = asyncio.run(handle_mcp_address_turn(st, "change address", lang="en-IN"))
+    res = _run(handle_mcp_address_turn(st, "change address", lang="en-IN"))
     assert res["show_account_chips"] is True
     assert len(res["addresses"]) == 2
     assert "Home" in res["response_text"] and "Office" in res["response_text"]
@@ -119,14 +126,14 @@ def test_office_switches_to_account_office_and_rechecks_cart(monkeypatch):
     monkeypatch.setattr(swiggy_client, "get_food_cart", fake_get_food_cart)
 
     st = McpAddressSessionState()
-    asyncio.run(init_mcp_addresses(st))
+    _run(init_mcp_addresses(st))
     prev_cart = {
         "restaurant": {"id": "r1", "name": "Biryani Blues"},
         "items": [{"menu_item_id": "m1", "name": "Veg Biryani", "quantity": 1, "final_price": 220}],
         "pricing": {"to_pay": 250},
     }
 
-    res = asyncio.run(
+    res = _run(
         handle_mcp_address_turn(
             st,
             "office",
@@ -152,9 +159,9 @@ def test_free_text_address_is_rejected_in_live_mcp_mode(monkeypatch):
     monkeypatch.setattr(swiggy_client, "get_addresses", fake_get_addresses)
 
     st = McpAddressSessionState()
-    asyncio.run(init_mcp_addresses(st))
+    _run(init_mcp_addresses(st))
 
-    res = asyncio.run(handle_mcp_address_turn(st, "42 MG Road near metro station", lang="en-IN"))
+    res = _run(handle_mcp_address_turn(st, "42 MG Road near metro station", lang="en-IN"))
     assert res["handled"] is True
     assert st.selected_address["id"] == "addr_home"
     assert res["show_account_chips"] is True

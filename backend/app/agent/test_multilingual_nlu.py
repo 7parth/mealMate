@@ -1,0 +1,145 @@
+"""Tests for Option 1 (Groq JSON-mode NLU) and Option 2 (FastEmbed offline semantic fallback)."""
+
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace
+
+import httpx
+
+import app.agent.llm as llm_mod
+import app.agent.semantic_nlu as sem_mod
+
+
+def _ctx(**overrides):
+    base = {
+        "pending_confirmation": False,
+        "pending_question": None,
+        "search_results": [],
+        "cart": [],
+        "current_address": None,
+        "turn_history": [],
+    }
+    base.update(overrides)
+    return SimpleNamespace(**base)
+
+
+class TestOption1GroqJsonNlu:
+    def test_auto_provider_resolves_groq_when_key_set(self, monkeypatch):
+        monkeypatch.setattr(llm_mod.settings, "llm_provider", "auto")
+        monkeypatch.setattr(llm_mod.settings, "groq_api_key", "gsk_test_key")
+        assert llm_mod._resolve_llm_provider() == "groq"
+
+        monkeypatch.setattr(llm_mod.settings, "groq_api_key", "")
+        assert llm_mod._resolve_llm_provider() == "none"
+
+    def test_groq_extracts_marathi_search_with_context(self, monkeypatch):
+        captured: dict = {}
+
+        class FakeResp:
+            def raise_for_status(self):
+                return None
+
+            def json(self):
+                return {
+                    "choices": [
+                        {
+                            "message": {
+                                "content": json.dumps(
+                                    {
+                                        "intent": "search",
+                                        "dish_name": "veg biryani",
+                                        "quantity": 1,
+                                        "prefer_veg": True,
+                                        "budget_rupees": 200,
+                                        "is_confirmation": False,
+                                        "is_cancellation": False,
+                                        "confidence": 0.96,
+                                    }
+                                )
+                            }
+                        }
+                    ]
+                }
+
+        def fake_post(url, headers=None, json=None, timeout=None):
+            captured["url"] = url
+            captured["payload"] = json
+            return FakeResp()
+
+        monkeypatch.setattr(llm_mod.settings, "llm_provider", "groq")
+        monkeypatch.setattr(llm_mod.settings, "groq_api_key", "gsk_test_key")
+        monkeypatch.setattr(httpx, "post", fake_post)
+
+        ctx = _ctx(
+            current_address="Hostel",
+            cart=[{"quantity": 1, "dish_name": "Masala Dosa"}],
+        )
+        res = llm_mod.extract_intent("मला २०० रुपयांच्या आत व्हेज बिर्याणी हवी आहे", ctx)
+
+        assert res.intent == "search"
+        assert res.dish_name == "veg biryani"
+        assert res.budget_rupees == 200
+        assert res.prefer_veg is True
+        assert res.debug_note == "llm:groq"
+        assert "Session Context" in captured["payload"]["messages"][-1]["content"]
+        assert "Masala Dosa" in captured["payload"]["messages"][-1]["content"]
+
+    def test_marathi_confirm_order_not_overwritten_by_english_guard(self, monkeypatch):
+        class FakeResp:
+            def raise_for_status(self):
+                return None
+
+            def json(self):
+                return {
+                    "choices": [
+                        {
+                            "message": {
+                                "content": json.dumps(
+                                    {
+                                        "intent": "confirm_order",
+                                        "is_confirmation": True,
+                                        "confidence": 0.95,
+                                    }
+                                )
+                            }
+                        }
+                    ]
+                }
+
+        monkeypatch.setattr(llm_mod.settings, "llm_provider", "groq")
+        monkeypatch.setattr(llm_mod.settings, "groq_api_key", "gsk_test_key")
+        monkeypatch.setattr(httpx, "post", lambda *a, **kw: FakeResp())
+
+        res = llm_mod.extract_intent("ऑर्डर कन्फर्म करा", _ctx())
+        assert res.intent == "confirm_order"
+        assert res.is_confirmation is True
+
+    def test_groq_error_falls_back_to_rule_based(self, monkeypatch):
+        def boom(*a, **kw):
+            raise RuntimeError("network down")
+
+        monkeypatch.setattr(llm_mod.settings, "llm_provider", "groq")
+        monkeypatch.setattr(llm_mod.settings, "groq_api_key", "gsk_test_key")
+        monkeypatch.setattr(httpx, "post", boom)
+
+        res = llm_mod.extract_intent("veg biryani under 200", _ctx())
+        assert res.intent == "search"
+        assert "biryani" in (res.dish_name or "")
+        assert "rule_fallback" in res.debug_note
+
+
+class TestOption2FastEmbedFallback:
+    def test_semantic_fallback_rescues_unknown_rule_utterance(self, monkeypatch):
+        monkeypatch.setattr(llm_mod.settings, "llm_provider", "none")
+        monkeypatch.setattr(sem_mod, "predict_semantic_intent", lambda text: ("read_cart", 0.84))
+
+        res = llm_mod.extract_intent("kya kya dala hai abhi tak", _ctx())
+        assert res.intent == "read_cart"
+        assert res.confidence == 0.84
+        assert res.debug_note == "fastembed_semantic_fallback"
+
+    def test_semantic_matcher_graceful_when_model_unavailable(self, monkeypatch):
+        matcher = sem_mod.SemanticIntentMatcher()
+        matcher._load_failed = True
+        assert matcher.predict("anything here") is None

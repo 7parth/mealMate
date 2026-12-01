@@ -29,7 +29,9 @@ app.add_middleware(
 
 
 def _health_payload() -> dict:
-    return {"status": "ok", "llm_provider": settings.llm_provider}
+    from app.agent.llm import _resolve_llm_provider
+
+    return {"status": "ok", "llm_provider": _resolve_llm_provider()}
 
 
 # Direct routes (used by Vite dev proxy and unit tests)
