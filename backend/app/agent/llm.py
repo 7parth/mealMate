@@ -576,7 +576,7 @@ def _rule_based_extract(text: str, context: ConversationContext) -> IntentResult
 
     # --- Explicit confirmation / checkout phrases (including transliterated Devanagari) ---
     _EXPLICIT_CONFIRM = [
-        r'\bconfirm\s+order\b',
+        r'\bconfirm(?:\s+order)?\b',
         r'\bplace\s+order\b',
         r'\bcheckout\b',
     ]
@@ -944,7 +944,7 @@ def _llm_extract(text: str, context: ConversationContext, provider_override: Opt
         lex_confirm_phrases = [
             p for lex in LEXICONS.values() for p in (lex["confirmOrder"] + lex["checkout"])
         ]
-        explicit_phrase = bool(re.search(r"\b(confirm\s+order|place\s+order|checkout)\b", text, re.I)) or any(
+        explicit_phrase = bool(re.search(r"\b(confirm(?:\s+order)?|place\s+order|checkout)\b", text, re.I)) or any(
             p in norm_text or p in text for p in lex_confirm_phrases
         )
         safe_is_confirm = bool(data.get("is_confirmation", False)) and (_is_confirm(text) or explicit_phrase)

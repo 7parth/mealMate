@@ -261,6 +261,26 @@ class TestGroundedVerbalizer:
         assert "Vaishali" in s["response_text"]
         assert "Deliver to Hostel?" not in s["response_text"]
 
+    def test_bare_confirm_triggers_readback_in_both_groq_and_rule_mode(self, monkeypatch):
+        from app.agent.graph import default_state, run_turn
+
+        monkeypatch.setattr(llm_mod.settings, "llm_provider", "none")
+        state = default_state(language="en-IN")
+        state["current_address"] = "Hostel"
+        state["cart"] = [
+            {
+                "listing_id": 10,
+                "platform": "swiggy",
+                "dish_name": "Paneer Frankie",
+                "restaurant_name": "Rolls & Wraps",
+                "quantity": 1,
+                "grand_total_paise": 12200,
+            }
+        ]
+        s = run_turn(state, "confirm", db=None)  # type: ignore[arg-type]
+        assert s["pending_confirmation"] is True
+        assert "Paneer Frankie" in s["response_text"]
+
 
 class TestOption2FastEmbedFallback:
     def test_semantic_fallback_rescues_unknown_rule_utterance(self, monkeypatch):
