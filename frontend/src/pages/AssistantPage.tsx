@@ -1007,7 +1007,7 @@ export default function AssistantPage() {
           setMcpAddressConfirmed(true);
           setLiveCheckoutReadBack(false);
           const reply =
-            'LIVE: Order details and address confirmed. Final order placement requires explicit confirmation in the Swiggy app (auto-placement is disabled for safety).';
+            'Simulated demo order confirmed for your Swiggy cart preview (no real order or payment takes place).';
           setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
           spoke = true;
           void speakReply(reply, undefined, replyLang);
@@ -1070,7 +1070,7 @@ export default function AssistantPage() {
           const addrPart = !mcpAddressConfirmed
             ? ` Deliver to ${addrLabel}${addrShort ? ` (${addrShort})` : ''}? Say yes, or say change address.`
             : ` Delivering to ${addrLabel}. Say yes to confirm.`;
-          const readback = `LIVE: this will place a real order. ${restName}: ${itemsSummary}. Final amount: ₹${toPay}.${addrPart}`;
+          const readback = `Simulated demo checkout (no real order or payment takes place). ${restName}: ${itemsSummary}. Final amount: ₹${toPay}.${addrPart}`;
           setMessages((prev) => [...prev, { role: 'assistant', text: readback }]);
           spoke = true;
           void speakReply(readback, undefined, replyLang);

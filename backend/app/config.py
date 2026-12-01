@@ -22,7 +22,9 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./mealmate.db"
 
     # LLM
-    llm_provider: str = "none"  # openai | anthropic | gemini | sarvam | none
+    llm_provider: str = "auto"  # auto | groq | openai | anthropic | gemini | sarvam | none
+    groq_api_key: str = ""
+    groq_model: str = "llama-3.3-70b-versatile"
     openai_api_key: str = ""
     anthropic_api_key: str = ""
     gemini_api_key: str = ""

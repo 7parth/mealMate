@@ -237,67 +237,66 @@ def _selection_hint(lang: str, count: int) -> str:
 
 
 def _format_results(results: list[dict], state: ConversationState) -> str:
+    from app.agent.llm import verbalize_search_reply
+
     lang = _lang(state)
     down = state.get("down_platforms", [])
     partial_note = ""
     if down:
         down_names = " and ".join(_platform_label(p) for p in down)
         partial_note = (
-            f"\n\n⚠️  {down_names} is currently unavailable — "
-            "I can't confirm an overall cheapest option."
+            f" Note: {down_names} is currently unavailable, so I can't confirm an overall cheapest option."
         )
 
+    top = results[0]
+    total = round(top["grand_total"])
+    eta = top["delivery_time_minutes"]
+    rest = top["restaurant"]
+    dish = top["dish"]
+    more_count = len(results) - 1
+
     if lang == "hi-IN":
-        lines = [f"{state['current_dish']} के लिए उपलब्ध विकल्प:\n"]
-        for i, r in enumerate(results, start=1):
-            dist = f", {r['distance_km']:.1f} किमी दूर" if r.get("distance_km") is not None else ""
-            lines.append(
-                f"{i}. {r['restaurant']} (Swiggy डेमो) — कुल ₹{r['grand_total']:.0f}, "
-                f"{r['delivery_time_minutes']} मिनट{dist}।"
-            )
-        lines.append(_selection_hint(lang, len(results)))
-        return "\n".join(lines)
-
-    if lang == "mr-IN":
-        lines = [f"{state['current_dish']} साठी हे पर्याय उपलब्ध आहेत:\n"]
-        for i, r in enumerate(results, start=1):
-            dist = f", {r['distance_km']:.1f} किमी दूर" if r.get("distance_km") is not None else ""
-            lines.append(
-                f"{i}. {r['restaurant']} (Swiggy डेमो) — एकूण ₹{r['grand_total']:.0f}, "
-                f"{r['delivery_time_minutes']} मिनिटे{dist}."
-            )
-        lines.append(_selection_hint(lang, len(results)))
-        return "\n".join(lines)
-
-    lines = [f"Here are the best options for {state['current_dish']}:\n"]
-    labels = ["1️⃣", "2️⃣", "3️⃣"]
-    for i, r in enumerate(results):
-        lines.append(f"{labels[i]} {r['restaurant']} via {_platform_label(r['platform'])}")
-        lines.append(_breakdown_summary(r))
-        lines.append("")
-
-    lines.append(_selection_hint(lang, len(results)))
-    # Honest trade-off callout when a faster or higher-rated option exists
-    if len(results) >= 2:
-        top = results[0]
-        fastest = min(results, key=lambda r: r["delivery_time_minutes"])
-        best_rated = max(results, key=lambda r: r["rating"])
-        if fastest is not top and (top["delivery_time_minutes"] - fastest["delivery_time_minutes"]) >= 5:
-            diff = round(fastest["grand_total"] - top["grand_total"])
-            if diff > 0:
-                lines.append(
-                    f"\n💡 Trade-off: {fastest['restaurant']} is ₹{diff} more "
-                    f"but arrives {top['delivery_time_minutes'] - fastest['delivery_time_minutes']} min sooner."
+        more_hi = f" या स्क्रीन पर बाकी {more_count} विकल्प देखें।" if more_count > 0 else "।"
+        fallback = (
+            f"{rest} से {dish} (Swiggy डेमो) डिलीवरी और सभी शुल्कों सहित कुल ₹{total} में मिलेगा, "
+            f"अनुमानित समय करीब {eta} मिनट है। बताइए क्या मैं इसे जोड़ दूँ{more_hi}"
+        )
+    elif lang == "mr-IN":
+        more_mr = f" किंवा स्क्रीनवरचे इतर {more_count} पर्याय पहा." if more_count > 0 else "."
+        fallback = (
+            f"{rest} कडून {dish} (Swiggy डेमो) डिलिव्हरी आणि सर्व शुल्कांसह एकूण ₹{total} ला आहे, "
+            f"सुमारे {eta} मिनिटांत येईल. मी हा जोडू का{more_mr}"
+        )
+    else:
+        more_en = (
+            f" or pick from the other {more_count} option{'s' if more_count > 1 else ''} on your screen."
+            if more_count > 0
+            else "."
+        )
+        tradeoff = ""
+        if len(results) >= 2:
+            fastest = min(results, key=lambda r: r["delivery_time_minutes"])
+            best_rated = max(results, key=lambda r: r["rating"])
+            if fastest is not top and (eta - fastest["delivery_time_minutes"]) >= 5:
+                diff = round(fastest["grand_total"] - top["grand_total"])
+                if diff > 0:
+                    tradeoff = (
+                        f" {fastest['restaurant']} is ₹{diff} more if you want it "
+                        f"{eta - fastest['delivery_time_minutes']} minutes faster."
+                    )
+            elif best_rated is not top and (best_rated["rating"] - top["rating"]) >= 0.3:
+                diff = round(best_rated["grand_total"] - top["grand_total"])
+                tradeoff = (
+                    f" {best_rated['restaurant']} is rated {best_rated['rating']} stars "
+                    f"for ₹{max(0, diff)} more."
                 )
-        elif best_rated is not top and (best_rated["rating"] - top["rating"]) >= 0.3:
-            diff = round(best_rated["grand_total"] - top["grand_total"])
-            lines.append(
-                f"\n💡 Trade-off: {top['restaurant']} is cheaper, while {best_rated['restaurant']} "
-                f"is higher rated (★ {best_rated['rating']}) for ₹{max(0, diff)} more."
-            )
-    if partial_note:
-        lines.append(partial_note)
-    return "\n".join(lines)
+        fallback = (
+            f"{rest} via {_platform_label(top['platform'])} has {dish} for ₹{total} total "
+            f"including delivery and all fees, with an estimated delivery time of {eta} minutes. "
+            f"Tell me if you want to add it{more_en}{tradeoff}{partial_note}"
+        )
+
+    return verbalize_search_reply(state["current_dish"], results, lang, fallback)
 
 
 # ── Node: add to cart ──────────────────────────────────────────────────────────

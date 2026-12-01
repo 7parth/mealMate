@@ -565,9 +565,18 @@ def _rule_based_extract(text: str, context: ConversationContext) -> IntentResult
         result.is_cancellation = True
         return result
 
+    # --- "more options" / "other options" while options are shown ---
+    if (
+        re.search(r'\b(?:more|other|another|all|show)\s+opt\w*', t, re.I)
+        or re.search(r'\b(?:aur|dusre|doosre)\s+(?:options?|dikhao|batao)\b', t.lower())
+        or any(p in t for p in ("इतर पर्याय", "दुसरे पर्याय", "और विकल्प", "दूसरे विकल्प"))
+    ):
+        result.intent = "list_options"
+        return result
+
     # --- Explicit confirmation / checkout phrases (including transliterated Devanagari) ---
     _EXPLICIT_CONFIRM = [
-        r'\bconfirm\s+order\b',
+        r'\bconfirm(?:\s+order)?\b',
         r'\bplace\s+order\b',
         r'\bcheckout\b',
     ]
@@ -758,6 +767,19 @@ def _rule_based_extract(text: str, context: ConversationContext) -> IntentResult
     ):
         result.intent = "greeting"
     else:
+        # Option 2: offline multilingual FastEmbed semantic fallback (keyless)
+        if not getattr(context, "search_results", None):
+            from app.agent.semantic_nlu import predict_semantic_intent
+
+            sem = predict_semantic_intent(t)
+            if sem is not None:
+                sem_intent, sem_score = sem
+                result.intent = sem_intent
+                result.confidence = round(sem_score, 2)
+                result.debug_note = "fastembed_semantic_fallback"
+                if sem_intent == "vague_query":
+                    result.vague_suggestion = "Try: soup, salad, khichdi, masala dosa, or idli sambar."
+                return result
         result.intent = "unknown"
 
     return result
@@ -765,15 +787,17 @@ def _rule_based_extract(text: str, context: ConversationContext) -> IntentResult
 
 # ── LLM-backed extraction ──────────────────────────────────────────────────────
 
-_SYSTEM_PROMPT = """You are MealMate AI, a food ordering assistant for Indian users.
-Extract structured intent from the user message. Users speak in Hindi, Marathi, or English.
+_SYSTEM_PROMPT = """You are MealMate AI, a voice-first food ordering assistant for India.
+Extract structured intent from the user message. Users speak or type in English, Hindi (Devanagari or Hinglish), or Marathi (Devanagari or Marathlish).
 
-Return ONLY valid JSON with these fields (omit a field if not mentioned):
+Return ONLY valid JSON with these fields (use null if not mentioned):
 {
-  "intent": "search|add_to_cart|confirm_order|cancel|set_quantity|set_address|select_result|group_order|group_add_member|greeting|unknown",
+  "intent": "search|add_to_cart|add_more|double_qty|remove_item|remove_one|undo|read_cart|confirm_order|cancel|set_address|select_result|list_options|order_status|vague_query|group_order|greeting|chitchat|unknown",
   "dish_name": "string in English or null",
   "quantity": integer or null,
-  "address": "string or null",
+  "delta_quantity": integer or null,
+  "remove_dish": "string in English or null",
+  "address": "Hostel|Home|Office or null",
   "result_index": 0-based integer or null,
   "prefer_veg": true/false/null,
   "max_spice": "mild|medium|hot|very_hot or null",
@@ -783,56 +807,87 @@ Return ONLY valid JSON with these fields (omit a field if not mentioned):
   "is_confirmation": true/false,
   "is_cancellation": true/false,
   "allergy_mentioned": true/false,
-  "confidence": 0.0–1.0
+  "confidence": 0.0-1.0
 }
 
-Hindi/Marathi translation hints:
-- "पनीर" = paneer → dish_name: "paneer tikka"
-- "बिर्याणी" / "बिरयानी" = biryani → dish_name: "veg biryani"
-- "के अंदर" / "से कम" / "रुपयांमध्ये" = under/within → budget_rupees
-- "मुझे ... चाहिए" / "मला ... हवी/हवा" = "I want ..." → search intent
-- "हो ऑर्डर करा" / "हो" = yes confirm → is_confirmation: true
-- "थांबा" / "रुको" = cancel → is_cancellation: true
-
-Confirmation words: "yes", "haan order karo", "हो ऑर्डर करा", "होय", "हो" → is_confirmation: true
-Cancellation words: "cancel", "stop", "ruko", "थांबा", "नहीं", "नाही" → is_cancellation: true
-"second one", "doosra", "दुसरा" → result_index: 1
-Quantity defaults to 1 if a dish is mentioned without a quantity.
-Never guess dish name, quantity, or address if not stated.
-Always translate dish_name to English in your output.
-
-Group order detection:
-- "group order", "order for 3 people", "we are ordering together" → intent: group_order
-- "Alice wants butter chicken, Bob wants dosa" → intent: group_order, group_members: [...]
-- "for Alice" or "Alice wants" → person_name: "Alice"
+Multilingual & context rules:
+- Translate dish_name to English (e.g. "पनीर" -> "paneer", "बिर्याणी"/"बिरयानी" -> "biryani", "मसाला डोसा" -> "masala dosa", "रोटी"/"पोळी" -> "roti").
+- "veg" / "व्हेज" / "वेज" / "शाकाहारी" -> prefer_veg: true.
+- Budget patterns: "150 के अंदर", "200 च्या आत", "under 200", "200 me" -> budget_rupees.
+- "add 4 biryani" / "चार बिरयानी ऐड कीजिए" / "दोन बिर्याणी जोडा" -> intent: "add_to_cart", dish_name: "biryani", quantity: 4 (or 2).
+- "one more" / "एक और" / "आणखी एक" -> intent: "add_more", delta_quantity: 1.
+- "second one" / "doosra" / "दुसरा" / "option 2" -> intent: "select_result", result_index: 1.
+- "more options" / "other options" / "show more" / "aur dikhao" / "इतर पर्याय" -> intent: "list_options" (NEVER select_result or add_to_cart).
+- Confirmations ("yes", "haan", "होय", "हो", "ऑर्डर कन्फर्म करा", "confirm order", "checkout") -> is_confirmation: true (and intent: "confirm_order" if ordering/checkout).
+- Cancellations ("cancel", "stop", "ruko", "थांबा", "नको", "नाही") -> is_cancellation: true.
+- Only set address to "Hostel", "Home", or "Office" when clearly stated; never copy food phrases into address.
+- Use the provided Session Context (pending_question, cart, search_results) to disambiguate short replies like "yes", "hostel", "office", "first".
 """
 
 
-def _llm_extract(text: str, context: ConversationContext) -> IntentResult:
+def _build_llm_context_note(context: ConversationContext) -> str:
+    pq = getattr(context, "pending_question", None)
+    cart = getattr(context, "cart", None) or []
+    results = getattr(context, "search_results", None) or []
+    addr = getattr(context, "current_address", None)
+    cart_str = ", ".join(f"{c.get('quantity', 1)}x {c.get('dish_name', '')}" for c in cart[:4]) or "empty"
+    res_str = ", ".join(f"{i+1}. {r.get('dish', '')} ({r.get('restaurant', '')})" for i, r in enumerate(results[:3])) or "none"
+    return (
+        f"[Session Context] current_address={addr!r}, pending_question={pq!r}, "
+        f"cart=[{cart_str}], shown_options=[{res_str}]"
+    )
+
+
+def _llm_extract(text: str, context: ConversationContext, provider_override: Optional[str] = None) -> IntentResult:
     """Call the configured LLM provider and parse a structured IntentResult.
 
     Falls back to rule-based extraction on any error.
-    Supported providers: openai | anthropic | gemini | sarvam
+    Supported providers: groq | openai | anthropic | gemini | sarvam
     """
+    ctx_note = _build_llm_context_note(context)
     messages = [{"role": "system", "content": _SYSTEM_PROMPT}]
-    for turn in context.turn_history[-6:]:
+    for turn in (getattr(context, "turn_history", None) or [])[-6:]:
         messages.append({"role": turn["role"], "content": turn["content"]})
-    messages.append({"role": "user", "content": text})
+    messages.append({"role": "user", "content": f"{ctx_note}\nUser: {text}"})
 
-    provider = settings.llm_provider.lower()
+    provider = (provider_override or settings.llm_provider).lower()
 
     try:
         raw: str = ""
 
-        if provider == "sarvam":
-            from openai import OpenAI as _SarvamClient
-            client = _SarvamClient(
-                api_key=settings.sarvam_api_key,
-                base_url="https://api.sarvam.ai/v2",
+        if provider == "groq":
+            import httpx
+
+            if not settings.groq_api_key:
+                raise ValueError("GROQ_API_KEY is not configured")
+            resp = httpx.post(
+                "https://api.groq.com/openai/v1/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {settings.groq_api_key}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "model": settings.groq_model,
+                    "messages": messages,
+                    "response_format": {"type": "json_object"},
+                    "temperature": 0.0,
+                    "max_tokens": 400,
+                },
+                timeout=12.0,
             )
-            resp = client.chat.completions.create(
+            resp.raise_for_status()
+            raw = resp.json()["choices"][0]["message"]["content"] or ""
+
+        elif provider == "sarvam":
+            from sarvamai import SarvamAI
+
+            if not settings.sarvam_api_key:
+                raise ValueError("SARVAM_API_KEY is not configured")
+            client = SarvamAI(api_subscription_key=settings.sarvam_api_key)
+            resp = client.chat.completions(
                 model="sarvam-105b-conversations",
                 messages=messages,
+                temperature=0.0,
                 max_tokens=400,
             )
             raw = resp.choices[0].message.content or ""
@@ -874,31 +929,45 @@ def _llm_extract(text: str, context: ConversationContext) -> IntentResult:
         spice_val = data.get("max_spice")
         platform_val = data.get("platform_preference")
 
-        extracted_addr = data.get("address")
+        raw_addr = data.get("address")
+        extracted_addr = _extract_address(raw_addr, current_address=getattr(context, "current_address", None)) if raw_addr else None
         parsed_intent = data.get("intent", "unknown")
+        if re.search(r'\b(?:more|other|another|all|show)\s+opt\w*', text, re.I):
+            parsed_intent = "list_options"
         if extracted_addr is None and _looks_like_address(text, context):
             extracted_addr = text.strip()
             if parsed_intent == "unknown":
                 parsed_intent = "set_address"
 
-        # Enforce strict explicit confirmation rule even when using an LLM:
-        # vague phrases like "okay sure" must never place a demo order.
-        explicit_phrase = bool(re.search(r"\b(confirm\s+order|place\s+order|checkout)\b", text, re.I))
-        safe_is_confirm = bool(data.get("is_confirmation", False)) and _is_confirm(text)
+        # Enforce explicit confirmation rule across all supported languages
+        norm_text = _phonetic_normalize(text)
+        lex_confirm_phrases = [
+            p for lex in LEXICONS.values() for p in (lex["confirmOrder"] + lex["checkout"])
+        ]
+        explicit_phrase = bool(re.search(r"\b(confirm(?:\s+order)?|place\s+order|checkout)\b", text, re.I)) or any(
+            p in norm_text or p in text for p in lex_confirm_phrases
+        )
+        safe_is_confirm = bool(data.get("is_confirmation", False)) and (_is_confirm(text) or explicit_phrase)
         if parsed_intent == "confirm_order" and not (_is_confirm(text) or explicit_phrase):
             parsed_intent = "unknown"
             safe_is_confirm = False
+
+        budget_val = data.get("budget_rupees")
+        if budget_val is None:
+            budget_val = _extract_budget(text)
 
         return IntentResult(
             intent=parsed_intent,
             dish_name=data.get("dish_name"),
             quantity=data.get("quantity"),
+            delta_quantity=data.get("delta_quantity"),
+            remove_dish=data.get("remove_dish"),
             address=extracted_addr,
             result_index=data.get("result_index"),
             platform_preference=Platform(platform_val) if platform_val else None,
             prefer_veg=data.get("prefer_veg"),
             max_spice=SpiceLevel(spice_val) if spice_val else None,
-            budget_rupees=data.get("budget_rupees"),
+            budget_rupees=budget_val,
             person_name=data.get("person_name"),
             group_members=data.get("group_members") or [],
             is_confirmation=safe_is_confirm,
@@ -916,14 +985,108 @@ def _llm_extract(text: str, context: ConversationContext) -> IntentResult:
         return fallback
 
 
+def _resolve_llm_provider() -> str:
+    provider = (settings.llm_provider or "auto").lower().strip()
+    if provider == "auto":
+        if settings.groq_api_key:
+            return "groq"
+        return "none"
+    return provider
+
+
 def extract_intent(text: str, context: ConversationContext) -> IntentResult:
     """
     Extract intent and slots from a user utterance.
 
-    Uses the configured LLM provider if available; falls back to rule-based
-    extraction when LLM_PROVIDER=none or the API call fails.
+    Uses Groq (when GROQ_API_KEY is set or LLM_PROVIDER=groq) or the configured
+    LLM provider; falls back to rule-based + FastEmbed semantic extraction when
+    LLM_PROVIDER=none, no key is set, or the API call fails.
     """
-    provider = settings.llm_provider.lower()
+    provider = _resolve_llm_provider()
     if provider == "none" or not provider:
         return _rule_based_extract(text, context)
-    return _llm_extract(text, context)
+    return _llm_extract(text, context, provider_override=provider)
+
+
+def verbalize_search_reply(
+    dish: str,
+    results: list[dict],
+    lang: str,
+    fallback_text: str,
+) -> str:
+    """Turn verified search results into natural human speech via Groq/Sarvam, else fallback_text."""
+    if not results:
+        return fallback_text
+    provider = _resolve_llm_provider()
+    if provider in ("none", ""):
+        return fallback_text
+
+    top = results[0]
+    expected_total = str(round(top["grand_total"]))
+    facts = [
+        {
+            "rank": i + 1,
+            "restaurant": r["restaurant"],
+            "dish": r["dish"],
+            "total_rupees": round(r["grand_total"]),
+            "eta_minutes": r["delivery_time_minutes"],
+            "rating": r["rating"],
+        }
+        for i, r in enumerate(results[:3])
+    ]
+    lang_label = {"hi-IN": "Hindi (Devanagari)", "mr-IN": "Marathi (Devanagari)"}.get(lang, "English")
+    sys_msg = (
+        f"You are MealMate, a warm, natural Indian food-ordering voice assistant. "
+        f"Reply in {lang_label} in 1 to 2 short spoken sentences with NO emojis, NO markdown, and NO bullet lists. "
+        f"Mention the top Swiggy (simulated) option's restaurant, total price including all delivery/tax fees, and ETA, "
+        f"and ask if they want to add it (or pick from the other options already on their screen if there are more). "
+        f"Never invent or change any price, restaurant name, or ETA from the provided JSON."
+    )
+    user_msg = f"Dish requested: {dish}\nVerified options JSON: {json.dumps(facts, ensure_ascii=False)}"
+    messages = [{"role": "system", "content": sys_msg}, {"role": "user", "content": user_msg}]
+
+    try:
+        raw = ""
+        if provider == "groq":
+            import httpx
+
+            if not settings.groq_api_key:
+                return fallback_text
+            resp = httpx.post(
+                "https://api.groq.com/openai/v1/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {settings.groq_api_key}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "model": settings.groq_model,
+                    "messages": messages,
+                    "temperature": 0.4,
+                    "max_tokens": 160,
+                },
+                timeout=8.0,
+            )
+            resp.raise_for_status()
+            raw = (resp.json()["choices"][0]["message"]["content"] or "").strip()
+        elif provider == "sarvam":
+            from sarvamai import SarvamAI
+
+            if not settings.sarvam_api_key:
+                return fallback_text
+            client = SarvamAI(api_subscription_key=settings.sarvam_api_key)
+            resp = client.chat.completions(
+                model="sarvam-105b-conversations",
+                messages=messages,
+                temperature=0.4,
+                max_tokens=160,
+            )
+            raw = (resp.choices[0].message.content or "").strip()
+        else:
+            return fallback_text
+
+        # Grounding guard: must keep the verified total price and stay concise
+        if raw and expected_total in raw and len(raw) <= 450:
+            return raw
+    except Exception:
+        pass
+    return fallback_text
