@@ -138,7 +138,7 @@ export default function BurgerComposition({ onAllLoaded }: BurgerCompositionProp
       </div>
 
       {/* 1. Sesame brioche top bun */}
-      <div className="burger-layer top-bun" style={{ zIndex: 10 }}>
+      <div className="burger-layer top-bun" style={{ zIndex: 7 }}>
         <img
           src="/assets/burger/top-bun.png"
           alt="Toasted sesame brioche top bun"
