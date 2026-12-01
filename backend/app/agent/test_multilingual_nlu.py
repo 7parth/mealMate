@@ -128,6 +128,46 @@ class TestOption1GroqJsonNlu:
         assert "biryani" in (res.dish_name or "")
         assert "rule_fallback" in res.debug_note
 
+    def test_sarvam_uses_official_sdk_chat_completions(self, monkeypatch):
+        import sarvamai
+
+        captured: dict = {}
+
+        class FakeSarvamAI:
+            def __init__(self, api_subscription_key: str):
+                captured["key"] = api_subscription_key
+                self.chat = SimpleNamespace(completions=self._completions)
+
+            def _completions(self, **kwargs):
+                captured["kwargs"] = kwargs
+                return SimpleNamespace(
+                    choices=[
+                        SimpleNamespace(
+                            message=SimpleNamespace(
+                                content=json.dumps(
+                                    {
+                                        "intent": "search",
+                                        "dish_name": "masala dosa",
+                                        "quantity": 1,
+                                        "confidence": 0.94,
+                                    }
+                                )
+                            )
+                        )
+                    ]
+                )
+
+        monkeypatch.setattr(llm_mod.settings, "llm_provider", "sarvam")
+        monkeypatch.setattr(llm_mod.settings, "sarvam_api_key", "sarvam_test_key")
+        monkeypatch.setattr(sarvamai, "SarvamAI", FakeSarvamAI)
+
+        res = llm_mod.extract_intent("mala masala dosa hava aahe", _ctx())
+        assert captured["key"] == "sarvam_test_key"
+        assert captured["kwargs"]["model"] == "sarvam-105b-conversations"
+        assert res.intent == "search"
+        assert res.dish_name == "masala dosa"
+        assert res.debug_note == "llm:sarvam"
+
 
 class TestOption2FastEmbedFallback:
     def test_semantic_fallback_rescues_unknown_rule_utterance(self, monkeypatch):

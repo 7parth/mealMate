@@ -869,14 +869,15 @@ def _llm_extract(text: str, context: ConversationContext, provider_override: Opt
             raw = resp.json()["choices"][0]["message"]["content"] or ""
 
         elif provider == "sarvam":
-            from openai import OpenAI as _SarvamClient
-            client = _SarvamClient(
-                api_key=settings.sarvam_api_key,
-                base_url="https://api.sarvam.ai/v2",
-            )
-            resp = client.chat.completions.create(
+            from sarvamai import SarvamAI
+
+            if not settings.sarvam_api_key:
+                raise ValueError("SARVAM_API_KEY is not configured")
+            client = SarvamAI(api_subscription_key=settings.sarvam_api_key)
+            resp = client.chat.completions(
                 model="sarvam-105b-conversations",
                 messages=messages,
+                temperature=0.0,
                 max_tokens=400,
             )
             raw = resp.choices[0].message.content or ""
