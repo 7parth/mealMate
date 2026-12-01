@@ -19,7 +19,7 @@ const SECTIONS = [
 ];
 
 const ASSEMBLED = {
-  topBun: -95,
+  topBun: -110,
   sauce: -48,
   lettuce: -36,
   tomato: -14,
