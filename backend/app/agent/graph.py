@@ -27,8 +27,19 @@ import re
 import uuid
 from typing import Optional
 
+from typing import Optional
+
 from sqlalchemy.orm import Session
 
+from app.agent.llm import (
+    ConversationContext,
+    IntentResult,
+    _extract_address,
+    _extract_result_index,
+    _is_cancel,
+    _is_confirm,
+    extract_slots,
+)
 from app.agent.nodes import (
     node_add_more,
     node_add_to_cart,
@@ -88,11 +99,53 @@ def default_state(session_id: Optional[str] = None, language: str = "en-IN") -> 
 
 # ── Main turn function ─────────────────────────────────────────────────────────
 
+_DEFAULT_ROUTER = None
+
+_HUMANIZED_INTENTS: dict[str, dict[str, str]] = {
+    "search": {"en-IN": "search for a dish", "hi-IN": "कोई डिश खोजना चाहते हैं", "mr-IN": "डिश शोधायची आहे"},
+    "add_to_cart": {"en-IN": "add an item to your cart", "hi-IN": "कार्ट में आइटम जोड़ना चाहते हैं", "mr-IN": "कार्टमध्ये आयटम जोडायचा आहे"},
+    "add_more": {"en-IN": "add one more", "hi-IN": "एक और जोड़ना चाहते हैं", "mr-IN": "आणखी एक जोडायचे आहे"},
+    "double_qty": {"en-IN": "double the quantity", "hi-IN": "मात्रा दोगुनी करना चाहते हैं", "mr-IN": "प्रमाण दुप्पट करायचे आहे"},
+    "remove_item": {"en-IN": "remove an item from your cart", "hi-IN": "कार्ट से आइटम हटाना चाहते हैं", "mr-IN": "कार्टमधून आयटम काढायचा आहे"},
+    "remove_one": {"en-IN": "remove one from your cart", "hi-IN": "कार्ट से एक कम करना चाहते हैं", "mr-IN": "कार्टमधून एक कमी करायचे आहे"},
+    "undo": {"en-IN": "undo your last change", "hi-IN": "पिछला बदलाव वापस लेना चाहते हैं", "mr-IN": "मागील बदल परत घ्यायचा आहे"},
+    "read_cart": {"en-IN": "check your cart", "hi-IN": "अपना कार्ट देखना चाहते हैं", "mr-IN": "तुमचे कार्ट पाहायचे आहे"},
+    "confirm_order": {"en-IN": "confirm your demo order", "hi-IN": "अपना डेमो ऑर्डर कन्फर्म करना चाहते हैं", "mr-IN": "डेमो ऑर्डर कन्फर्म करायची आहे"},
+    "cancel": {"en-IN": "cancel your order", "hi-IN": "ऑर्डर रद्द करना चाहते हैं", "mr-IN": "ऑर्डर रद्द करायची आहे"},
+    "set_address": {"en-IN": "set your delivery address", "hi-IN": "डिलीवरी पता सेट करना चाहते हैं", "mr-IN": "डिलिव्हरी पत्ता सेट करायचा आहे"},
+    "select_result": {"en-IN": "pick one of the shown options", "hi-IN": "दिखाए गए विकल्पों में से चुनना चाहते हैं", "mr-IN": "दाखवलेल्या पर्यायांमधून निवडायचे आहे"},
+    "list_options": {"en-IN": "see the other options", "hi-IN": "बाकी विकल्प देखना चाहते हैं", "mr-IN": "इतर पर्याय पाहायचे आहेत"},
+    "order_status": {"en-IN": "check your order status", "hi-IN": "ऑर्डर का स्टेटस देखना चाहते हैं", "mr-IN": "ऑर्डरची स्थिती पाहायची आहे"},
+    "vague_query": {"en-IN": "get food suggestions", "hi-IN": "खाने के सुझाव चाहते हैं", "mr-IN": "जेवणाच्या सूचना हव्या आहेत"},
+}
+
+
+def _humanize_intent(intent_name: str, lang: str = "en-IN") -> str:
+    entry = _HUMANIZED_INTENTS.get(intent_name)
+    if entry:
+        return entry.get(lang, entry["en-IN"])
+    return intent_name.replace("_", " ")
+
+
+def get_semantic_router():
+    """Lazy-init SemanticRouter backed by NeonVectorStore (fails fast if NEON_DATABASE_URL missing)."""
+    global _DEFAULT_ROUTER
+    if _DEFAULT_ROUTER is None:
+        from app.agent.semantic_router import SemanticRouter
+        from app.db.vector_store import NeonVectorStore, seed_exemplars
+
+        store = NeonVectorStore()
+        seed_exemplars(store=store)
+        _DEFAULT_ROUTER = SemanticRouter(store=store)
+    return _DEFAULT_ROUTER
+
+
 def run_turn(
     state: ConversationState,
     user_message: str,
     db: Session,
     user_coords: Optional[tuple[float, float]] = None,
+    router=None,
 ) -> ConversationState:
     """
     Process one user turn and return the updated ConversationState.
@@ -121,34 +174,96 @@ def run_turn(
         ):
             state["current_address"] = None
 
-    # ── Step 1: extract intent ────────────────────────────────────────────────
-    intent_updates = node_extract_intent(state, db)
-    intent = intent_updates.pop("_intent", None)
-    allergy = intent_updates.pop("_allergy", False)
-    state.update(intent_updates)
+    # ── Step 1: Semantic Router entry point (replaces lexicon-first routing) ──
+    pq = state.get("pending_question")
+    lang = state.get("language", "en-IN")
+    ctx = ConversationContext(
+        session_id=state.get("session_id", "default"),
+        turn_history=state.get("messages", [])[:-1],
+        current_dish=state.get("current_dish"),
+        current_quantity=state.get("current_quantity", 1),
+        current_address=state.get("current_address"),
+        pending_confirmation=state.get("pending_confirmation", False),
+    )
+
+    intent: Optional[IntentResult] = None
+    allergy = False
+    early_response: Optional[dict] = None
+
+    # Deterministic safety bypasses for active pending questions / confirmations
+    if pq and pq.get("type") == "confirm_intent":
+        if _is_confirm(user_message):
+            intent = extract_slots(pq.get("original_query", user_message), pq["intent"], ctx)
+            state["pending_question"] = None
+            pq = None
+        elif _is_cancel(user_message):
+            state["pending_question"] = None
+            pq = None
+            early_response = node_cancel(state, db)
+    elif _is_cancel(user_message):
+        intent = extract_slots(user_message, "cancel", ctx)
+    elif state.get("pending_confirmation") and _is_confirm(user_message):
+        intent = extract_slots(user_message, "confirm_order", ctx)
+    elif pq and pq.get("type") in ("address", "confirm_address") and (
+        _extract_address(user_message, current_address=state.get("current_address")) or _is_confirm(user_message)
+    ):
+        intent = extract_slots(user_message, "set_address", ctx)
+    elif pq and pq.get("type") == "replace_cart" and _is_confirm(user_message):
+        intent = extract_slots(user_message, "confirm_order", ctx)
+    elif state.get("search_results") and _extract_result_index(user_message) is not None:
+        intent = extract_slots(user_message, "select_result", ctx)
+
+    if intent is None and early_response is None:
+        from app.lang.normalize import normalize_code_mixed
+
+        normalized = normalize_code_mixed(user_message)
+        active_router = router or get_semantic_router()
+        route_result = active_router.route(normalized)
+        confidence = route_result["confidence"]
+
+        if confidence >= 0.85:
+            routed_intent = route_result["intent"]
+            intent = extract_slots(user_message, routed_intent, ctx)
+            allergy = intent.allergy_mentioned
+        elif confidence >= 0.60:
+            routed_intent = route_result["intent"]
+            humanized = _humanize_intent(routed_intent, lang)
+            early_response = {
+                "pending_question": {
+                    "type": "confirm_intent",
+                    "intent": routed_intent,
+                    "original_query": user_message,
+                },
+                "response_text": {
+                    "hi-IN": f"मुझे लगता है आप {humanized}। क्या मैंने सही समझा?",
+                    "mr-IN": f"मला वाटतं तुम्हाला {humanized}. मी बरोबर समजलो का?",
+                    "en-IN": f"I think you want to {humanized}. Did I get that right?",
+                }.get(lang, f"I think you want to {humanized}. Did I get that right?"),
+            }
+        else:
+            chips = [
+                _humanize_intent(lbl, lang)
+                for lbl, _ in (route_result.get("top_k") or [])[:2]
+            ]
+            # Deduplicate while preserving order
+            unique_chips = list(dict.fromkeys(chips))
+            chips_str = " or ".join(unique_chips) if unique_chips else "search for a dish or check your cart"
+            early_response = {
+                "clarification_chips": unique_chips,
+                "response_text": {
+                    "hi-IN": f"पक्का नहीं समझ आया — क्या आप {chips_str} चाहते हैं?",
+                    "mr-IN": f"नेमकं समजलं नाही — तुम्हाला {chips_str} का?",
+                    "en-IN": f"I'm not sure — did you want to {chips_str}?",
+                }.get(lang, f"I'm not sure — did you want to {chips_str}?"),
+            }
 
     # ── Step 2: route ─────────────────────────────────────────────────────────
     result_updates: dict = {}
     pq = state.get("pending_question")
-    lang = state.get("language", "en-IN")
 
-    # Deterministic address rescue when an address question is pending (guards LLM returning confirm_order/unknown without address)
-    if (
-        pq
-        and pq.get("type") in ("address", "confirm_address")
-        and intent is not None
-        and not intent.dish_name
-        and not intent.address
-    ):
-        from app.agent.llm import _extract_address as _det_addr
-        det_addr = _det_addr(user_message, current_address=state.get("current_address"))
-        if det_addr:
-            intent.address = det_addr
-            if intent.intent in ("confirm_order", "unknown", "chitchat", "greeting"):
-                intent.intent = "set_address"
-                intent.is_confirmation = False
-
-    if allergy:
+    if early_response is not None:
+        result_updates = early_response
+    elif allergy:
         result_updates = node_allergy_disclaimer(state, db)
 
     elif intent is not None and intent.is_cancellation:

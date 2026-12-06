@@ -1,7 +1,12 @@
 """FastAPI application entry point."""
 
+import asyncio
+import contextlib
+import os
+from contextlib import asynccontextmanager
 from pathlib import Path
 
+import httpx
 from fastapi import APIRouter, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
@@ -13,10 +18,39 @@ from app.api.sessions import router as sessions_router
 from app.api.swiggy_mcp import router as swiggy_mcp_router
 from app.config import settings
 
+_KEEPALIVE_INTERVAL_SECONDS = 240  # 4 minutes to mitigate Neon scale-to-zero cold starts
+
+
+async def _keepalive_loop() -> None:
+    url = f"http://127.0.0.1:{settings.backend_port}/health"
+    async with httpx.AsyncClient(timeout=5.0) as client:
+        while True:
+            await asyncio.sleep(_KEEPALIVE_INTERVAL_SECONDS)
+            try:
+                await client.get(url)
+            except Exception:
+                pass
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    task = None
+    if not os.environ.get("PYTEST_CURRENT_TEST") and os.environ.get("DISABLE_KEEPALIVE") != "1":
+        task = asyncio.create_task(_keepalive_loop())
+    try:
+        yield
+    finally:
+        if task is not None:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+
+
 app = FastAPI(
     title="MealMate AI",
     description="Voice-first food ordering demo — no real orders or payments.",
     version="0.2.0",
+    lifespan=_lifespan,
 )
 
 app.add_middleware(

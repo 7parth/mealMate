@@ -1090,3 +1090,95 @@ def verbalize_search_reply(
     except Exception:
         pass
     return fallback_text
+
+
+def extract_slots(
+    user_query: str,
+    intent: str,
+    context: ConversationContext,
+) -> IntentResult:
+    """Extract and validate slots for a known intent discovered by SemanticRouter.
+
+    Uses Groq/LLM for slot extraction when configured (intent is already fixed),
+    and enforces deterministic lexicon safety checks for quantities (1-10),
+    known addresses, ordinals (1st-5th), and confirmations/cancellations.
+    """
+    t = (user_query or "").strip()
+    qty = _extract_quantity(t)
+    if qty is not None:
+        qty = max(1, min(10, qty))
+    addr = _extract_address(t, current_address=getattr(context, "current_address", None))
+    ord_idx = _extract_result_index(t)
+    is_veg = _flag(t, _VEG_PATTERNS) or any(_has_devanagari_word(t, w) for w in _VEG_DEVANAGARI)
+    is_nonveg = _flag(t, _NONVEG_PATTERNS) or any(_has_devanagari_word(t, w) for w in _NONVEG_DEVANAGARI)
+    veg: Optional[bool] = True if (is_veg and not is_nonveg) else (False if is_nonveg else None)
+    spice = None
+    budget = _extract_budget(t)
+    dish = _extract_dish(t)
+
+    result = IntentResult(
+        intent=intent,
+        dish_name=dish,
+        quantity=qty,
+        delta_quantity=qty if intent in ("add_more", "remove_one") else None,
+        remove_dish=dish if intent in ("remove_item", "remove_one") else None,
+        address=addr,
+        result_index=ord_idx,
+        prefer_veg=veg,
+        max_spice=spice,
+        budget_rupees=budget,
+        is_confirmation=(intent == "confirm_order" or _is_confirm(t)),
+        is_cancellation=(intent == "cancel" or _is_cancel(t)),
+        allergy_mentioned=_flag(t, _ALLERGY_PATTERNS),
+        confidence=1.0,
+        detected_language=_detect_language(t),
+        debug_note="semantic_router+deterministic_slots",
+    )
+
+    provider = _resolve_llm_provider()
+    if provider == "groq" and settings.groq_api_key and intent in ("search", "add_to_cart", "remove_item", "add_more"):
+        try:
+            import httpx
+
+            ctx_note = _build_llm_context_note(context)
+            slot_prompt = (
+                f"The user intent is ALREADY known to be '{intent}'. "
+                "Extract ONLY JSON slots: dish_name (English or null), quantity (int 1-10 or null), "
+                "budget_rupees (number or null), prefer_veg (bool or null), remove_dish (English or null). "
+                "Never guess dish_name if not mentioned."
+            )
+            resp = httpx.post(
+                "https://api.groq.com/openai/v1/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {settings.groq_api_key}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "model": settings.groq_model,
+                    "messages": [
+                        {"role": "system", "content": slot_prompt},
+                        {"role": "user", "content": f"{ctx_note}\nUser: {t}"},
+                    ],
+                    "response_format": {"type": "json_object"},
+                    "temperature": 0.0,
+                    "max_tokens": 200,
+                },
+                timeout=8.0,
+            )
+            resp.raise_for_status()
+            data = json.loads(resp.json()["choices"][0]["message"]["content"] or "{}")
+            if not result.dish_name and data.get("dish_name"):
+                result.dish_name = data["dish_name"]
+            if result.quantity is None and isinstance(data.get("quantity"), int):
+                result.quantity = max(1, min(10, data["quantity"]))
+            if result.budget_rupees is None and data.get("budget_rupees") is not None:
+                result.budget_rupees = data["budget_rupees"]
+            if result.prefer_veg is None and data.get("prefer_veg") is not None:
+                result.prefer_veg = data["prefer_veg"]
+            if not result.remove_dish and data.get("remove_dish"):
+                result.remove_dish = data["remove_dish"]
+            result.debug_note = "semantic_router+groq_slots"
+        except Exception:
+            pass
+
+    return result

@@ -248,23 +248,35 @@ class TestGroundedVerbalizer:
 
     def test_more_options_lists_other_options_instead_of_adding(self, monkeypatch):
         from app.agent.graph import default_state, run_turn
+        from app.agent.semantic_router import SemanticRouter
+        from app.agent.test_nlu_accuracy import _InMemoryVectorStore, _StubEmbedder
 
         monkeypatch.setattr(llm_mod.settings, "llm_provider", "none")
+        store = _InMemoryVectorStore(
+            fixed_neighbors=[{"intent": "list_options", "language": "en", "text": "more options", "similarity": 0.95}] * 5
+        )
+        router = SemanticRouter(store=store, embedder=_StubEmbedder())
         state = default_state(language="en-IN")
         state["search_results"] = [
             {"restaurant": "Dosa Delight", "dish": "Masala Dosa", "grand_total": 149.0, "delivery_time_minutes": 25},
             {"restaurant": "Udupi Sagar", "dish": "Masala Dosa", "grand_total": 165.0, "delivery_time_minutes": 20},
             {"restaurant": "Vaishali", "dish": "Masala Dosa", "grand_total": 180.0, "delivery_time_minutes": 30},
         ]
-        s = run_turn(state, "more optionns", db=None)  # type: ignore[arg-type]
+        s = run_turn(state, "more optionns", db=None, router=router)  # type: ignore[arg-type]
         assert "Udupi Sagar" in s["response_text"]
         assert "Vaishali" in s["response_text"]
         assert "Deliver to Hostel?" not in s["response_text"]
 
     def test_bare_confirm_triggers_readback_in_both_groq_and_rule_mode(self, monkeypatch):
         from app.agent.graph import default_state, run_turn
+        from app.agent.semantic_router import SemanticRouter
+        from app.agent.test_nlu_accuracy import _InMemoryVectorStore, _StubEmbedder
 
         monkeypatch.setattr(llm_mod.settings, "llm_provider", "none")
+        store = _InMemoryVectorStore(
+            fixed_neighbors=[{"intent": "confirm_order", "language": "en", "text": "confirm", "similarity": 0.95}] * 5
+        )
+        router = SemanticRouter(store=store, embedder=_StubEmbedder())
         state = default_state(language="en-IN")
         state["current_address"] = "Hostel"
         state["cart"] = [
@@ -277,7 +289,7 @@ class TestGroundedVerbalizer:
                 "grand_total_paise": 12200,
             }
         ]
-        s = run_turn(state, "confirm", db=None)  # type: ignore[arg-type]
+        s = run_turn(state, "confirm", db=None, router=router)  # type: ignore[arg-type]
         assert s["pending_confirmation"] is True
         assert "Paneer Frankie" in s["response_text"]
 
