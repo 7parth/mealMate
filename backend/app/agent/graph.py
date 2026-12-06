@@ -94,6 +94,17 @@ def default_state(session_id: Optional[str] = None, language: str = "en-IN") -> 
         order_placed=False,
         order_id=None,
         last_order_at=None,
+        mode="food_order",
+        dabba_state={
+            "selected_plan_id": None,
+            "subscription_id": None,
+            "credits_balance_paise": 0,
+            "drop_point_id": None,
+            "squad_id": None,
+            "pending_dabba_question": None,
+            "pending_dabba_confirmation": None,
+            "shown_plans": [],
+        },
     )
 
 
@@ -128,7 +139,7 @@ def _humanize_intent(intent_name: str, lang: str = "en-IN") -> str:
 
 
 def get_semantic_router():
-    """Lazy-init SemanticRouter backed by NeonVectorStore (fails fast if NEON_DATABASE_URL missing)."""
+    """Lazy-init SemanticRouter backed by NeonVectorStore (fails fast if DATABASE_URL missing)."""
     global _DEFAULT_ROUTER
     if _DEFAULT_ROUTER is None:
         from app.agent.semantic_router import SemanticRouter
@@ -140,12 +151,226 @@ def get_semantic_router():
     return _DEFAULT_ROUTER
 
 
+def _get_dabba_repo(repo=None):
+    if repo is not None:
+        return repo
+    from app.db import dabba_repo as _repo
+
+    return _repo
+
+
+def _campus_zone_from_state(state: ConversationState) -> str:
+    addr = (state.get("current_address") or "").lower()
+    if "bangalore" in addr or "iimb" in addr or "mess road" in addr:
+        return "IIM Bangalore Mess Road"
+    return "IIT Bombay Hostel Zone"
+
+
+def node_dabba_plan_list(state: ConversationState, repo=None) -> dict:
+    from app.agent.nodes import assert_no_fee_language
+
+    r = _get_dabba_repo(repo)
+    zone = _campus_zone_from_state(state)
+    plans = r.list_plans(campus_zone=zone)[:3]
+    if not plans:
+        plans = r.list_plans()[:3]
+    dabba = dict(state.get("dabba_state") or {})
+    dabba["shown_plans"] = plans
+    dabba["pending_dabba_question"] = "select_plan"
+    dabba["pending_dabba_confirmation"] = None
+
+    lang = state.get("language", "en-IN")
+    top = plans[0]
+    total_rs = top["total_paise"] // 100
+    per_rs = top["price_per_meal_paise"] // 100
+    if lang == "hi-IN":
+        reply = (
+            f"{zone} के लिए ऑल-इनक्लूसिव साप्ताहिक डब्बा प्लान उपलब्ध हैं। "
+            f"पहला विकल्प {top['kitchen_name']} का {top['days_per_week']} {top['meal_type']} प्लान ₹{total_rs} "
+            f"(₹{per_rs}/मील, कोई अतिरिक्त प्लेटफॉर्म शुल्क नहीं) है। पहला, दूसरा या तीसरा चुनें।"
+        )
+    elif lang == "mr-IN":
+        reply = (
+            f"{zone} साठी ऑल-इनक्लुझिव्ह साप्ताहिक डबा प्लॅन उपलब्ध आहेत. "
+            f"पहिला पर्याय {top['kitchen_name']} चा {top['days_per_week']} {top['meal_type']} प्लॅन ₹{total_rs} "
+            f"(₹{per_rs}/जेवण, कोणतेही अतिरिक्त शुल्क नाही) आहे. पहिला, दुसरा किंवा तिसरा निवडा."
+        )
+    else:
+        reply = (
+            f"All-inclusive weekly Campus Dabba plans for {zone} are ready on your screen. "
+            f"Option 1 is {top['kitchen_name']} ({top['days_per_week']} {top['meal_type']}es) for ₹{total_rs} "
+            f"(₹{per_rs}/meal, All-inclusive ✓, no platform fee). Say first, second, or third to pick one."
+        )
+    assert_no_fee_language(reply, "dabba")
+    return {"mode": "dabba", "dabba_state": dabba, "response_text": reply}
+
+
+def node_dabba_plan_select(state: ConversationState, index: int = 0, repo=None) -> dict:
+    from app.agent.nodes import assert_no_fee_language
+
+    dabba = dict(state.get("dabba_state") or {})
+    plans = dabba.get("shown_plans") or _get_dabba_repo(repo).list_plans(campus_zone=_campus_zone_from_state(state))[:3]
+    if not plans or index >= len(plans):
+        return {"mode": "dabba", "response_text": "Please say first, second, or third to pick a Dabba plan."}
+
+    chosen = plans[index]
+    dabba["selected_plan_id"] = chosen["id"]
+    dabba["pending_dabba_question"] = None
+    dabba["pending_dabba_confirmation"] = "subscribe"
+    total_rs = chosen["total_paise"] // 100
+    reply = (
+        f"Selected {chosen['kitchen_name']} ({chosen['days_per_week']} {chosen['meal_type']}es) "
+        f"for ₹{total_rs} All-inclusive ✓ (no platform fee). Say yes to confirm your subscription."
+    )
+    assert_no_fee_language(reply, "dabba")
+    return {"mode": "dabba", "dabba_state": dabba, "response_text": reply}
+
+
+def node_dabba_subscribe_confirm(state: ConversationState, repo=None) -> dict:
+    from app.agent.nodes import assert_no_fee_language
+
+    r = _get_dabba_repo(repo)
+    dabba = dict(state.get("dabba_state") or {})
+    plan_id = dabba.get("selected_plan_id")
+    if not plan_id:
+        plans = dabba.get("shown_plans") or r.list_plans(campus_zone=_campus_zone_from_state(state))
+        if not plans:
+            return {"mode": "dabba", "response_text": "No Dabba plans available right now."}
+        plan_id = plans[0]["id"]
+
+    dp_id = dabba.get("drop_point_id")
+    if not dp_id:
+        dps = r.list_drop_points(campus_zone=_campus_zone_from_state(state)) or r.list_drop_points()
+        dp_id = dps[0]["id"]
+
+    sub = r.create_subscription(state["session_id"], plan_id, dp_id)
+    dabba["subscription_id"] = sub["subscription_id"]
+    dabba["drop_point_id"] = sub["drop_point"]["id"]
+    dabba["credits_balance_paise"] = dabba.get("credits_balance_paise", 0) + sub["total_paise"]
+    dabba["pending_dabba_confirmation"] = None
+    dabba["pending_dabba_question"] = None
+
+    total_rs = sub["total_paise"] // 100
+    dp = sub["drop_point"]
+    meals = sub["meals_remaining"]
+    mtype = sub["plan"]["meal_type"]
+    reply = (
+        f"Subscription active! Total ₹{total_rs} All-inclusive ✓ (no platform fee). "
+        f"Drop point: {dp['label']} ({dp['window_start']}–{dp['window_end']}). "
+        f"You have {meals} {mtype} credits remaining."
+    )
+    assert_no_fee_language(reply, "dabba")
+    return {"mode": "dabba", "dabba_state": dabba, "response_text": reply}
+
+
+def node_dabba_menu_view(state: ConversationState, repo=None) -> dict:
+    from app.agent.nodes import assert_no_fee_language
+
+    r = _get_dabba_repo(repo)
+    dabba = dict(state.get("dabba_state") or {})
+    plan_id = dabba.get("selected_plan_id")
+    if not plan_id:
+        plans = r.list_plans(campus_zone=_campus_zone_from_state(state)) or r.list_plans()
+        plan_id = plans[0]["id"]
+    menu_data = r.get_menu(plan_id=plan_id)
+    menu = menu_data["menu"]
+    fri = ", ".join(menu.get("friday", []))
+    mon = ", ".join(menu.get("monday", []))
+    reply = (
+        f"This week's Dabba menu includes Monday ({mon}) and Friday ({fri}). "
+        "Say e.g. 'vote for rajma on friday' to cast your menu vote."
+    )
+    assert_no_fee_language(reply, "dabba")
+    return {"mode": "dabba", "response_text": reply}
+
+
+def node_dabba_vote(state: ConversationState, item_key: Optional[str] = None, repo=None) -> dict:
+    from app.agent.nodes import assert_no_fee_language
+
+    r = _get_dabba_repo(repo)
+    dabba = dict(state.get("dabba_state") or {})
+    plan_id = dabba.get("selected_plan_id")
+    if not plan_id:
+        plans = r.list_plans(campus_zone=_campus_zone_from_state(state)) or r.list_plans()
+        plan_id = plans[0]["id"]
+    key = item_key or "rajma_chawal"
+    res = r.cast_vote(state["session_id"], plan_id, None, key)
+    count = res["tallies"].get(key, 1)
+    pretty = key.replace("_", " ").title()
+    reply = f"Vote recorded for {pretty}! Current tally: {count} vote(s) this week."
+    assert_no_fee_language(reply, "dabba")
+    return {"mode": "dabba", "response_text": reply}
+
+
+def node_dabba_credits(state: ConversationState, repo=None) -> dict:
+    from app.agent.nodes import assert_no_fee_language
+
+    r = _get_dabba_repo(repo)
+    creds = r.get_credits(state["session_id"])
+    sub = r.get_subscription(state["session_id"])
+    meals = creds.get("meals_remaining", 0)
+    mtype = sub["meal_type"] if sub else "lunch"
+    bal_rs = creds.get("balance_paise", 0) // 100
+    reply = f"You have {meals} {mtype} credits remaining (₹{bal_rs} All-inclusive ✓)."
+    assert_no_fee_language(reply, "dabba")
+    dabba = dict(state.get("dabba_state") or {})
+    dabba["credits_balance_paise"] = creds.get("balance_paise", 0)
+    return {"mode": "dabba", "dabba_state": dabba, "response_text": reply}
+
+
+def node_dabba_drop_point(state: ConversationState, user_text: str, repo=None) -> dict:
+    from app.agent.llm import match_drop_point
+    from app.agent.nodes import assert_no_fee_language
+
+    r = _get_dabba_repo(repo)
+    zone = _campus_zone_from_state(state)
+    dps = r.list_drop_points(campus_zone=zone) or r.list_drop_points()
+    matched = match_drop_point(user_text, dps)
+    dabba = dict(state.get("dabba_state") or {})
+    if not matched:
+        labels = ", ".join(f"{dp['label']} ({dp['window_start']}–{dp['window_end']})" for dp in dps)
+        dabba["pending_dabba_question"] = "select_drop_point"
+        reply = f"Please pick a valid campus drop point in {zone}: {labels}."
+        assert_no_fee_language(reply, "dabba")
+        return {"mode": "dabba", "dabba_state": dabba, "response_text": reply}
+
+    r.select_drop_point(state["session_id"], matched["id"])
+    dabba["drop_point_id"] = matched["id"]
+    dabba["pending_dabba_question"] = None
+    reply = (
+        f"Drop point set to {matched['label']} "
+        f"({matched['window_start']}–{matched['window_end']})."
+    )
+    assert_no_fee_language(reply, "dabba")
+    return {"mode": "dabba", "dabba_state": dabba, "response_text": reply}
+
+
+def node_dabba_squad(state: ConversationState, invite_code: Optional[str], repo=None) -> dict:
+    from app.agent.nodes import assert_no_fee_language
+
+    dabba = dict(state.get("dabba_state") or {})
+    if not invite_code or len(invite_code) != 6 or not invite_code.isalnum():
+        dabba["pending_dabba_question"] = "join_squad"
+        reply = "Please provide a valid 6-character alphanumeric squad invite code (for example, ABC123)."
+        assert_no_fee_language(reply, "dabba")
+        return {"mode": "dabba", "dabba_state": dabba, "response_text": reply}
+
+    r = _get_dabba_repo(repo)
+    sq = r.join_squad(state["session_id"], invite_code)
+    dabba["squad_id"] = sq["squad_id"]
+    dabba["pending_dabba_question"] = None
+    reply = f"Joined squad {sq['invite_code']}! Members in squad: {len(sq['members'])}."
+    assert_no_fee_language(reply, "dabba")
+    return {"mode": "dabba", "dabba_state": dabba, "response_text": reply}
+
+
 def run_turn(
     state: ConversationState,
     user_message: str,
     db: Session,
     user_coords: Optional[tuple[float, float]] = None,
     router=None,
+    dabba_repo=None,
 ) -> ConversationState:
     """
     Process one user turn and return the updated ConversationState.
@@ -191,7 +416,18 @@ def run_turn(
     early_response: Optional[dict] = None
 
     # Deterministic safety bypasses for active pending questions / confirmations
-    if pq and pq.get("type") == "confirm_intent":
+    dabba_state = dict(state.get("dabba_state") or {})
+    if dabba_state.get("pending_dabba_confirmation") == "subscribe" and _is_confirm(user_message):
+        early_response = node_dabba_subscribe_confirm(state, repo=dabba_repo)
+    elif dabba_state.get("pending_dabba_question") == "select_plan" and _extract_result_index(user_message) is not None:
+        idx = _extract_result_index(user_message) or 0
+        early_response = node_dabba_plan_select(state, index=idx, repo=dabba_repo)
+    elif dabba_state.get("pending_dabba_question") == "select_drop_point":
+        early_response = node_dabba_drop_point(state, user_message, repo=dabba_repo)
+    elif dabba_state.get("pending_dabba_question") == "join_squad":
+        from app.agent.llm import extract_invite_code
+        early_response = node_dabba_squad(state, extract_invite_code(user_message), repo=dabba_repo)
+    elif pq and pq.get("type") == "confirm_intent":
         if _is_confirm(user_message):
             intent = extract_slots(pq.get("original_query", user_message), pq["intent"], ctx)
             state["pending_question"] = None
@@ -472,6 +708,36 @@ def run_turn(
 
     elif intent.intent == "vague_query" and getattr(intent, "vague_suggestion", None):
         result_updates = {"response_text": intent.vague_suggestion}
+
+    elif intent.intent == "switch_to_dabba":
+        result_updates = {
+            "mode": "dabba",
+            "response_text": "Switched to Campus Dabba mode. Ask to see weekly plans, menu, credits, or drop points.",
+        }
+
+    elif intent.intent == "switch_to_food":
+        result_updates = {
+            "mode": "food_order",
+            "response_text": "Switched back to Food Order mode. What would you like to eat?",
+        }
+
+    elif intent.intent == "subscribe_plan":
+        result_updates = node_dabba_plan_list(state, repo=dabba_repo)
+
+    elif intent.intent == "view_menu":
+        result_updates = node_dabba_menu_view(state, repo=dabba_repo)
+
+    elif intent.intent == "vote_menu":
+        result_updates = node_dabba_vote(state, item_key=getattr(intent, "vote_item_key", None), repo=dabba_repo)
+
+    elif intent.intent == "check_credits":
+        result_updates = node_dabba_credits(state, repo=dabba_repo)
+
+    elif intent.intent == "set_drop_point":
+        result_updates = node_dabba_drop_point(state, user_message, repo=dabba_repo)
+
+    elif intent.intent == "join_squad":
+        result_updates = node_dabba_squad(state, getattr(intent, "invite_code", None), repo=dabba_repo)
 
     elif intent.intent == "list_options":
         results = state.get("search_results", [])

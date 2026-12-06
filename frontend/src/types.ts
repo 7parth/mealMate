@@ -50,6 +50,15 @@ export interface ChatResponse {
   order_placed: boolean;
   order_id: number | null;
   lang?: AppLanguage;
+  mode?: MealMateMode;
+  dabba_state?: {
+    selected_plan_id?: string | null;
+    subscription_id?: string | null;
+    credits_balance_paise?: number;
+    meals_remaining?: number;
+    drop_point_id?: string | null;
+    squad_id?: string | null;
+  };
   state_snapshot: Record<string, unknown>;
 }
 
@@ -113,4 +122,70 @@ export interface SwiggyMcpCartResponse {
       coupon_discount?: number;
     };
   };
+}
+
+export type MealMateMode = 'food_order' | 'dabba';
+
+export interface DabbaIncludedComponents {
+  kitchen_share_paise: number;
+  logistics_paise: number;
+  packaging_paise: number;
+  tax_paise: number;
+}
+
+export interface DabbaPlan {
+  id: string;
+  kitchen_id: string;
+  kitchen_name: string;
+  campus_zone: string;
+  hygiene_badge: 'verified' | 'pending';
+  meal_type: 'lunch' | 'dinner';
+  price_per_meal_paise: number;
+  days_per_week: number;
+  menu_json: Record<string, string[]>;
+  all_inclusive: boolean;
+  total_paise: number;
+  included_components?: DabbaIncludedComponents | null;
+}
+
+export interface DabbaDropPoint {
+  id: string;
+  campus_zone: string;
+  label: string;
+  window_start: string;
+  window_end: string;
+}
+
+export interface DabbaSubscription {
+  subscription_id: string;
+  plan_id: string;
+  drop_point_id: string;
+  start_date: string;
+  end_date: string;
+  meals_remaining: number;
+  status: 'active' | 'paused' | 'cancelled';
+  squad_id?: string | null;
+  meal_type: 'lunch' | 'dinner';
+  price_per_meal_paise: number;
+  days_per_week: number;
+  kitchen_name: string;
+  drop_point_label: string;
+  window_start: string;
+  window_end: string;
+}
+
+export interface DabbaSquad {
+  squad_id: string;
+  invite_code: string;
+  drop_point_id: string;
+  members: string[];
+}
+
+export interface DabbaState {
+  selectedPlanId: string | null;
+  subscriptionId: string | null;
+  creditsBalancePaise: number;
+  mealsRemaining: number;
+  dropPointId: string | null;
+  squadId: string | null;
 }

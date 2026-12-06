@@ -101,6 +101,53 @@ export interface UIStrings {
   noReal: string;
   footerDisclaimer: string;
   tourSteps: TourStepText[];
+  dabba: {
+    title: string;
+    orderFood: string;
+    comingSoonSwiggy: string;
+    demoAvailable: string;
+    verifiedKitchen: string;
+    plan: {
+      weekly: string;
+      monthly: string;
+      select: string;
+    };
+    price: {
+      allInclusive: string;
+      whatsIncluded: string;
+      whatsIncludedNote: string;
+    };
+    credits: {
+      balance: string;
+      topUp: string;
+    };
+    menu: {
+      title: string;
+      vote: string;
+      votesSuffix: string;
+    };
+    squad: {
+      title: string;
+      join: string;
+      create: string;
+      placeholder: string;
+      members: string;
+    };
+    dropPoint: {
+      select: string;
+    };
+    subscription: {
+      active: string;
+      mealsLeft: string;
+      pauseResume: string;
+      nextDelivery: string;
+    };
+    checkout: {
+      reassurance: string;
+      confirmSubscribe: string;
+    };
+    suggestions: string[];
+  };
 }
 
 export const UI_STRINGS: Record<AppLanguage, UIStrings> = {
@@ -226,6 +273,58 @@ export const UI_STRINGS: Record<AppLanguage, UIStrings> = {
         body: 'Browse simulated Pune options with full fee breakdowns, or connect Swiggy OAuth for live search & cart preview. Checkout stays simulated.',
       },
     ],
+    dabba: {
+      title: 'Campus Dabba',
+      orderFood: 'Order Food',
+      comingSoonSwiggy: 'Coming soon to Swiggy — demo available',
+      demoAvailable: 'Demo available',
+      verifiedKitchen: 'Verified Kitchen',
+      plan: {
+        weekly: 'Weekly Plan',
+        monthly: 'Monthly Plan',
+        select: 'SELECT PLAN',
+      },
+      price: {
+        allInclusive: 'All-inclusive ✓',
+        whatsIncluded: "What's included?",
+        whatsIncludedNote: 'baked in, not added on.',
+      },
+      credits: {
+        balance: 'Credits balance',
+        topUp: '+ Top up ₹110',
+      },
+      menu: {
+        title: 'This Week Menu & Votes',
+        vote: 'Vote',
+        votesSuffix: 'votes',
+      },
+      squad: {
+        title: 'Dabba Squad',
+        join: 'Join Squad',
+        create: 'Create Squad',
+        placeholder: '6-char code (e.g. ABC123)',
+        members: 'members',
+      },
+      dropPoint: {
+        select: 'Select Campus Drop Point',
+      },
+      subscription: {
+        active: 'Active Dabba Subscription',
+        mealsLeft: 'meals remaining',
+        pauseResume: 'Pause / Resume',
+        nextDelivery: 'Drop window',
+      },
+      checkout: {
+        reassurance: 'All-inclusive ✓ · No platform fee · No GST surprise',
+        confirmSubscribe: 'CONFIRM DEMO SUBSCRIPTION',
+      },
+      suggestions: [
+        'Weekly dabba subscribe karo',
+        'Is hafte ka menu',
+        'Kitne credits bache',
+        'Drop at Hostel Gate 2',
+      ],
+    },
   },
   'hi-IN': {
     welcome: 'आप क्या खाना चाहेंगे?',
@@ -349,6 +448,58 @@ export const UI_STRINGS: Record<AppLanguage, UIStrings> = {
         body: 'पूरे शुल्क विवरण के साथ सिमुलेटेड विकल्प देखें, या लाइव खोज के लिए स्विगी OAuth कनेक्ट करें।',
       },
     ],
+    dabba: {
+      title: 'कैंपस डब्बा',
+      orderFood: 'खाना ऑर्डर करें',
+      comingSoonSwiggy: 'स्विगी पर जल्द आ रहा है — डेमो उपलब्ध',
+      demoAvailable: 'डेमो उपलब्ध',
+      verifiedKitchen: 'सत्यापित किचन',
+      plan: {
+        weekly: 'साप्ताहिक प्लान',
+        monthly: 'मासिक प्लान',
+        select: 'प्लान चुनें',
+      },
+      price: {
+        allInclusive: 'ऑल-इनक्लूसिव ✓',
+        whatsIncluded: 'इसमें क्या शामिल है?',
+        whatsIncludedNote: 'मूल्य में शामिल, अलग से नहीं।',
+      },
+      credits: {
+        balance: 'क्रेडिट बैलेंस',
+        topUp: '+ ₹110 जोड़ें',
+      },
+      menu: {
+        title: 'इस हफ्ते का मेनू और वोट',
+        vote: 'वोट दें',
+        votesSuffix: 'वोट',
+      },
+      squad: {
+        title: 'डब्बा स्क्वाड',
+        join: 'स्क्वाड जॉइन करें',
+        create: 'स्क्वाड बनाएं',
+        placeholder: '6-अक्षर कोड (जैसे ABC123)',
+        members: 'सदस्य',
+      },
+      dropPoint: {
+        select: 'कैंपस ड्रॉप पॉइंट चुनें',
+      },
+      subscription: {
+        active: 'सक्रिय डब्बा सब्सक्रिप्शन',
+        mealsLeft: 'मील शेष',
+        pauseResume: 'पॉज़ / चालू करें',
+        nextDelivery: 'ड्रॉप समय',
+      },
+      checkout: {
+        reassurance: 'ऑल-इनक्लूसिव ✓ · कोई प्लेटफॉर्म शुल्क नहीं · कोई अतिरिक्त GST नहीं',
+        confirmSubscribe: 'डेमो सब्सक्रिप्शन कन्फर्म करें',
+      },
+      suggestions: [
+        'Weekly dabba subscribe karo',
+        'Is hafte ka menu',
+        'Kitne credits bache',
+        'हॉस्टल गेट 2 पर ड्रॉप करो',
+      ],
+    },
   },
   'mr-IN': {
     welcome: 'तुम्हाला काय खायचे आहे?',
@@ -472,5 +623,57 @@ export const UI_STRINGS: Record<AppLanguage, UIStrings> = {
         body: 'पूर्ण शुल्कासह सिमुलेटेड पर्याय पहा, किंवा लाइव्ह शोधासाठी स्विगी OAuth कनेक्ट करा.',
       },
     ],
+    dabba: {
+      title: 'कॅम्पस डबा',
+      orderFood: 'जेवण ऑर्डर करा',
+      comingSoonSwiggy: 'स्विगीवर लवकरच येत आहे — डेमो उपलब्ध',
+      demoAvailable: 'डेमो उपलब्ध',
+      verifiedKitchen: 'प्रमाणित किचन',
+      plan: {
+        weekly: 'साप्ताहिक प्लॅन',
+        monthly: 'मासिक प्लॅन',
+        select: 'प्लॅन निवडा',
+      },
+      price: {
+        allInclusive: 'ऑल-इनक्लुझिव्ह ✓',
+        whatsIncluded: 'यामध्ये काय समाविष्ट आहे?',
+        whatsIncludedNote: 'किमतीत समाविष्ट, वेगळे शुल्क नाही.',
+      },
+      credits: {
+        balance: 'क्रेडिट बॅलन्स',
+        topUp: '+ ₹110 जोडा',
+      },
+      menu: {
+        title: 'या आठवड्याचा मेनू आणि मते',
+        vote: 'मत द्या',
+        votesSuffix: 'मते',
+      },
+      squad: {
+        title: 'डबा स्क्वाड',
+        join: 'स्क्वाड जॉईन करा',
+        create: 'स्क्वाड तयार करा',
+        placeholder: '6-अक्षरी कोड (उदा. ABC123)',
+        members: 'सदस्य',
+      },
+      dropPoint: {
+        select: 'कॅम्पस ड्रॉप पॉईंट निवडा',
+      },
+      subscription: {
+        active: 'सक्रिय डबा सबस्क्रिप्शन',
+        mealsLeft: 'जेवण शिल्लक',
+        pauseResume: 'थांबवा / सुरू करा',
+        nextDelivery: 'ड्रॉप वेळ',
+      },
+      checkout: {
+        reassurance: 'ऑल-इनक्लुझिव्ह ✓ · कोणतेही प्लॅटफॉर्म शुल्क नाही · अतिरिक्त GST नाही',
+        confirmSubscribe: 'डेमो सबस्क्रिप्शन कन्फर्म करा',
+      },
+      suggestions: [
+        'मला साप्ताहिक डबा हवा आहे',
+        'या आठवड्याचा मेनू दाखवा',
+        'किती क्रेडिट शिल्लक आहेत',
+        'हॉस्टेल गेट २ वर टाका',
+      ],
+    },
   },
 };

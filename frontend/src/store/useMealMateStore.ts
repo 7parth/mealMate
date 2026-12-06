@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { temporal } from 'zundo';
-import type { AppLanguage, CartItem, SearchResultItem } from '../types';
+import type { AppLanguage, CartItem, DabbaState, MealMateMode, SearchResultItem } from '../types';
 
 export interface FavouriteOrder {
   label: string;
@@ -23,6 +23,8 @@ interface PrefsState {
   noOnionGarlic: boolean;
   defaultBudget: number | null;
   speechRate: number;
+  mode: MealMateMode;
+  dabbaState: DabbaState;
   favourites: FavouriteOrder[];
   setLanguage: (language: AppLanguage) => void;
   setUsualAddress: (address: string | null) => void;
@@ -32,6 +34,9 @@ interface PrefsState {
   toggleNoOnionGarlic: () => void;
   setDefaultBudget: (budget: number | null) => void;
   setSpeechRate: (rate: number) => void;
+  setMode: (mode: MealMateMode) => void;
+  toggleMode: () => void;
+  setDabbaState: (patch: Partial<DabbaState>) => void;
   addFavourite: (fav: FavouriteOrder) => void;
 }
 
@@ -73,6 +78,15 @@ export const usePrefsStore = create<PrefsState>()(
       noOnionGarlic: false,
       defaultBudget: null,
       speechRate: 1.0,
+      mode: 'food_order',
+      dabbaState: {
+        selectedPlanId: null,
+        subscriptionId: null,
+        creditsBalancePaise: 0,
+        mealsRemaining: 0,
+        dropPointId: null,
+        squadId: null,
+      },
       favourites: [],
       setLanguage: (language) => set({ language }),
       setUsualAddress: (usualAddress) =>
@@ -106,6 +120,11 @@ export const usePrefsStore = create<PrefsState>()(
       toggleNoOnionGarlic: () => set((s) => ({ noOnionGarlic: !s.noOnionGarlic })),
       setDefaultBudget: (defaultBudget) => set({ defaultBudget }),
       setSpeechRate: (speechRate) => set({ speechRate }),
+      setMode: (mode) => set({ mode }),
+      toggleMode: () =>
+        set((s) => ({ mode: s.mode === 'food_order' ? 'dabba' : 'food_order' })),
+      setDabbaState: (patch) =>
+        set((s) => ({ dabbaState: { ...s.dabbaState, ...patch } })),
       addFavourite: (fav) =>
         set((s) => ({
           favourites: [

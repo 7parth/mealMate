@@ -7,6 +7,7 @@ app.pricing.engine.
 
 from __future__ import annotations
 
+import re
 import time
 from typing import Optional
 
@@ -34,6 +35,21 @@ def _rupees(paise: int) -> str:
 def _lang(state: ConversationState) -> str:
     lang = state.get("language") or "en-IN"
     return lang if lang in ("en-IN", "hi-IN", "mr-IN") else "en-IN"
+
+
+def assert_no_fee_language(text: str, mode: str) -> None:
+    """Enforce zero fee-amount leakage in Dabba NLG while preserving fee disclaimers."""
+    if mode != "dabba":
+        return
+    forbidden_patterns = [
+        r"₹\s*\d+[\.\d]*\s*(platform|delivery|packaging|convenience|surge|rain)\s*fee",
+        r"\d+%\s*GST",
+        r"GST\s*(extra|additional|\+)",
+        r"taxes?\s*(extra|additional|\+)",
+    ]
+    for pat in forbidden_patterns:
+        if re.search(pat, text, re.IGNORECASE):
+            raise AssertionError(f"Fee amount leaked into Dabba NLG: {pat!r} in {text!r}")
 
 
 def _platform_label(val: str) -> str:

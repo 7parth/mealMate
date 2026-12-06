@@ -43,7 +43,7 @@ flowchart TD
   - `exemplars (id, text, intent, language, embedding VECTOR(384), created_at)` with `UNIQUE (text, intent)` for idempotent seeding.
   - `exemplars_embedding_hnsw` index using `vector_cosine_ops` (`<=>` cosine distance operator) and `exemplars_language_idx` for optional `WHERE language = ...` metadata filtering.
 - **Why it fits:** Neon is already available in the project, provides ACID compliance and row-level locking (eliminating SQLite's single-writer lock), supports native SQL metadata filtering alongside vector search, and scales seamlessly with HNSW.
-- **Fail-fast invariant:** `backend/app/db/vector_store.py` checks `NEON_DATABASE_URL` at import time and raises `RuntimeError("NEON_DATABASE_URL is required")` rather than silently falling back to SQLite.
+- **Fail-fast invariant:** `backend/app/db/vector_store.py` checks `DATABASE_URL` (or its optional `NEON_DATABASE_URL` / `VECTOR_DATABASE_URL` overrides) at import time and raises `RuntimeError("DATABASE_URL is required (or set NEON_DATABASE_URL / VECTOR_DATABASE_URL to override)")` rather than silently falling back to SQLite.
 
 ### C. Confidence Aggregation: `top_scores[0] * agreement`
 - Given the $k=5$ nearest neighbors from `search_similar`:
@@ -86,11 +86,12 @@ flowchart TD
 
 ## 5. Setup & Migration Commands
 
-1. Set `NEON_DATABASE_URL` in `.env` (using the Neon `-pooler` connection string).
+1. Set `DATABASE_URL` in `.env` (using the Neon `-pooler` connection string; `NEON_DATABASE_URL` and `VECTOR_DATABASE_URL` are optional overrides).
 2. Run the migration once against Neon:
    ```bash
-   psql "$NEON_DATABASE_URL" -f backend/app/db/migrations/001_exemplars.sql
+   psql "$DATABASE_URL" -f backend/app/db/migrations/001_exemplars.sql
    ```
+   *(Note: on a fresh clone before `.env` is configured, `pytest` skips the live DB accuracy gates when `DATABASE_URL` is unset, which is expected.)*
 3. Seed the exemplar bank (idempotent):
    ```python
    from app.db.vector_store import seed_exemplars

@@ -26,23 +26,49 @@ import {
 } from '../utils/liveMcpHelper';
 import {
   addSwiggyMcpCartItem,
+  createDabbaSquad,
   createSession,
   flushSwiggyMcpCart,
+  getDabbaAvailability,
+  getDabbaCredits,
+  getDabbaDropPoints,
+  getDabbaMenu,
+  getDabbaPlans,
+  getDabbaSquad,
+  getDabbaSubscription,
   getHealth,
   getSwiggyMcpAddresses,
   getSwiggyMcpCart,
   getSwiggyMcpStatus,
+  joinDabbaSquad,
   logoutSwiggyMcp,
   matchSwiggyMcpAddress,
+  pauseDabbaSubscription,
   searchSwiggyMcpMenu,
+  selectDabbaDropPoint,
   selectSwiggyMcpAddress,
   sendChatTurn,
   speakWithSarvam,
   startSwiggyMcpAuth,
+  subscribeDabba,
+  topupDabbaCredits,
+  voteDabbaMenu,
 } from '../api';
+import DabbaModeToggle from '../components/dabba/DabbaModeToggle';
+import DabbaPlanCards from '../components/dabba/DabbaPlanCards';
+import DabbaCheckoutSheet from '../components/dabba/DabbaCheckoutSheet';
+import DabbaMenuWeek from '../components/dabba/DabbaMenuWeek';
+import DabbaCreditsWidget from '../components/dabba/DabbaCreditsWidget';
+import DabbaDropPointPicker from '../components/dabba/DabbaDropPointPicker';
+import DabbaSquadPanel from '../components/dabba/DabbaSquadPanel';
+import DabbaSubscriptionCard from '../components/dabba/DabbaSubscriptionCard';
 import type {
   AppLanguage,
   ChatMessage,
+  DabbaDropPoint,
+  DabbaPlan,
+  DabbaSquad,
+  DabbaSubscription,
   SearchResultItem,
   SwiggyMcpAddress,
   SwiggyMcpCartResponse,
@@ -167,6 +193,10 @@ export default function AssistantPage() {
     setUsualAddress,
     savedAddresses,
     addSavedAddress,
+    mode,
+    setMode,
+    dabbaState,
+    setDabbaState,
   } = usePrefsStore();
   const [confirmedAddress, setConfirmedAddress] = useState<string | null>(null);
   const [showMyAddresses, setShowMyAddresses] = useState(false);
@@ -341,6 +371,74 @@ export default function AssistantPage() {
   const [liveCheckoutReadBack, setLiveCheckoutReadBack] = useState(false);
   const [liveResults, setLiveResults] = useState<SwiggyMcpMenuItem[]>([]);
   const [liveCart, setLiveCart] = useState<SwiggyMcpCartResponse['data'] | null>(null);
+
+  // Campus Dabba state (mode === 'dabba')
+  const [dabbaLiveMcpSupported, setDabbaLiveMcpSupported] = useState(false);
+  const [dabbaPlans, setDabbaPlans] = useState<DabbaPlan[]>([]);
+  const [dabbaDropPoints, setDabbaDropPoints] = useState<DabbaDropPoint[]>([]);
+  const [dabbaSubscription, setDabbaSubscription] = useState<DabbaSubscription | null>(null);
+  const [dabbaSquad, setDabbaSquad] = useState<DabbaSquad | null>(null);
+  const [dabbaMenu, setDabbaMenu] = useState<Record<string, string[]>>({});
+  const [dabbaTallies, setDabbaTallies] = useState<Record<string, number>>({});
+  const [dabbaCheckoutOpen, setDabbaCheckoutOpen] = useState(false);
+  const [dabbaBusy, setDabbaBusy] = useState(false);
+
+  const loadDabbaData = useCallback(
+    async (sid: string | null) => {
+      try {
+        const [plansRes, dpRes] = await Promise.all([
+          getDabbaPlans(),
+          getDabbaDropPoints(),
+        ]);
+        setDabbaPlans(plansRes.plans);
+        setDabbaDropPoints(dpRes.drop_points);
+
+        const defaultPlanId =
+          dabbaState.selectedPlanId || plansRes.plans[0]?.id || null;
+        if (defaultPlanId) {
+          const menuRes = await getDabbaMenu(defaultPlanId);
+          setDabbaMenu(menuRes.menu);
+          setDabbaTallies(menuRes.tallies);
+        }
+
+        if (sid) {
+          const [subRes, credRes, sqRes] = await Promise.all([
+            getDabbaSubscription(sid),
+            getDabbaCredits(sid),
+            getDabbaSquad(sid),
+          ]);
+          setDabbaSubscription(subRes.subscription);
+          setDabbaSquad(sqRes.squad);
+          setDabbaState({
+            creditsBalancePaise: credRes.balance_paise,
+            mealsRemaining: credRes.meals_remaining,
+            subscriptionId: subRes.subscription?.subscription_id ?? null,
+            dropPointId:
+              subRes.subscription?.drop_point_id ??
+              dabbaState.dropPointId ??
+              dpRes.drop_points[0]?.id ??
+              null,
+            squadId: sqRes.squad?.squad_id ?? null,
+          });
+        }
+      } catch {
+        // Keep UI resilient if Dabba API is temporarily unreachable
+      }
+    },
+    [dabbaState.dropPointId, dabbaState.selectedPlanId, setDabbaState]
+  );
+
+  useEffect(() => {
+    getDabbaAvailability()
+      .then((a) => setDabbaLiveMcpSupported(Boolean(a.live_mcp)))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (mode === 'dabba') {
+      void loadDabbaData(sessionId);
+    }
+  }, [mode, sessionId, loadDabbaData]);
 
   // Check Live Swiggy MCP status & listen for OAuth popup completion
   useEffect(() => {
@@ -1255,6 +1353,22 @@ export default function AssistantPage() {
       if (controller.signal.aborted) return;
 
       setMessages((prev) => [...prev, { role: 'assistant', text: res.response_text }]);
+      if (res.mode === 'dabba' || res.mode === 'food_order') {
+        setMode(res.mode);
+      }
+      if (res.dabba_state) {
+        setDabbaState({
+          selectedPlanId: res.dabba_state.selected_plan_id ?? null,
+          subscriptionId: res.dabba_state.subscription_id ?? null,
+          creditsBalancePaise: res.dabba_state.credits_balance_paise ?? 0,
+          mealsRemaining: res.dabba_state.meals_remaining ?? 0,
+          dropPointId: res.dabba_state.drop_point_id ?? null,
+          squadId: res.dabba_state.squad_id ?? null,
+        });
+        if (res.mode === 'dabba') {
+          void loadDabbaData(sid);
+        }
+      }
       setCartState(
         res.cart ?? [],
         res.search_results ?? [],
@@ -1379,6 +1493,13 @@ export default function AssistantPage() {
             >
               {liveMcpMode ? 'Live Swiggy' : 'Demo'}
             </span>
+            <DabbaModeToggle
+              mode={mode}
+              liveMcpMode={liveMcpMode}
+              dabbaLiveMcpSupported={dabbaLiveMcpSupported}
+              onChangeMode={(next) => setMode(next)}
+              t={t}
+            />
           </div>
 
           <div className="flex items-center gap-3">
@@ -1643,7 +1764,7 @@ export default function AssistantPage() {
 
           {/* Suggestion chips */}
           <div className="flex flex-wrap gap-2" role="list" aria-label={t.suggestionChipsAria}>
-            {t.suggestionChips.map((chip) => (
+            {(mode === 'dabba' ? t.dabba.suggestions : t.suggestionChips).map((chip) => (
               <button
                 key={chip}
                 type="button"
@@ -1956,8 +2077,139 @@ export default function AssistantPage() {
             </div>
           )}
 
-          {/* Ranked search results (Live MCP vs Simulated) */}
-          {liveMcpMode ? (
+          {/* Ranked search results (Dabba vs Live MCP vs Simulated) */}
+          {mode === 'dabba' ? (
+            <div className="flex flex-col gap-4">
+              <DabbaSubscriptionCard
+                subscription={dabbaSubscription}
+                plan={dabbaPlans.find((p) => p.id === dabbaSubscription?.plan_id)}
+                dropPoint={dabbaDropPoints.find(
+                  (d) => d.id === dabbaSubscription?.drop_point_id
+                )}
+                onTogglePause={async () => {
+                  if (!sessionId) return;
+                  await pauseDabbaSubscription(sessionId);
+                  await loadDabbaData(sessionId);
+                }}
+                t={t}
+              />
+
+              <DabbaCreditsWidget
+                balancePaise={dabbaState.creditsBalancePaise}
+                mealsRemaining={dabbaState.mealsRemaining}
+                loading={dabbaBusy}
+                onTopUp={async () => {
+                  if (!sessionId) return;
+                  setDabbaBusy(true);
+                  try {
+                    await topupDabbaCredits(sessionId, 11000);
+                    await loadDabbaData(sessionId);
+                  } finally {
+                    setDabbaBusy(false);
+                  }
+                }}
+                t={t}
+              />
+
+              {dabbaCheckoutOpen &&
+              dabbaPlans.find((p) => p.id === dabbaState.selectedPlanId) ? (
+                <DabbaCheckoutSheet
+                  plan={
+                    dabbaPlans.find((p) => p.id === dabbaState.selectedPlanId)!
+                  }
+                  dropPoint={
+                    dabbaDropPoints.find(
+                      (d) => d.id === dabbaState.dropPointId
+                    ) ??
+                    dabbaDropPoints[0] ??
+                    null
+                  }
+                  mealsRemaining={dabbaState.mealsRemaining}
+                  submitting={dabbaBusy}
+                  onConfirmSubscribe={async () => {
+                    if (!sessionId || !dabbaState.selectedPlanId) return;
+                    const dpId =
+                      dabbaState.dropPointId || dabbaDropPoints[0]?.id;
+                    if (!dpId) return;
+                    setDabbaBusy(true);
+                    try {
+                      await subscribeDabba({
+                        session_id: sessionId,
+                        plan_id: dabbaState.selectedPlanId,
+                        drop_point_id: dpId,
+                      });
+                      setDabbaCheckoutOpen(false);
+                      await loadDabbaData(sessionId);
+                    } finally {
+                      setDabbaBusy(false);
+                    }
+                  }}
+                  t={t}
+                />
+              ) : (
+                <DabbaPlanCards
+                  plans={dabbaPlans}
+                  selectedPlanId={dabbaState.selectedPlanId}
+                  dropPoints={dabbaDropPoints}
+                  selectedDropPointId={dabbaState.dropPointId}
+                  onSelectPlan={(plan) => {
+                    setDabbaState({ selectedPlanId: plan.id });
+                    setDabbaCheckoutOpen(true);
+                  }}
+                  t={t}
+                />
+              )}
+
+              <DabbaMenuWeek
+                menu={dabbaMenu}
+                tallies={dabbaTallies}
+                onVote={async (itemKey) => {
+                  const planId =
+                    dabbaState.selectedPlanId || dabbaPlans[0]?.id;
+                  if (!sessionId || !planId) return;
+                  await voteDabbaMenu({
+                    session_id: sessionId,
+                    plan_id: planId,
+                    item_key: itemKey,
+                  });
+                  await loadDabbaData(sessionId);
+                }}
+                t={t}
+              />
+
+              <DabbaDropPointPicker
+                dropPoints={dabbaDropPoints}
+                selectedDropPointId={dabbaState.dropPointId}
+                onSelect={async (dpId) => {
+                  setDabbaState({ dropPointId: dpId });
+                  if (sessionId) {
+                    await selectDabbaDropPoint(sessionId, dpId);
+                    await loadDabbaData(sessionId);
+                  }
+                }}
+                t={t}
+              />
+
+              <DabbaSquadPanel
+                squad={dabbaSquad}
+                onCreateSquad={async () => {
+                  const dpId =
+                    dabbaState.dropPointId || dabbaDropPoints[0]?.id;
+                  if (!sessionId || !dpId) return;
+                  const sq = await createDabbaSquad(sessionId, dpId);
+                  setDabbaSquad(sq);
+                  setDabbaState({ squadId: sq.squad_id });
+                }}
+                onJoinSquad={async (inviteCode) => {
+                  if (!sessionId) return;
+                  const sq = await joinDabbaSquad(sessionId, inviteCode);
+                  setDabbaSquad(sq);
+                  setDabbaState({ squadId: sq.squad_id });
+                }}
+                t={t}
+              />
+            </div>
+          ) : liveMcpMode ? (
             <>
               {/* Dedicated Live Swiggy Cart Tile */}
               <div className="bg-cream text-charcoal rounded-2xl p-5 shadow-lg border-2 border-butter">
@@ -2242,7 +2494,7 @@ export default function AssistantPage() {
           )}
 
           {/* Cart + Always-visible PLACE DEMO ORDER */}
-          {!liveMcpMode && (
+          {mode !== 'dabba' && !liveMcpMode && (
             <div className="bg-cream text-charcoal rounded-2xl p-5 shadow-lg">
               <div className="flex items-center justify-between mb-3">
                 <div>

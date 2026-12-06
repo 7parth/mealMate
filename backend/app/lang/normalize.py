@@ -17,8 +17,12 @@ VERB_FRAMES: dict[str, str] = {
     r"\bkadhun\s+tak(?:a)?\b": "remove",
     r"\bparat\s+ghe\b": "undo",
     r"\bwapas\s+lo\b": "undo",
-    r"\bdikhao\b": "show",
-    r"\bdakhva\b": "show",
+    r"\bdikhao\b": "view",
+    r"\bdakhva\b": "view",
+    r"\bsubscribe\s+karna\b": "subscribe",
+    r"\bjoin\s+karna\b": "join",
+    r"\bdrop\s+karo\b": "drop",
+    r"\bbache\b": "remaining",
 }
 
 

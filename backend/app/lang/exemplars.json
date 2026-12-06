@@ -1,273 +1,3062 @@
 [
-  {"text": "I want veg biryani under 200", "intent": "search", "language": "en"},
-  {"text": "show me masala dosa options", "intent": "search", "language": "en"},
-  {"text": "find paneer tikka nearby", "intent": "search", "language": "en"},
-  {"text": "मुझे 150 के अंदर पनीर चाहिए", "intent": "search", "language": "hi"},
-  {"text": "200 रुपये के अंदर वेज बिरयानी दिखाओ", "intent": "search", "language": "hi"},
-  {"text": "मसाला डोसा कहाँ मिलेगा", "intent": "search", "language": "hi"},
-  {"text": "मला २०० रुपयांच्या आत व्हेज बिर्याणी हवी आहे", "intent": "search", "language": "mr"},
-  {"text": "मसाला डोसा चे पर्याय दाखवा", "intent": "search", "language": "mr"},
-  {"text": "१५० मध्ये पनीर मिळेल का", "intent": "search", "language": "mr"},
-  {"text": "mujhe paneer khana hai 200 ke andar", "intent": "search", "language": "hinglish"},
-  {"text": "veg biryani ke options dikhao", "intent": "search", "language": "hinglish"},
-  {"text": "kal ka khana book karna hai under 150", "intent": "search", "language": "hinglish"},
-  {"text": "mala masala dosa ghyaycha aahe", "intent": "search", "language": "marathlish"},
-  {"text": "200 chya aat veg biryani dakhva", "intent": "search", "language": "marathlish"},
-  {"text": "paneer tikka che options sanga", "intent": "search", "language": "marathlish"},
-
-  {"text": "add 2 veg biryani to my cart", "intent": "add_to_cart", "language": "en"},
-  {"text": "put masala dosa in cart", "intent": "add_to_cart", "language": "en"},
-  {"text": "order 3 paneer tikka", "intent": "add_to_cart", "language": "en"},
-  {"text": "कार्ट में चार बिरयानी जोड़ें", "intent": "add_to_cart", "language": "hi"},
-  {"text": "दो मसाला डोसा ऐड कीजिए", "intent": "add_to_cart", "language": "hi"},
-  {"text": "पनीर फ्रैंकी कार्ट में डालो", "intent": "add_to_cart", "language": "hi"},
-  {"text": "कार्टमध्ये दोन बिर्याणी जोडा", "intent": "add_to_cart", "language": "mr"},
-  {"text": "तीन मसाला डोसा ॲड करा", "intent": "add_to_cart", "language": "mr"},
-  {"text": "पनीर टिक्का कार्टमध्ये टाका", "intent": "add_to_cart", "language": "mr"},
-  {"text": "4 biryani add kar do cart me", "intent": "add_to_cart", "language": "hinglish"},
-  {"text": "ek masala dosa daal do", "intent": "add_to_cart", "language": "hinglish"},
-  {"text": "dabba lga do veg thali ka", "intent": "add_to_cart", "language": "hinglish"},
-  {"text": "2 veg biryani add kar cart madhe", "intent": "add_to_cart", "language": "marathlish"},
-  {"text": "ek paneer roll joda", "intent": "add_to_cart", "language": "marathlish"},
-  {"text": "masala dosa ghyaycha aahe cart madhe", "intent": "add_to_cart", "language": "marathlish"},
-
-  {"text": "add one more", "intent": "add_more", "language": "en"},
-  {"text": "increase the quantity by one", "intent": "add_more", "language": "en"},
-  {"text": "another one please", "intent": "add_more", "language": "en"},
-  {"text": "एक और जोड़ो", "intent": "add_more", "language": "hi"},
-  {"text": "मात्रा एक बढ़ाओ", "intent": "add_more", "language": "hi"},
-  {"text": "एक और दे दो", "intent": "add_more", "language": "hi"},
-  {"text": "आणखी एक जोडा", "intent": "add_more", "language": "mr"},
-  {"text": "संख्या एकने वाढवा", "intent": "add_more", "language": "mr"},
-  {"text": "अजून एक टाका", "intent": "add_more", "language": "mr"},
-  {"text": "ek aur add kar do", "intent": "add_more", "language": "hinglish"},
-  {"text": "quantity ek badha do", "intent": "add_more", "language": "hinglish"},
-  {"text": "ek aur plate laga do", "intent": "add_more", "language": "hinglish"},
-  {"text": "ajun ek add kar", "intent": "add_more", "language": "marathlish"},
-  {"text": "ankhi ek vadhva", "intent": "add_more", "language": "marathlish"},
-  {"text": "ek extra ghyaycha aahe", "intent": "add_more", "language": "marathlish"},
-
-  {"text": "double the quantity", "intent": "double_qty", "language": "en"},
-  {"text": "make it twice as many", "intent": "double_qty", "language": "en"},
-  {"text": "2x the current item", "intent": "double_qty", "language": "en"},
-  {"text": "मात्रा दोगुनी करो", "intent": "double_qty", "language": "hi"},
-  {"text": "इसे डबल कर दो", "intent": "double_qty", "language": "hi"},
-  {"text": "क्वांटिटी डबल कीजिए", "intent": "double_qty", "language": "hi"},
-  {"text": "प्रमाण दुप्पट करा", "intent": "double_qty", "language": "mr"},
-  {"text": "ते डबल करा", "intent": "double_qty", "language": "mr"},
-  {"text": "संख्या दुप्पट करा", "intent": "double_qty", "language": "mr"},
-  {"text": "quantity double kar do", "intent": "double_qty", "language": "hinglish"},
-  {"text": "isko dugna kar de", "intent": "double_qty", "language": "hinglish"},
-  {"text": "double karo bhai", "intent": "double_qty", "language": "hinglish"},
-  {"text": "quantity duppat kar", "intent": "double_qty", "language": "marathlish"},
-  {"text": "double kar re", "intent": "double_qty", "language": "marathlish"},
-  {"text": "duppat ghyaycha aahe", "intent": "double_qty", "language": "marathlish"},
-
-  {"text": "remove biryani from cart", "intent": "remove_item", "language": "en"},
-  {"text": "delete masala dosa from my order", "intent": "remove_item", "language": "en"},
-  {"text": "forget the paneer", "intent": "remove_item", "language": "en"},
-  {"text": "कार्ट से बिरयानी हटाओ", "intent": "remove_item", "language": "hi"},
-  {"text": "मसाला डोसा निकाल दो", "intent": "remove_item", "language": "hi"},
-  {"text": "पनीर नहीं चाहिए हटा दो", "intent": "remove_item", "language": "hi"},
-  {"text": "कार्टमधून बिर्याणी काढा", "intent": "remove_item", "language": "mr"},
-  {"text": "मसाला डोसा काढून टाका", "intent": "remove_item", "language": "mr"},
-  {"text": "पनीर नको ते काढ", "intent": "remove_item", "language": "mr"},
-  {"text": "biryani hata do cart se", "intent": "remove_item", "language": "hinglish"},
-  {"text": "dosa nikal de", "intent": "remove_item", "language": "hinglish"},
-  {"text": "paneer delete kar do", "intent": "remove_item", "language": "hinglish"},
-  {"text": "biryani kadhun tak", "intent": "remove_item", "language": "marathlish"},
-  {"text": "masala dosa remove kar", "intent": "remove_item", "language": "marathlish"},
-  {"text": "paneer nako kadh te", "intent": "remove_item", "language": "marathlish"},
-
-  {"text": "remove one from cart", "intent": "remove_one", "language": "en"},
-  {"text": "decrease quantity by one", "intent": "remove_one", "language": "en"},
-  {"text": "take one off", "intent": "remove_one", "language": "en"},
-  {"text": "एक कम करो", "intent": "remove_one", "language": "hi"},
-  {"text": "मात्रा एक घटाओ", "intent": "remove_one", "language": "hi"},
-  {"text": "एक पीस कम कर दो", "intent": "remove_one", "language": "hi"},
-  {"text": "एक कमी करा", "intent": "remove_one", "language": "mr"},
-  {"text": "संख्या एकने कमी करा", "intent": "remove_one", "language": "mr"},
-  {"text": "एक नग काढा", "intent": "remove_one", "language": "mr"},
-  {"text": "ek kam kar do", "intent": "remove_one", "language": "hinglish"},
-  {"text": "quantity ek ghata do", "intent": "remove_one", "language": "hinglish"},
-  {"text": "ek plate kam karo", "intent": "remove_one", "language": "hinglish"},
-  {"text": "ek kami kar", "intent": "remove_one", "language": "marathlish"},
-  {"text": "quantity ekne kami kar", "intent": "remove_one", "language": "marathlish"},
-  {"text": "ek plate kadhun tak", "intent": "remove_one", "language": "marathlish"},
-
-  {"text": "undo that", "intent": "undo", "language": "en"},
-  {"text": "go back one step", "intent": "undo", "language": "en"},
-  {"text": "revert my last change", "intent": "undo", "language": "en"},
-  {"text": "पिछला बदलाव वापस लो", "intent": "undo", "language": "hi"},
-  {"text": "अनडू करो", "intent": "undo", "language": "hi"},
-  {"text": "पहले जैसा कर दो", "intent": "undo", "language": "hi"},
-  {"text": "मागील बदल परत घ्या", "intent": "undo", "language": "mr"},
-  {"text": "अनडू करा", "intent": "undo", "language": "mr"},
-  {"text": "आधीसारखे करा", "intent": "undo", "language": "mr"},
-  {"text": "undo kar do", "intent": "undo", "language": "hinglish"},
-  {"text": "pichla step wapas lo", "intent": "undo", "language": "hinglish"},
-  {"text": "galti se ho gaya wapas karo", "intent": "undo", "language": "hinglish"},
-  {"text": "magcha step parat ghe", "intent": "undo", "language": "marathlish"},
-  {"text": "undo kar re", "intent": "undo", "language": "marathlish"},
-  {"text": "adhisarkha kar", "intent": "undo", "language": "marathlish"},
-
-  {"text": "what is in my cart", "intent": "read_cart", "language": "en"},
-  {"text": "show my cart and total", "intent": "read_cart", "language": "en"},
-  {"text": "read back my items", "intent": "read_cart", "language": "en"},
-  {"text": "मेरे कार्ट में क्या है", "intent": "read_cart", "language": "hi"},
-  {"text": "मेरा कार्ट और कुल बिल बताओ", "intent": "read_cart", "language": "hi"},
-  {"text": "कार्ट दिखाओ", "intent": "read_cart", "language": "hi"},
-  {"text": "माझ्या कार्टमध्ये काय आहे", "intent": "read_cart", "language": "mr"},
-  {"text": "माझं कार्ट आणि एकूण बिल सांगा", "intent": "read_cart", "language": "mr"},
-  {"text": "कार्ट दाखवा", "intent": "read_cart", "language": "mr"},
-  {"text": "mere cart me kya kya hai", "intent": "read_cart", "language": "hinglish"},
-  {"text": "cart ka total batao", "intent": "read_cart", "language": "hinglish"},
-  {"text": "abhi tak kya add kiya hai", "intent": "read_cart", "language": "hinglish"},
-  {"text": "majhya cart madhe kay aahe", "intent": "read_cart", "language": "marathlish"},
-  {"text": "cart dakhva ani total sanga", "intent": "read_cart", "language": "marathlish"},
-  {"text": "kitna bill jhala cart cha", "intent": "read_cart", "language": "marathlish"},
-
-  {"text": "confirm order", "intent": "confirm_order", "language": "en"},
-  {"text": "place my demo order", "intent": "confirm_order", "language": "en"},
-  {"text": "proceed to checkout", "intent": "confirm_order", "language": "en"},
-  {"text": "ऑर्डर कन्फर्म करो", "intent": "confirm_order", "language": "hi"},
-  {"text": "चेकआउट करें", "intent": "confirm_order", "language": "hi"},
-  {"text": "ऑर्डर प्लेस कर दो", "intent": "confirm_order", "language": "hi"},
-  {"text": "ऑर्डर कन्फर्म करा", "intent": "confirm_order", "language": "mr"},
-  {"text": "चेकआउट करा", "intent": "confirm_order", "language": "mr"},
-  {"text": "डेमो ऑर्डर बुक करा", "intent": "confirm_order", "language": "mr"},
-  {"text": "order confirm kar do", "intent": "confirm_order", "language": "hinglish"},
-  {"text": "checkout karo ab", "intent": "confirm_order", "language": "hinglish"},
-  {"text": "plan chalu kar order place kar", "intent": "confirm_order", "language": "hinglish"},
-  {"text": "order confirm kar", "intent": "confirm_order", "language": "marathlish"},
-  {"text": "checkout karun tak", "intent": "confirm_order", "language": "marathlish"},
-  {"text": "order bhej do aata", "intent": "confirm_order", "language": "marathlish"},
-
-  {"text": "cancel everything", "intent": "cancel", "language": "en"},
-  {"text": "stop and clear my order", "intent": "cancel", "language": "en"},
-  {"text": "never mind cancel it", "intent": "cancel", "language": "en"},
-  {"text": "सब रद्द करो", "intent": "cancel", "language": "hi"},
-  {"text": "ऑर्डर कैंसल कर दो", "intent": "cancel", "language": "hi"},
-  {"text": "नहीं चाहिए रुको", "intent": "cancel", "language": "hi"},
-  {"text": "सगळं रद्द करा", "intent": "cancel", "language": "mr"},
-  {"text": "ऑर्डर कॅन्सल करा", "intent": "cancel", "language": "mr"},
-  {"text": "थांबा नको आता", "intent": "cancel", "language": "mr"},
-  {"text": "sab cancel kar do", "intent": "cancel", "language": "hinglish"},
-  {"text": "ruko abhi nahi chahiye", "intent": "cancel", "language": "hinglish"},
-  {"text": "order band kar", "intent": "cancel", "language": "hinglish"},
-  {"text": "sagla cancel kar", "intent": "cancel", "language": "marathlish"},
-  {"text": "thamba nako mala", "intent": "cancel", "language": "marathlish"},
-  {"text": "order radda kar", "intent": "cancel", "language": "marathlish"},
-
-  {"text": "deliver to Hostel", "intent": "set_address", "language": "en"},
-  {"text": "change delivery address to Office", "intent": "set_address", "language": "en"},
-  {"text": "send it to Home", "intent": "set_address", "language": "en"},
-  {"text": "हॉस्टल पर डिलीवर करो", "intent": "set_address", "language": "hi"},
-  {"text": "डिलीवरी का पता ऑफिस कर दो", "intent": "set_address", "language": "hi"},
-  {"text": "घर पर भेजो", "intent": "set_address", "language": "hi"},
-  {"text": "होस्टेलवर डिलिव्हर करा", "intent": "set_address", "language": "mr"},
-  {"text": "दुसरा पत्ता ऑफिस निवडा", "intent": "set_address", "language": "mr"},
-  {"text": "घरी पाठवा", "intent": "set_address", "language": "mr"},
-  {"text": "hostel pe bhej do", "intent": "set_address", "language": "hinglish"},
-  {"text": "address office set kar do", "intent": "set_address", "language": "hinglish"},
-  {"text": "ghar ka address lagao", "intent": "set_address", "language": "hinglish"},
-  {"text": "hostel la pathva", "intent": "set_address", "language": "marathlish"},
-  {"text": "office cha address set kar", "intent": "set_address", "language": "marathlish"},
-  {"text": "dusra patta home kara", "intent": "set_address", "language": "marathlish"},
-
-  {"text": "pick the first one", "intent": "select_result", "language": "en"},
-  {"text": "select option 2", "intent": "select_result", "language": "en"},
-  {"text": "third option please", "intent": "select_result", "language": "en"},
-  {"text": "पहला वाला चुनो", "intent": "select_result", "language": "hi"},
-  {"text": "दूसरा विकल्प जोड़ो", "intent": "select_result", "language": "hi"},
-  {"text": "तीसरा ऑप्शन दे दो", "intent": "select_result", "language": "hi"},
-  {"text": "पहिला पर्याय निवडा", "intent": "select_result", "language": "mr"},
-  {"text": "दुसरा वाला जोडा", "intent": "select_result", "language": "mr"},
-  {"text": "तिसरा ऑप्शन घ्या", "intent": "select_result", "language": "mr"},
-  {"text": "pehla wala select kar do", "intent": "select_result", "language": "hinglish"},
-  {"text": "doosra option add kar", "intent": "select_result", "language": "hinglish"},
-  {"text": "teesra wala chahiye", "intent": "select_result", "language": "hinglish"},
-  {"text": "pahila option ghe", "intent": "select_result", "language": "marathlish"},
-  {"text": "dusra wala add kar", "intent": "select_result", "language": "marathlish"},
-  {"text": "tisra paryay nivda", "intent": "select_result", "language": "marathlish"},
-
-  {"text": "show more options", "intent": "list_options", "language": "en"},
-  {"text": "what are the other choices", "intent": "list_options", "language": "en"},
-  {"text": "list the remaining options", "intent": "list_options", "language": "en"},
-  {"text": "और विकल्प दिखाओ", "intent": "list_options", "language": "hi"},
-  {"text": "दूसरे ऑप्शन बताओ", "intent": "list_options", "language": "hi"},
-  {"text": "बाकी के विकल्प क्या हैं", "intent": "list_options", "language": "hi"},
-  {"text": "इतर पर्याय दाखवा", "intent": "list_options", "language": "mr"},
-  {"text": "दुसरे पर्याय सांगा", "intent": "list_options", "language": "mr"},
-  {"text": "बाकीचे ऑप्शन्स कोणते आहेत", "intent": "list_options", "language": "mr"},
-  {"text": "aur options dikhao", "intent": "list_options", "language": "hinglish"},
-  {"text": "weekly menu dikhao", "intent": "list_options", "language": "hinglish"},
-  {"text": "dusre options kya hai", "intent": "list_options", "language": "hinglish"},
-  {"text": "ajun options dakhva", "intent": "list_options", "language": "marathlish"},
-  {"text": "baki che paryay sanga", "intent": "list_options", "language": "marathlish"},
-  {"text": "dusre options dakhva na", "intent": "list_options", "language": "marathlish"},
-
-  {"text": "where is my order", "intent": "order_status", "language": "en"},
-  {"text": "track my delivery status", "intent": "order_status", "language": "en"},
-  {"text": "how long until my food arrives", "intent": "order_status", "language": "en"},
-  {"text": "मेरा ऑर्डर कहाँ पहुंचा", "intent": "order_status", "language": "hi"},
-  {"text": "डिलीवरी स्टेटस बताओ", "intent": "order_status", "language": "hi"},
-  {"text": "खाना कब तक आएगा", "intent": "order_status", "language": "hi"},
-  {"text": "माझी ऑर्डर कुठे आली", "intent": "order_status", "language": "mr"},
-  {"text": "डिलिव्हरी स्टेटस सांगा", "intent": "order_status", "language": "mr"},
-  {"text": "जेवण कधीपर्यंत येईल", "intent": "order_status", "language": "mr"},
-  {"text": "mera order kaha tak aaya", "intent": "order_status", "language": "hinglish"},
-  {"text": "delivery status check kar", "intent": "order_status", "language": "hinglish"},
-  {"text": "khana kab aayega", "intent": "order_status", "language": "hinglish"},
-  {"text": "majhi order kuthe aali", "intent": "order_status", "language": "marathlish"},
-  {"text": "jevan kadhi yeil", "intent": "order_status", "language": "marathlish"},
-  {"text": "order status sanga", "intent": "order_status", "language": "marathlish"},
-
-  {"text": "suggest something light to eat", "intent": "vague_query", "language": "en"},
-  {"text": "what is good for breakfast", "intent": "vague_query", "language": "en"},
-  {"text": "recommend something tasty and quick", "intent": "vague_query", "language": "en"},
-  {"text": "कुछ हल्का खाने का सुझाव दो", "intent": "vague_query", "language": "hi"},
-  {"text": "नाश्ते में क्या अच्छा है", "intent": "vague_query", "language": "hi"},
-  {"text": "कुछ बढ़िया बताओ खाने को", "intent": "vague_query", "language": "hi"},
-  {"text": "काहीतरी हलकं खाण्यासाठी सुचवा", "intent": "vague_query", "language": "mr"},
-  {"text": "नाश्त्यासाठी काय चांगलं आहे", "intent": "vague_query", "language": "mr"},
-  {"text": "काहीतरी मस्त सुचवा", "intent": "vague_query", "language": "mr"},
-  {"text": "kuch halka suggest karo", "intent": "vague_query", "language": "hinglish"},
-  {"text": "breakfast me kya accha hai", "intent": "vague_query", "language": "hinglish"},
-  {"text": "kuch tasty batao na", "intent": "vague_query", "language": "hinglish"},
-  {"text": "kahi tari halka suggest kar", "intent": "vague_query", "language": "marathlish"},
-  {"text": "nashtyasathi kay changla aahe", "intent": "vague_query", "language": "marathlish"},
-  {"text": "kahi mast khaycha suchva", "intent": "vague_query", "language": "marathlish"},
-
-  {"text": "hello", "intent": "greeting", "language": "en"},
-  {"text": "hi good evening", "intent": "greeting", "language": "en"},
-  {"text": "hey MealMate", "intent": "greeting", "language": "en"},
-  {"text": "नमस्ते", "intent": "greeting", "language": "hi"},
-  {"text": "हेलो कैसे हो", "intent": "greeting", "language": "hi"},
-  {"text": "शुभ संध्या", "intent": "greeting", "language": "hi"},
-  {"text": "नमस्कार", "intent": "greeting", "language": "mr"},
-  {"text": "कसे आहात", "intent": "greeting", "language": "mr"},
-  {"text": "हॅलो मीलमेट", "intent": "greeting", "language": "mr"},
-  {"text": "hello bhai", "intent": "greeting", "language": "hinglish"},
-  {"text": "namaste kaise ho", "intent": "greeting", "language": "hinglish"},
-  {"text": "hi kya haal hai", "intent": "greeting", "language": "hinglish"},
-  {"text": "namaskar kasa aahes", "intent": "greeting", "language": "marathlish"},
-  {"text": "hello re", "intent": "greeting", "language": "marathlish"},
-  {"text": "hi kay challay", "intent": "greeting", "language": "marathlish"},
-
-  {"text": "thank you so much", "intent": "chitchat", "language": "en"},
-  {"text": "who made you", "intent": "chitchat", "language": "en"},
-  {"text": "you are helpful", "intent": "chitchat", "language": "en"},
-  {"text": "बहुत धन्यवाद", "intent": "chitchat", "language": "hi"},
-  {"text": "आप कौन हैं", "intent": "chitchat", "language": "hi"},
-  {"text": "बढ़िया काम किया", "intent": "chitchat", "language": "hi"},
-  {"text": "खूप धन्यवाद", "intent": "chitchat", "language": "mr"},
-  {"text": "तुम्ही कोण आहात", "intent": "chitchat", "language": "mr"},
-  {"text": "छान मदत केलीस", "intent": "chitchat", "language": "mr"},
-  {"text": "shukriya bhai", "intent": "chitchat", "language": "hinglish"},
-  {"text": "tum kaun ho", "intent": "chitchat", "language": "hinglish"},
-  {"text": "bahut badhiya", "intent": "chitchat", "language": "hinglish"},
-  {"text": "dhanyawad re", "intent": "chitchat", "language": "marathlish"},
-  {"text": "tu kon aahes", "intent": "chitchat", "language": "marathlish"},
-  {"text": "ekdum mast kaam kelas", "intent": "chitchat", "language": "marathlish"}
+  {
+    "text": "I want veg biryani under 200",
+    "intent": "search",
+    "language": "en"
+  },
+  {
+    "text": "show me masala dosa options",
+    "intent": "search",
+    "language": "en"
+  },
+  {
+    "text": "find paneer tikka nearby",
+    "intent": "search",
+    "language": "en"
+  },
+  {
+    "text": "मुझे 150 के अंदर पनीर चाहिए",
+    "intent": "search",
+    "language": "hi"
+  },
+  {
+    "text": "200 रुपये के अंदर वेज बिरयानी दिखाओ",
+    "intent": "search",
+    "language": "hi"
+  },
+  {
+    "text": "मसाला डोसा कहाँ मिलेगा",
+    "intent": "search",
+    "language": "hi"
+  },
+  {
+    "text": "मला २०० रुपयांच्या आत व्हेज बिर्याणी हवी आहे",
+    "intent": "search",
+    "language": "mr"
+  },
+  {
+    "text": "मसाला डोसा चे पर्याय दाखवा",
+    "intent": "search",
+    "language": "mr"
+  },
+  {
+    "text": "१५० मध्ये पनीर मिळेल का",
+    "intent": "search",
+    "language": "mr"
+  },
+  {
+    "text": "mujhe paneer khana hai 200 ke andar",
+    "intent": "search",
+    "language": "hinglish"
+  },
+  {
+    "text": "veg biryani ke options dikhao",
+    "intent": "search",
+    "language": "hinglish"
+  },
+  {
+    "text": "kal ka khana book karna hai under 150",
+    "intent": "search",
+    "language": "hinglish"
+  },
+  {
+    "text": "mala masala dosa ghyaycha aahe",
+    "intent": "search",
+    "language": "marathlish"
+  },
+  {
+    "text": "200 chya aat veg biryani dakhva",
+    "intent": "search",
+    "language": "marathlish"
+  },
+  {
+    "text": "paneer tikka che options sanga",
+    "intent": "search",
+    "language": "marathlish"
+  },
+  {
+    "text": "add 2 veg biryani to my cart",
+    "intent": "add_to_cart",
+    "language": "en"
+  },
+  {
+    "text": "put masala dosa in cart",
+    "intent": "add_to_cart",
+    "language": "en"
+  },
+  {
+    "text": "order 3 paneer tikka",
+    "intent": "add_to_cart",
+    "language": "en"
+  },
+  {
+    "text": "कार्ट में चार बिरयानी जोड़ें",
+    "intent": "add_to_cart",
+    "language": "hi"
+  },
+  {
+    "text": "दो मसाला डोसा ऐड कीजिए",
+    "intent": "add_to_cart",
+    "language": "hi"
+  },
+  {
+    "text": "पनीर फ्रैंकी कार्ट में डालो",
+    "intent": "add_to_cart",
+    "language": "hi"
+  },
+  {
+    "text": "कार्टमध्ये दोन बिर्याणी जोडा",
+    "intent": "add_to_cart",
+    "language": "mr"
+  },
+  {
+    "text": "तीन मसाला डोसा ॲड करा",
+    "intent": "add_to_cart",
+    "language": "mr"
+  },
+  {
+    "text": "पनीर टिक्का कार्टमध्ये टाका",
+    "intent": "add_to_cart",
+    "language": "mr"
+  },
+  {
+    "text": "4 biryani add kar do cart me",
+    "intent": "add_to_cart",
+    "language": "hinglish"
+  },
+  {
+    "text": "ek masala dosa daal do",
+    "intent": "add_to_cart",
+    "language": "hinglish"
+  },
+  {
+    "text": "dabba lga do veg thali ka",
+    "intent": "add_to_cart",
+    "language": "hinglish"
+  },
+  {
+    "text": "2 veg biryani add kar cart madhe",
+    "intent": "add_to_cart",
+    "language": "marathlish"
+  },
+  {
+    "text": "ek paneer roll joda",
+    "intent": "add_to_cart",
+    "language": "marathlish"
+  },
+  {
+    "text": "masala dosa ghyaycha aahe cart madhe",
+    "intent": "add_to_cart",
+    "language": "marathlish"
+  },
+  {
+    "text": "add one more",
+    "intent": "add_more",
+    "language": "en"
+  },
+  {
+    "text": "increase the quantity by one",
+    "intent": "add_more",
+    "language": "en"
+  },
+  {
+    "text": "another one please",
+    "intent": "add_more",
+    "language": "en"
+  },
+  {
+    "text": "एक और जोड़ो",
+    "intent": "add_more",
+    "language": "hi"
+  },
+  {
+    "text": "मात्रा एक बढ़ाओ",
+    "intent": "add_more",
+    "language": "hi"
+  },
+  {
+    "text": "एक और दे दो",
+    "intent": "add_more",
+    "language": "hi"
+  },
+  {
+    "text": "आणखी एक जोडा",
+    "intent": "add_more",
+    "language": "mr"
+  },
+  {
+    "text": "संख्या एकने वाढवा",
+    "intent": "add_more",
+    "language": "mr"
+  },
+  {
+    "text": "अजून एक टाका",
+    "intent": "add_more",
+    "language": "mr"
+  },
+  {
+    "text": "ek aur add kar do",
+    "intent": "add_more",
+    "language": "hinglish"
+  },
+  {
+    "text": "quantity ek badha do",
+    "intent": "add_more",
+    "language": "hinglish"
+  },
+  {
+    "text": "ek aur plate laga do",
+    "intent": "add_more",
+    "language": "hinglish"
+  },
+  {
+    "text": "ajun ek add kar",
+    "intent": "add_more",
+    "language": "marathlish"
+  },
+  {
+    "text": "ankhi ek vadhva",
+    "intent": "add_more",
+    "language": "marathlish"
+  },
+  {
+    "text": "ek extra ghyaycha aahe",
+    "intent": "add_more",
+    "language": "marathlish"
+  },
+  {
+    "text": "double the quantity",
+    "intent": "double_qty",
+    "language": "en"
+  },
+  {
+    "text": "make it twice as many",
+    "intent": "double_qty",
+    "language": "en"
+  },
+  {
+    "text": "2x the current item",
+    "intent": "double_qty",
+    "language": "en"
+  },
+  {
+    "text": "मात्रा दोगुनी करो",
+    "intent": "double_qty",
+    "language": "hi"
+  },
+  {
+    "text": "इसे डबल कर दो",
+    "intent": "double_qty",
+    "language": "hi"
+  },
+  {
+    "text": "क्वांटिटी डबल कीजिए",
+    "intent": "double_qty",
+    "language": "hi"
+  },
+  {
+    "text": "प्रमाण दुप्पट करा",
+    "intent": "double_qty",
+    "language": "mr"
+  },
+  {
+    "text": "ते डबल करा",
+    "intent": "double_qty",
+    "language": "mr"
+  },
+  {
+    "text": "संख्या दुप्पट करा",
+    "intent": "double_qty",
+    "language": "mr"
+  },
+  {
+    "text": "quantity double kar do",
+    "intent": "double_qty",
+    "language": "hinglish"
+  },
+  {
+    "text": "isko dugna kar de",
+    "intent": "double_qty",
+    "language": "hinglish"
+  },
+  {
+    "text": "double karo bhai",
+    "intent": "double_qty",
+    "language": "hinglish"
+  },
+  {
+    "text": "quantity duppat kar",
+    "intent": "double_qty",
+    "language": "marathlish"
+  },
+  {
+    "text": "double kar re",
+    "intent": "double_qty",
+    "language": "marathlish"
+  },
+  {
+    "text": "duppat ghyaycha aahe",
+    "intent": "double_qty",
+    "language": "marathlish"
+  },
+  {
+    "text": "remove biryani from cart",
+    "intent": "remove_item",
+    "language": "en"
+  },
+  {
+    "text": "delete masala dosa from my order",
+    "intent": "remove_item",
+    "language": "en"
+  },
+  {
+    "text": "forget the paneer",
+    "intent": "remove_item",
+    "language": "en"
+  },
+  {
+    "text": "कार्ट से बिरयानी हटाओ",
+    "intent": "remove_item",
+    "language": "hi"
+  },
+  {
+    "text": "मसाला डोसा निकाल दो",
+    "intent": "remove_item",
+    "language": "hi"
+  },
+  {
+    "text": "पनीर नहीं चाहिए हटा दो",
+    "intent": "remove_item",
+    "language": "hi"
+  },
+  {
+    "text": "कार्टमधून बिर्याणी काढा",
+    "intent": "remove_item",
+    "language": "mr"
+  },
+  {
+    "text": "मसाला डोसा काढून टाका",
+    "intent": "remove_item",
+    "language": "mr"
+  },
+  {
+    "text": "पनीर नको ते काढ",
+    "intent": "remove_item",
+    "language": "mr"
+  },
+  {
+    "text": "biryani hata do cart se",
+    "intent": "remove_item",
+    "language": "hinglish"
+  },
+  {
+    "text": "dosa nikal de",
+    "intent": "remove_item",
+    "language": "hinglish"
+  },
+  {
+    "text": "paneer delete kar do",
+    "intent": "remove_item",
+    "language": "hinglish"
+  },
+  {
+    "text": "biryani kadhun tak",
+    "intent": "remove_item",
+    "language": "marathlish"
+  },
+  {
+    "text": "masala dosa remove kar",
+    "intent": "remove_item",
+    "language": "marathlish"
+  },
+  {
+    "text": "paneer nako kadh te",
+    "intent": "remove_item",
+    "language": "marathlish"
+  },
+  {
+    "text": "remove one from cart",
+    "intent": "remove_one",
+    "language": "en"
+  },
+  {
+    "text": "decrease quantity by one",
+    "intent": "remove_one",
+    "language": "en"
+  },
+  {
+    "text": "take one off",
+    "intent": "remove_one",
+    "language": "en"
+  },
+  {
+    "text": "एक कम करो",
+    "intent": "remove_one",
+    "language": "hi"
+  },
+  {
+    "text": "मात्रा एक घटाओ",
+    "intent": "remove_one",
+    "language": "hi"
+  },
+  {
+    "text": "एक पीस कम कर दो",
+    "intent": "remove_one",
+    "language": "hi"
+  },
+  {
+    "text": "एक कमी करा",
+    "intent": "remove_one",
+    "language": "mr"
+  },
+  {
+    "text": "संख्या एकने कमी करा",
+    "intent": "remove_one",
+    "language": "mr"
+  },
+  {
+    "text": "एक नग काढा",
+    "intent": "remove_one",
+    "language": "mr"
+  },
+  {
+    "text": "ek kam kar do",
+    "intent": "remove_one",
+    "language": "hinglish"
+  },
+  {
+    "text": "quantity ek ghata do",
+    "intent": "remove_one",
+    "language": "hinglish"
+  },
+  {
+    "text": "ek plate kam karo",
+    "intent": "remove_one",
+    "language": "hinglish"
+  },
+  {
+    "text": "ek kami kar",
+    "intent": "remove_one",
+    "language": "marathlish"
+  },
+  {
+    "text": "quantity ekne kami kar",
+    "intent": "remove_one",
+    "language": "marathlish"
+  },
+  {
+    "text": "ek plate kadhun tak",
+    "intent": "remove_one",
+    "language": "marathlish"
+  },
+  {
+    "text": "undo that",
+    "intent": "undo",
+    "language": "en"
+  },
+  {
+    "text": "go back one step",
+    "intent": "undo",
+    "language": "en"
+  },
+  {
+    "text": "revert my last change",
+    "intent": "undo",
+    "language": "en"
+  },
+  {
+    "text": "पिछला बदलाव वापस लो",
+    "intent": "undo",
+    "language": "hi"
+  },
+  {
+    "text": "अनडू करो",
+    "intent": "undo",
+    "language": "hi"
+  },
+  {
+    "text": "पहले जैसा कर दो",
+    "intent": "undo",
+    "language": "hi"
+  },
+  {
+    "text": "मागील बदल परत घ्या",
+    "intent": "undo",
+    "language": "mr"
+  },
+  {
+    "text": "अनडू करा",
+    "intent": "undo",
+    "language": "mr"
+  },
+  {
+    "text": "आधीसारखे करा",
+    "intent": "undo",
+    "language": "mr"
+  },
+  {
+    "text": "undo kar do",
+    "intent": "undo",
+    "language": "hinglish"
+  },
+  {
+    "text": "pichla step wapas lo",
+    "intent": "undo",
+    "language": "hinglish"
+  },
+  {
+    "text": "galti se ho gaya wapas karo",
+    "intent": "undo",
+    "language": "hinglish"
+  },
+  {
+    "text": "magcha step parat ghe",
+    "intent": "undo",
+    "language": "marathlish"
+  },
+  {
+    "text": "undo kar re",
+    "intent": "undo",
+    "language": "marathlish"
+  },
+  {
+    "text": "adhisarkha kar",
+    "intent": "undo",
+    "language": "marathlish"
+  },
+  {
+    "text": "what is in my cart",
+    "intent": "read_cart",
+    "language": "en"
+  },
+  {
+    "text": "show my cart and total",
+    "intent": "read_cart",
+    "language": "en"
+  },
+  {
+    "text": "read back my items",
+    "intent": "read_cart",
+    "language": "en"
+  },
+  {
+    "text": "मेरे कार्ट में क्या है",
+    "intent": "read_cart",
+    "language": "hi"
+  },
+  {
+    "text": "मेरा कार्ट और कुल बिल बताओ",
+    "intent": "read_cart",
+    "language": "hi"
+  },
+  {
+    "text": "कार्ट दिखाओ",
+    "intent": "read_cart",
+    "language": "hi"
+  },
+  {
+    "text": "माझ्या कार्टमध्ये काय आहे",
+    "intent": "read_cart",
+    "language": "mr"
+  },
+  {
+    "text": "माझं कार्ट आणि एकूण बिल सांगा",
+    "intent": "read_cart",
+    "language": "mr"
+  },
+  {
+    "text": "कार्ट दाखवा",
+    "intent": "read_cart",
+    "language": "mr"
+  },
+  {
+    "text": "mere cart me kya kya hai",
+    "intent": "read_cart",
+    "language": "hinglish"
+  },
+  {
+    "text": "cart ka total batao",
+    "intent": "read_cart",
+    "language": "hinglish"
+  },
+  {
+    "text": "abhi tak kya add kiya hai",
+    "intent": "read_cart",
+    "language": "hinglish"
+  },
+  {
+    "text": "majhya cart madhe kay aahe",
+    "intent": "read_cart",
+    "language": "marathlish"
+  },
+  {
+    "text": "cart dakhva ani total sanga",
+    "intent": "read_cart",
+    "language": "marathlish"
+  },
+  {
+    "text": "kitna bill jhala cart cha",
+    "intent": "read_cart",
+    "language": "marathlish"
+  },
+  {
+    "text": "confirm order",
+    "intent": "confirm_order",
+    "language": "en"
+  },
+  {
+    "text": "place my demo order",
+    "intent": "confirm_order",
+    "language": "en"
+  },
+  {
+    "text": "proceed to checkout",
+    "intent": "confirm_order",
+    "language": "en"
+  },
+  {
+    "text": "ऑर्डर कन्फर्म करो",
+    "intent": "confirm_order",
+    "language": "hi"
+  },
+  {
+    "text": "चेकआउट करें",
+    "intent": "confirm_order",
+    "language": "hi"
+  },
+  {
+    "text": "ऑर्डर प्लेस कर दो",
+    "intent": "confirm_order",
+    "language": "hi"
+  },
+  {
+    "text": "ऑर्डर कन्फर्म करा",
+    "intent": "confirm_order",
+    "language": "mr"
+  },
+  {
+    "text": "चेकआउट करा",
+    "intent": "confirm_order",
+    "language": "mr"
+  },
+  {
+    "text": "डेमो ऑर्डर बुक करा",
+    "intent": "confirm_order",
+    "language": "mr"
+  },
+  {
+    "text": "order confirm kar do",
+    "intent": "confirm_order",
+    "language": "hinglish"
+  },
+  {
+    "text": "checkout karo ab",
+    "intent": "confirm_order",
+    "language": "hinglish"
+  },
+  {
+    "text": "plan chalu kar order place kar",
+    "intent": "confirm_order",
+    "language": "hinglish"
+  },
+  {
+    "text": "order confirm kar",
+    "intent": "confirm_order",
+    "language": "marathlish"
+  },
+  {
+    "text": "checkout karun tak",
+    "intent": "confirm_order",
+    "language": "marathlish"
+  },
+  {
+    "text": "order bhej do aata",
+    "intent": "confirm_order",
+    "language": "marathlish"
+  },
+  {
+    "text": "cancel everything",
+    "intent": "cancel",
+    "language": "en"
+  },
+  {
+    "text": "stop and clear my order",
+    "intent": "cancel",
+    "language": "en"
+  },
+  {
+    "text": "never mind cancel it",
+    "intent": "cancel",
+    "language": "en"
+  },
+  {
+    "text": "सब रद्द करो",
+    "intent": "cancel",
+    "language": "hi"
+  },
+  {
+    "text": "ऑर्डर कैंसल कर दो",
+    "intent": "cancel",
+    "language": "hi"
+  },
+  {
+    "text": "नहीं चाहिए रुको",
+    "intent": "cancel",
+    "language": "hi"
+  },
+  {
+    "text": "सगळं रद्द करा",
+    "intent": "cancel",
+    "language": "mr"
+  },
+  {
+    "text": "ऑर्डर कॅन्सल करा",
+    "intent": "cancel",
+    "language": "mr"
+  },
+  {
+    "text": "थांबा नको आता",
+    "intent": "cancel",
+    "language": "mr"
+  },
+  {
+    "text": "sab cancel kar do",
+    "intent": "cancel",
+    "language": "hinglish"
+  },
+  {
+    "text": "ruko abhi nahi chahiye",
+    "intent": "cancel",
+    "language": "hinglish"
+  },
+  {
+    "text": "order band kar",
+    "intent": "cancel",
+    "language": "hinglish"
+  },
+  {
+    "text": "sagla cancel kar",
+    "intent": "cancel",
+    "language": "marathlish"
+  },
+  {
+    "text": "thamba nako mala",
+    "intent": "cancel",
+    "language": "marathlish"
+  },
+  {
+    "text": "order radda kar",
+    "intent": "cancel",
+    "language": "marathlish"
+  },
+  {
+    "text": "deliver to Hostel",
+    "intent": "set_address",
+    "language": "en"
+  },
+  {
+    "text": "change delivery address to Office",
+    "intent": "set_address",
+    "language": "en"
+  },
+  {
+    "text": "send it to Home",
+    "intent": "set_address",
+    "language": "en"
+  },
+  {
+    "text": "हॉस्टल पर डिलीवर करो",
+    "intent": "set_address",
+    "language": "hi"
+  },
+  {
+    "text": "डिलीवरी का पता ऑफिस कर दो",
+    "intent": "set_address",
+    "language": "hi"
+  },
+  {
+    "text": "घर पर भेजो",
+    "intent": "set_address",
+    "language": "hi"
+  },
+  {
+    "text": "होस्टेलवर डिलिव्हर करा",
+    "intent": "set_address",
+    "language": "mr"
+  },
+  {
+    "text": "दुसरा पत्ता ऑफिस निवडा",
+    "intent": "set_address",
+    "language": "mr"
+  },
+  {
+    "text": "घरी पाठवा",
+    "intent": "set_address",
+    "language": "mr"
+  },
+  {
+    "text": "hostel pe bhej do",
+    "intent": "set_address",
+    "language": "hinglish"
+  },
+  {
+    "text": "address office set kar do",
+    "intent": "set_address",
+    "language": "hinglish"
+  },
+  {
+    "text": "ghar ka address lagao",
+    "intent": "set_address",
+    "language": "hinglish"
+  },
+  {
+    "text": "hostel la pathva",
+    "intent": "set_address",
+    "language": "marathlish"
+  },
+  {
+    "text": "office cha address set kar",
+    "intent": "set_address",
+    "language": "marathlish"
+  },
+  {
+    "text": "dusra patta home kara",
+    "intent": "set_address",
+    "language": "marathlish"
+  },
+  {
+    "text": "pick the first one",
+    "intent": "select_result",
+    "language": "en"
+  },
+  {
+    "text": "select option 2",
+    "intent": "select_result",
+    "language": "en"
+  },
+  {
+    "text": "third option please",
+    "intent": "select_result",
+    "language": "en"
+  },
+  {
+    "text": "पहला वाला चुनो",
+    "intent": "select_result",
+    "language": "hi"
+  },
+  {
+    "text": "दूसरा विकल्प जोड़ो",
+    "intent": "select_result",
+    "language": "hi"
+  },
+  {
+    "text": "तीसरा ऑप्शन दे दो",
+    "intent": "select_result",
+    "language": "hi"
+  },
+  {
+    "text": "पहिला पर्याय निवडा",
+    "intent": "select_result",
+    "language": "mr"
+  },
+  {
+    "text": "दुसरा वाला जोडा",
+    "intent": "select_result",
+    "language": "mr"
+  },
+  {
+    "text": "तिसरा ऑप्शन घ्या",
+    "intent": "select_result",
+    "language": "mr"
+  },
+  {
+    "text": "pehla wala select kar do",
+    "intent": "select_result",
+    "language": "hinglish"
+  },
+  {
+    "text": "doosra option add kar",
+    "intent": "select_result",
+    "language": "hinglish"
+  },
+  {
+    "text": "teesra wala chahiye",
+    "intent": "select_result",
+    "language": "hinglish"
+  },
+  {
+    "text": "pahila option ghe",
+    "intent": "select_result",
+    "language": "marathlish"
+  },
+  {
+    "text": "dusra wala add kar",
+    "intent": "select_result",
+    "language": "marathlish"
+  },
+  {
+    "text": "tisra paryay nivda",
+    "intent": "select_result",
+    "language": "marathlish"
+  },
+  {
+    "text": "show more options",
+    "intent": "list_options",
+    "language": "en"
+  },
+  {
+    "text": "what are the other choices",
+    "intent": "list_options",
+    "language": "en"
+  },
+  {
+    "text": "list the remaining options",
+    "intent": "list_options",
+    "language": "en"
+  },
+  {
+    "text": "और विकल्प दिखाओ",
+    "intent": "list_options",
+    "language": "hi"
+  },
+  {
+    "text": "दूसरे ऑप्शन बताओ",
+    "intent": "list_options",
+    "language": "hi"
+  },
+  {
+    "text": "बाकी के विकल्प क्या हैं",
+    "intent": "list_options",
+    "language": "hi"
+  },
+  {
+    "text": "इतर पर्याय दाखवा",
+    "intent": "list_options",
+    "language": "mr"
+  },
+  {
+    "text": "दुसरे पर्याय सांगा",
+    "intent": "list_options",
+    "language": "mr"
+  },
+  {
+    "text": "बाकीचे ऑप्शन्स कोणते आहेत",
+    "intent": "list_options",
+    "language": "mr"
+  },
+  {
+    "text": "aur options dikhao",
+    "intent": "list_options",
+    "language": "hinglish"
+  },
+  {
+    "text": "weekly menu dikhao",
+    "intent": "list_options",
+    "language": "hinglish"
+  },
+  {
+    "text": "dusre options kya hai",
+    "intent": "list_options",
+    "language": "hinglish"
+  },
+  {
+    "text": "ajun options dakhva",
+    "intent": "list_options",
+    "language": "marathlish"
+  },
+  {
+    "text": "baki che paryay sanga",
+    "intent": "list_options",
+    "language": "marathlish"
+  },
+  {
+    "text": "dusre options dakhva na",
+    "intent": "list_options",
+    "language": "marathlish"
+  },
+  {
+    "text": "where is my order",
+    "intent": "order_status",
+    "language": "en"
+  },
+  {
+    "text": "track my delivery status",
+    "intent": "order_status",
+    "language": "en"
+  },
+  {
+    "text": "how long until my food arrives",
+    "intent": "order_status",
+    "language": "en"
+  },
+  {
+    "text": "मेरा ऑर्डर कहाँ पहुंचा",
+    "intent": "order_status",
+    "language": "hi"
+  },
+  {
+    "text": "डिलीवरी स्टेटस बताओ",
+    "intent": "order_status",
+    "language": "hi"
+  },
+  {
+    "text": "खाना कब तक आएगा",
+    "intent": "order_status",
+    "language": "hi"
+  },
+  {
+    "text": "माझी ऑर्डर कुठे आली",
+    "intent": "order_status",
+    "language": "mr"
+  },
+  {
+    "text": "डिलिव्हरी स्टेटस सांगा",
+    "intent": "order_status",
+    "language": "mr"
+  },
+  {
+    "text": "जेवण कधीपर्यंत येईल",
+    "intent": "order_status",
+    "language": "mr"
+  },
+  {
+    "text": "mera order kaha tak aaya",
+    "intent": "order_status",
+    "language": "hinglish"
+  },
+  {
+    "text": "delivery status check kar",
+    "intent": "order_status",
+    "language": "hinglish"
+  },
+  {
+    "text": "khana kab aayega",
+    "intent": "order_status",
+    "language": "hinglish"
+  },
+  {
+    "text": "majhi order kuthe aali",
+    "intent": "order_status",
+    "language": "marathlish"
+  },
+  {
+    "text": "jevan kadhi yeil",
+    "intent": "order_status",
+    "language": "marathlish"
+  },
+  {
+    "text": "order status sanga",
+    "intent": "order_status",
+    "language": "marathlish"
+  },
+  {
+    "text": "suggest something light to eat",
+    "intent": "vague_query",
+    "language": "en"
+  },
+  {
+    "text": "what is good for breakfast",
+    "intent": "vague_query",
+    "language": "en"
+  },
+  {
+    "text": "recommend something tasty and quick",
+    "intent": "vague_query",
+    "language": "en"
+  },
+  {
+    "text": "कुछ हल्का खाने का सुझाव दो",
+    "intent": "vague_query",
+    "language": "hi"
+  },
+  {
+    "text": "नाश्ते में क्या अच्छा है",
+    "intent": "vague_query",
+    "language": "hi"
+  },
+  {
+    "text": "कुछ बढ़िया बताओ खाने को",
+    "intent": "vague_query",
+    "language": "hi"
+  },
+  {
+    "text": "काहीतरी हलकं खाण्यासाठी सुचवा",
+    "intent": "vague_query",
+    "language": "mr"
+  },
+  {
+    "text": "नाश्त्यासाठी काय चांगलं आहे",
+    "intent": "vague_query",
+    "language": "mr"
+  },
+  {
+    "text": "काहीतरी मस्त सुचवा",
+    "intent": "vague_query",
+    "language": "mr"
+  },
+  {
+    "text": "kuch halka suggest karo",
+    "intent": "vague_query",
+    "language": "hinglish"
+  },
+  {
+    "text": "breakfast me kya accha hai",
+    "intent": "vague_query",
+    "language": "hinglish"
+  },
+  {
+    "text": "kuch tasty batao na",
+    "intent": "vague_query",
+    "language": "hinglish"
+  },
+  {
+    "text": "kahi tari halka suggest kar",
+    "intent": "vague_query",
+    "language": "marathlish"
+  },
+  {
+    "text": "nashtyasathi kay changla aahe",
+    "intent": "vague_query",
+    "language": "marathlish"
+  },
+  {
+    "text": "kahi mast khaycha suchva",
+    "intent": "vague_query",
+    "language": "marathlish"
+  },
+  {
+    "text": "hello",
+    "intent": "greeting",
+    "language": "en"
+  },
+  {
+    "text": "hi good evening",
+    "intent": "greeting",
+    "language": "en"
+  },
+  {
+    "text": "hey MealMate",
+    "intent": "greeting",
+    "language": "en"
+  },
+  {
+    "text": "नमस्ते",
+    "intent": "greeting",
+    "language": "hi"
+  },
+  {
+    "text": "हेलो कैसे हो",
+    "intent": "greeting",
+    "language": "hi"
+  },
+  {
+    "text": "शुभ संध्या",
+    "intent": "greeting",
+    "language": "hi"
+  },
+  {
+    "text": "नमस्कार",
+    "intent": "greeting",
+    "language": "mr"
+  },
+  {
+    "text": "कसे आहात",
+    "intent": "greeting",
+    "language": "mr"
+  },
+  {
+    "text": "हॅलो मीलमेट",
+    "intent": "greeting",
+    "language": "mr"
+  },
+  {
+    "text": "hello bhai",
+    "intent": "greeting",
+    "language": "hinglish"
+  },
+  {
+    "text": "namaste kaise ho",
+    "intent": "greeting",
+    "language": "hinglish"
+  },
+  {
+    "text": "hi kya haal hai",
+    "intent": "greeting",
+    "language": "hinglish"
+  },
+  {
+    "text": "namaskar kasa aahes",
+    "intent": "greeting",
+    "language": "marathlish"
+  },
+  {
+    "text": "hello re",
+    "intent": "greeting",
+    "language": "marathlish"
+  },
+  {
+    "text": "hi kay challay",
+    "intent": "greeting",
+    "language": "marathlish"
+  },
+  {
+    "text": "thank you so much",
+    "intent": "chitchat",
+    "language": "en"
+  },
+  {
+    "text": "who made you",
+    "intent": "chitchat",
+    "language": "en"
+  },
+  {
+    "text": "you are helpful",
+    "intent": "chitchat",
+    "language": "en"
+  },
+  {
+    "text": "बहुत धन्यवाद",
+    "intent": "chitchat",
+    "language": "hi"
+  },
+  {
+    "text": "आप कौन हैं",
+    "intent": "chitchat",
+    "language": "hi"
+  },
+  {
+    "text": "बढ़िया काम किया",
+    "intent": "chitchat",
+    "language": "hi"
+  },
+  {
+    "text": "खूप धन्यवाद",
+    "intent": "chitchat",
+    "language": "mr"
+  },
+  {
+    "text": "तुम्ही कोण आहात",
+    "intent": "chitchat",
+    "language": "mr"
+  },
+  {
+    "text": "छान मदत केलीस",
+    "intent": "chitchat",
+    "language": "mr"
+  },
+  {
+    "text": "shukriya bhai",
+    "intent": "chitchat",
+    "language": "hinglish"
+  },
+  {
+    "text": "tum kaun ho",
+    "intent": "chitchat",
+    "language": "hinglish"
+  },
+  {
+    "text": "bahut badhiya",
+    "intent": "chitchat",
+    "language": "hinglish"
+  },
+  {
+    "text": "dhanyawad re",
+    "intent": "chitchat",
+    "language": "marathlish"
+  },
+  {
+    "text": "tu kon aahes",
+    "intent": "chitchat",
+    "language": "marathlish"
+  },
+  {
+    "text": "ekdum mast kaam kelas",
+    "intent": "chitchat",
+    "language": "marathlish"
+  },
+  {
+    "text": "I want the weekly meal plan",
+    "intent": "subscribe_plan",
+    "language": "en"
+  },
+  {
+    "text": "subscribe me to campus dabba",
+    "intent": "subscribe_plan",
+    "language": "en"
+  },
+  {
+    "text": "start a weekly lunch subscription",
+    "intent": "subscribe_plan",
+    "language": "en"
+  },
+  {
+    "text": "sign me up for the dinner dabba plan",
+    "intent": "subscribe_plan",
+    "language": "en"
+  },
+  {
+    "text": "book a 5 day lunch meal plan",
+    "intent": "subscribe_plan",
+    "language": "en"
+  },
+  {
+    "text": "I need a tiffin subscription for this week",
+    "intent": "subscribe_plan",
+    "language": "en"
+  },
+  {
+    "text": "activate my weekly dabba plan",
+    "intent": "subscribe_plan",
+    "language": "en"
+  },
+  {
+    "text": "get me the all inclusive campus meal plan",
+    "intent": "subscribe_plan",
+    "language": "en"
+  },
+  {
+    "text": "enroll me in the hostel lunch subscription",
+    "intent": "subscribe_plan",
+    "language": "en"
+  },
+  {
+    "text": "start my daily dinner tiffin plan",
+    "intent": "subscribe_plan",
+    "language": "en"
+  },
+  {
+    "text": "subscribe to the Monday to Friday lunch plan",
+    "intent": "subscribe_plan",
+    "language": "en"
+  },
+  {
+    "text": "I want to buy a weekly campus tiffin pass",
+    "intent": "subscribe_plan",
+    "language": "en"
+  },
+  {
+    "text": "मुझे साप्ताहिक डब्बा प्लान चाहिए",
+    "intent": "subscribe_plan",
+    "language": "hi"
+  },
+  {
+    "text": "कैंपस डब्बा सब्सक्रिप्शन शुरू करो",
+    "intent": "subscribe_plan",
+    "language": "hi"
+  },
+  {
+    "text": "हफ्ते वाला लंच प्लान सब्सक्राइब करना है",
+    "intent": "subscribe_plan",
+    "language": "hi"
+  },
+  {
+    "text": "डिनर टिफिन सब्सक्रिप्शन चालू करो",
+    "intent": "subscribe_plan",
+    "language": "hi"
+  },
+  {
+    "text": "पांच दिन का लंच प्लान बुक करो",
+    "intent": "subscribe_plan",
+    "language": "hi"
+  },
+  {
+    "text": "मुझे इस हफ्ते का टिफिन प्लान लेना है",
+    "intent": "subscribe_plan",
+    "language": "hi"
+  },
+  {
+    "text": "साप्ताहिक भोजन योजना शुरू कीजिए",
+    "intent": "subscribe_plan",
+    "language": "hi"
+  },
+  {
+    "text": "हॉस्टल लंच डब्बा प्लान सब्सक्राइब करें",
+    "intent": "subscribe_plan",
+    "language": "hi"
+  },
+  {
+    "text": "रोज़ाना डिनर टिफिन प्लान चालू कीजिए",
+    "intent": "subscribe_plan",
+    "language": "hi"
+  },
+  {
+    "text": "साप्ताहिक डब्बा पास खरीदना है",
+    "intent": "subscribe_plan",
+    "language": "hi"
+  },
+  {
+    "text": "मेरा साप्ताहिक मील प्लान बुक कर दो",
+    "intent": "subscribe_plan",
+    "language": "hi"
+  },
+  {
+    "text": "ऑल इनक्लूसिव कैंपस डब्बा प्लान चाहिए",
+    "intent": "subscribe_plan",
+    "language": "hi"
+  },
+  {
+    "text": "मला साप्ताहिक डबा हवा आहे",
+    "intent": "subscribe_plan",
+    "language": "mr"
+  },
+  {
+    "text": "कॅम्पस डबा सबस्क्रिप्शन सुरू करा",
+    "intent": "subscribe_plan",
+    "language": "mr"
+  },
+  {
+    "text": "आठवड्याचा लंच प्लॅन सबस्क्राईब करायचा आहे",
+    "intent": "subscribe_plan",
+    "language": "mr"
+  },
+  {
+    "text": "डिनर टिफिन सबस्क्रिप्शन चालू करा",
+    "intent": "subscribe_plan",
+    "language": "mr"
+  },
+  {
+    "text": "पाच दिवसांचा लंच प्लॅन बुक करा",
+    "intent": "subscribe_plan",
+    "language": "mr"
+  },
+  {
+    "text": "मला या आठवड्याचा डबा प्लॅन घ्यायचा आहे",
+    "intent": "subscribe_plan",
+    "language": "mr"
+  },
+  {
+    "text": "साप्ताहिक जेवणाचा प्लॅन सुरू करा",
+    "intent": "subscribe_plan",
+    "language": "mr"
+  },
+  {
+    "text": "होस्टेल लंच डबा प्लॅन लावायचा आहे",
+    "intent": "subscribe_plan",
+    "language": "mr"
+  },
+  {
+    "text": "रोजच्या रात्रीच्या जेवणाचा डबा सुरू करा",
+    "intent": "subscribe_plan",
+    "language": "mr"
+  },
+  {
+    "text": "मला साप्ताहिक टिफिन पास हवा आहे",
+    "intent": "subscribe_plan",
+    "language": "mr"
+  },
+  {
+    "text": "माझा साप्ताहिक डबा प्लॅन बुक करा",
+    "intent": "subscribe_plan",
+    "language": "mr"
+  },
+  {
+    "text": "ऑल इनक्लुझिव्ह कॅम्पस डबा प्लॅन द्या",
+    "intent": "subscribe_plan",
+    "language": "mr"
+  },
+  {
+    "text": "weekly dabba subscribe karna hai",
+    "intent": "subscribe_plan",
+    "language": "hinglish"
+  },
+  {
+    "text": "weekly dabba plan chahiye",
+    "intent": "subscribe_plan",
+    "language": "hinglish"
+  },
+  {
+    "text": "campus dabba subscription chalu kar",
+    "intent": "subscribe_plan",
+    "language": "hinglish"
+  },
+  {
+    "text": "lunch tiffin plan book karna hai",
+    "intent": "subscribe_plan",
+    "language": "hinglish"
+  },
+  {
+    "text": "5 day dinner plan subscribe kar do",
+    "intent": "subscribe_plan",
+    "language": "hinglish"
+  },
+  {
+    "text": "is hafte ka dabba plan lagao",
+    "intent": "subscribe_plan",
+    "language": "hinglish"
+  },
+  {
+    "text": "dabba lga do weekly wala",
+    "intent": "subscribe_plan",
+    "language": "hinglish"
+  },
+  {
+    "text": "mujhe tiffin subscription lena hai",
+    "intent": "subscribe_plan",
+    "language": "hinglish"
+  },
+  {
+    "text": "hostel lunch plan start kar do",
+    "intent": "subscribe_plan",
+    "language": "hinglish"
+  },
+  {
+    "text": "daily dabba plan activate karo",
+    "intent": "subscribe_plan",
+    "language": "hinglish"
+  },
+  {
+    "text": "mon to fri lunch subscription chahiye",
+    "intent": "subscribe_plan",
+    "language": "hinglish"
+  },
+  {
+    "text": "all inclusive dabba plan book kar",
+    "intent": "subscribe_plan",
+    "language": "hinglish"
+  },
+  {
+    "text": "weekly dabba subscribe karaycha aahe",
+    "intent": "subscribe_plan",
+    "language": "marathlish"
+  },
+  {
+    "text": "mala weekly dabba plan hava aahe",
+    "intent": "subscribe_plan",
+    "language": "marathlish"
+  },
+  {
+    "text": "campus dabba chalu kar",
+    "intent": "subscribe_plan",
+    "language": "marathlish"
+  },
+  {
+    "text": "lunch tiffin plan book kar",
+    "intent": "subscribe_plan",
+    "language": "marathlish"
+  },
+  {
+    "text": "5 days dinner dabba lavaycha aahe",
+    "intent": "subscribe_plan",
+    "language": "marathlish"
+  },
+  {
+    "text": "ya aathavdyacha dabba plan ghyaycha aahe",
+    "intent": "subscribe_plan",
+    "language": "marathlish"
+  },
+  {
+    "text": "hostel sathi tiffin subscription hava",
+    "intent": "subscribe_plan",
+    "language": "marathlish"
+  },
+  {
+    "text": "daily lunch plan start kar re",
+    "intent": "subscribe_plan",
+    "language": "marathlish"
+  },
+  {
+    "text": "saaptahik dabba pass ghyaycha aahe",
+    "intent": "subscribe_plan",
+    "language": "marathlish"
+  },
+  {
+    "text": "dinner dabba plan activate kar",
+    "intent": "subscribe_plan",
+    "language": "marathlish"
+  },
+  {
+    "text": "majha weekly meal plan book karun tak",
+    "intent": "subscribe_plan",
+    "language": "marathlish"
+  },
+  {
+    "text": "how many credits left",
+    "intent": "check_credits",
+    "language": "en"
+  },
+  {
+    "text": "check my meal credits balance",
+    "intent": "check_credits",
+    "language": "en"
+  },
+  {
+    "text": "how many lunches are remaining in my plan",
+    "intent": "check_credits",
+    "language": "en"
+  },
+  {
+    "text": "show my dabba credits",
+    "intent": "check_credits",
+    "language": "en"
+  },
+  {
+    "text": "what is my remaining tiffin balance",
+    "intent": "check_credits",
+    "language": "en"
+  },
+  {
+    "text": "how many meals do I have left this week",
+    "intent": "check_credits",
+    "language": "en"
+  },
+  {
+    "text": "check remaining meals on my subscription",
+    "intent": "check_credits",
+    "language": "en"
+  },
+  {
+    "text": "tell me my dabba credit count",
+    "intent": "check_credits",
+    "language": "en"
+  },
+  {
+    "text": "do I have any meal credits remaining",
+    "intent": "check_credits",
+    "language": "en"
+  },
+  {
+    "text": "remaining lunch credits please",
+    "intent": "check_credits",
+    "language": "en"
+  },
+  {
+    "text": "show my active dabba balance",
+    "intent": "check_credits",
+    "language": "en"
+  },
+  {
+    "text": "how many tiffins left in my account",
+    "intent": "check_credits",
+    "language": "en"
+  },
+  {
+    "text": "कितने क्रेडिट बचे हैं",
+    "intent": "check_credits",
+    "language": "hi"
+  },
+  {
+    "text": "मेरे डब्बा क्रेडिट्स कितने बाकी हैं",
+    "intent": "check_credits",
+    "language": "hi"
+  },
+  {
+    "text": "इस हफ्ते कितने मील बचे हैं",
+    "intent": "check_credits",
+    "language": "hi"
+  },
+  {
+    "text": "मेरा मील क्रेडिट बैलेंस बताओ",
+    "intent": "check_credits",
+    "language": "hi"
+  },
+  {
+    "text": "प्लान में कितने लंच बाकी हैं",
+    "intent": "check_credits",
+    "language": "hi"
+  },
+  {
+    "text": "बचे हुए टिफिन क्रेडिट दिखाओ",
+    "intent": "check_credits",
+    "language": "hi"
+  },
+  {
+    "text": "मेरे सब्सक्रिप्शन में कितने मील बचे",
+    "intent": "check_credits",
+    "language": "hi"
+  },
+  {
+    "text": "डब्बा बैलेंस चेक करो",
+    "intent": "check_credits",
+    "language": "hi"
+  },
+  {
+    "text": "कितने खाने के क्रेडिट बाकी हैं",
+    "intent": "check_credits",
+    "language": "hi"
+  },
+  {
+    "text": "बाकी बचे लंच क्रेडिट्स बताइए",
+    "intent": "check_credits",
+    "language": "hi"
+  },
+  {
+    "text": "मेरा टिफिन बैलेंस कितना है",
+    "intent": "check_credits",
+    "language": "hi"
+  },
+  {
+    "text": "अकाउंट में कितने डब्बे बाकी हैं",
+    "intent": "check_credits",
+    "language": "hi"
+  },
+  {
+    "text": "किती क्रेडिट शिल्लक आहेत",
+    "intent": "check_credits",
+    "language": "mr"
+  },
+  {
+    "text": "माझे डबा क्रेडिट्स किती उरले आहेत",
+    "intent": "check_credits",
+    "language": "mr"
+  },
+  {
+    "text": "या आठवड्यात किती जेवण शिल्लक आहे",
+    "intent": "check_credits",
+    "language": "mr"
+  },
+  {
+    "text": "माझा मील क्रेडिट बॅलन्स सांगा",
+    "intent": "check_credits",
+    "language": "mr"
+  },
+  {
+    "text": "प्लॅनमध्ये किती लंच शिल्लक आहेत",
+    "intent": "check_credits",
+    "language": "mr"
+  },
+  {
+    "text": "उरलेले टिफिन क्रेडिट्स दाखवा",
+    "intent": "check_credits",
+    "language": "mr"
+  },
+  {
+    "text": "माझ्या सबस्क्रिप्शनमध्ये किती डबे बाकी आहेत",
+    "intent": "check_credits",
+    "language": "mr"
+  },
+  {
+    "text": "डबा बॅलन्स तपासा",
+    "intent": "check_credits",
+    "language": "mr"
+  },
+  {
+    "text": "किती जेवणाचे क्रेडिट शिल्लक आहेत",
+    "intent": "check_credits",
+    "language": "mr"
+  },
+  {
+    "text": "शिल्लक लंच क्रेडिट्स सांगा",
+    "intent": "check_credits",
+    "language": "mr"
+  },
+  {
+    "text": "माझा टिफिन बॅलन्स किती आहे",
+    "intent": "check_credits",
+    "language": "mr"
+  },
+  {
+    "text": "अकाउंटमध्ये किती डबे उरलेत",
+    "intent": "check_credits",
+    "language": "mr"
+  },
+  {
+    "text": "kitne credits bache",
+    "intent": "check_credits",
+    "language": "hinglish"
+  },
+  {
+    "text": "mere dabba credits kitne bache hain",
+    "intent": "check_credits",
+    "language": "hinglish"
+  },
+  {
+    "text": "kitne meals remaining hain",
+    "intent": "check_credits",
+    "language": "hinglish"
+  },
+  {
+    "text": "meal credit balance check karo",
+    "intent": "check_credits",
+    "language": "hinglish"
+  },
+  {
+    "text": "is hafte kitne lunch bache hain",
+    "intent": "check_credits",
+    "language": "hinglish"
+  },
+  {
+    "text": "bache hue tiffin credits dikhao",
+    "intent": "check_credits",
+    "language": "hinglish"
+  },
+  {
+    "text": "mere plan me kitne dabbe bache",
+    "intent": "check_credits",
+    "language": "hinglish"
+  },
+  {
+    "text": "dabba credits batao",
+    "intent": "check_credits",
+    "language": "hinglish"
+  },
+  {
+    "text": "kitna credit balance hai",
+    "intent": "check_credits",
+    "language": "hinglish"
+  },
+  {
+    "text": "remaining meals check kar",
+    "intent": "check_credits",
+    "language": "hinglish"
+  },
+  {
+    "text": "tiffin credits kitne left hain",
+    "intent": "check_credits",
+    "language": "hinglish"
+  },
+  {
+    "text": "subscription me kitne meals baaki hain",
+    "intent": "check_credits",
+    "language": "hinglish"
+  },
+  {
+    "text": "kitni credits shillak aahet",
+    "intent": "check_credits",
+    "language": "marathlish"
+  },
+  {
+    "text": "majhe dabba credits kiti urle",
+    "intent": "check_credits",
+    "language": "marathlish"
+  },
+  {
+    "text": "kiti meals baki aahet",
+    "intent": "check_credits",
+    "language": "marathlish"
+  },
+  {
+    "text": "meal credit balance check kar",
+    "intent": "check_credits",
+    "language": "marathlish"
+  },
+  {
+    "text": "ya aathavdyat kiti lunch shillak aahet",
+    "intent": "check_credits",
+    "language": "marathlish"
+  },
+  {
+    "text": "urlele tiffin credits dakhva",
+    "intent": "check_credits",
+    "language": "marathlish"
+  },
+  {
+    "text": "majhya plan madhe kiti dabbe urle",
+    "intent": "check_credits",
+    "language": "marathlish"
+  },
+  {
+    "text": "dabba credits sanga",
+    "intent": "check_credits",
+    "language": "marathlish"
+  },
+  {
+    "text": "kiti credit balance shillak aahe",
+    "intent": "check_credits",
+    "language": "marathlish"
+  },
+  {
+    "text": "remaining meals bagh re",
+    "intent": "check_credits",
+    "language": "marathlish"
+  },
+  {
+    "text": "tiffin credits kiti baki aahet",
+    "intent": "check_credits",
+    "language": "marathlish"
+  },
+  {
+    "text": "subscription madhe kiti jevan shillak",
+    "intent": "check_credits",
+    "language": "marathlish"
+  },
+  {
+    "text": "show me this week's menu",
+    "intent": "view_menu",
+    "language": "en"
+  },
+  {
+    "text": "what is on the dabba menu this week",
+    "intent": "view_menu",
+    "language": "en"
+  },
+  {
+    "text": "view weekly tiffin menu",
+    "intent": "view_menu",
+    "language": "en"
+  },
+  {
+    "text": "kya acha hai menu me today",
+    "intent": "view_menu",
+    "language": "en"
+  },
+  {
+    "text": "display the 5 day lunch menu",
+    "intent": "view_menu",
+    "language": "en"
+  },
+  {
+    "text": "what dishes are in this week's meal plan",
+    "intent": "view_menu",
+    "language": "en"
+  },
+  {
+    "text": "show the campus kitchen menu",
+    "intent": "view_menu",
+    "language": "en"
+  },
+  {
+    "text": "let me see the weekly menu",
+    "intent": "view_menu",
+    "language": "en"
+  },
+  {
+    "text": "what are we having for lunch this week",
+    "intent": "view_menu",
+    "language": "en"
+  },
+  {
+    "text": "open the dabba menu schedule",
+    "intent": "view_menu",
+    "language": "en"
+  },
+  {
+    "text": "check friday and monday menu items",
+    "intent": "view_menu",
+    "language": "en"
+  },
+  {
+    "text": "browse this week's dabba dishes",
+    "intent": "view_menu",
+    "language": "en"
+  },
+  {
+    "text": "इस हफ्ते का मेनू दिखाओ",
+    "intent": "view_menu",
+    "language": "hi"
+  },
+  {
+    "text": "डब्बा मेनू में क्या क्या है",
+    "intent": "view_menu",
+    "language": "hi"
+  },
+  {
+    "text": "साप्ताहिक टिफिन मेनू दिखाइए",
+    "intent": "view_menu",
+    "language": "hi"
+  },
+  {
+    "text": "मेनू में क्या अच्छा है आज",
+    "intent": "view_menu",
+    "language": "hi"
+  },
+  {
+    "text": "पांच दिन का लंच मेनू दिखाएं",
+    "intent": "view_menu",
+    "language": "hi"
+  },
+  {
+    "text": "इस सप्ताह के मील प्लान में क्या डिश हैं",
+    "intent": "view_menu",
+    "language": "hi"
+  },
+  {
+    "text": "कैंपस किचन का मेनू दिखाओ",
+    "intent": "view_menu",
+    "language": "hi"
+  },
+  {
+    "text": "हफ्ते भर का डब्बा मेनू बताओ",
+    "intent": "view_menu",
+    "language": "hi"
+  },
+  {
+    "text": "इस हफ्ते लंच में क्या मिलेगा",
+    "intent": "view_menu",
+    "language": "hi"
+  },
+  {
+    "text": "टिफिन शेड्यूल मेनू खोलो",
+    "intent": "view_menu",
+    "language": "hi"
+  },
+  {
+    "text": "शुक्रवार और सोमवार का मेनू दिखाओ",
+    "intent": "view_menu",
+    "language": "hi"
+  },
+  {
+    "text": "इस सप्ताह का खाना लिस्ट दिखाओ",
+    "intent": "view_menu",
+    "language": "hi"
+  },
+  {
+    "text": "या आठवड्याचा मेनू दाखवा",
+    "intent": "view_menu",
+    "language": "mr"
+  },
+  {
+    "text": "डबा मेनूमध्ये काय काय आहे",
+    "intent": "view_menu",
+    "language": "mr"
+  },
+  {
+    "text": "साप्ताहिक टिफिन मेनू दाखवा",
+    "intent": "view_menu",
+    "language": "mr"
+  },
+  {
+    "text": "मेनूमध्ये आज काय चांगलं आहे",
+    "intent": "view_menu",
+    "language": "mr"
+  },
+  {
+    "text": "पाच दिवसांचा लंच मेनू दाखवा",
+    "intent": "view_menu",
+    "language": "mr"
+  },
+  {
+    "text": "या आठवड्याच्या मील प्लॅनमध्ये काय पदार्थ आहेत",
+    "intent": "view_menu",
+    "language": "mr"
+  },
+  {
+    "text": "कॅम्पस किचनचा मेनू दाखवा",
+    "intent": "view_menu",
+    "language": "mr"
+  },
+  {
+    "text": "आठवड्याचा डबा मेनू सांगा",
+    "intent": "view_menu",
+    "language": "mr"
+  },
+  {
+    "text": "या आठवड्यात दुपारच्या जेवणात काय आहे",
+    "intent": "view_menu",
+    "language": "mr"
+  },
+  {
+    "text": "टिफिन वेळापत्रक मेनू उघडा",
+    "intent": "view_menu",
+    "language": "mr"
+  },
+  {
+    "text": "शुक्रवार आणि सोमवारचा मेनू दाखवा",
+    "intent": "view_menu",
+    "language": "mr"
+  },
+  {
+    "text": "या आठवड्याची डबा यादी दाखवा",
+    "intent": "view_menu",
+    "language": "mr"
+  },
+  {
+    "text": "is hafte ka menu dikhao",
+    "intent": "view_menu",
+    "language": "hinglish"
+  },
+  {
+    "text": "weekly menu dikhao",
+    "intent": "view_menu",
+    "language": "hinglish"
+  },
+  {
+    "text": "dabba menu me kya kya hai",
+    "intent": "view_menu",
+    "language": "hinglish"
+  },
+  {
+    "text": "kya acha hai menu me",
+    "intent": "view_menu",
+    "language": "hinglish"
+  },
+  {
+    "text": "5 day lunch menu dikhao",
+    "intent": "view_menu",
+    "language": "hinglish"
+  },
+  {
+    "text": "campus kitchen ka menu batao",
+    "intent": "view_menu",
+    "language": "hinglish"
+  },
+  {
+    "text": "tiffin menu list dikhao",
+    "intent": "view_menu",
+    "language": "hinglish"
+  },
+  {
+    "text": "is week lunch me kya milega",
+    "intent": "view_menu",
+    "language": "hinglish"
+  },
+  {
+    "text": "mon to fri menu dikha do",
+    "intent": "view_menu",
+    "language": "hinglish"
+  },
+  {
+    "text": "aaj aur kal ka dabba menu kya hai",
+    "intent": "view_menu",
+    "language": "hinglish"
+  },
+  {
+    "text": "weekly meal schedule dikhao",
+    "intent": "view_menu",
+    "language": "hinglish"
+  },
+  {
+    "text": "menu browse karna hai dabba ka",
+    "intent": "view_menu",
+    "language": "hinglish"
+  },
+  {
+    "text": "ya aathavdyacha menu dakhva",
+    "intent": "view_menu",
+    "language": "marathlish"
+  },
+  {
+    "text": "weekly menu dakhva",
+    "intent": "view_menu",
+    "language": "marathlish"
+  },
+  {
+    "text": "dabba menu madhe kay kay aahe",
+    "intent": "view_menu",
+    "language": "marathlish"
+  },
+  {
+    "text": "menu madhe kay changla aahe",
+    "intent": "view_menu",
+    "language": "marathlish"
+  },
+  {
+    "text": "5 day lunch menu dakhva",
+    "intent": "view_menu",
+    "language": "marathlish"
+  },
+  {
+    "text": "campus kitchen cha menu sanga",
+    "intent": "view_menu",
+    "language": "marathlish"
+  },
+  {
+    "text": "tiffin menu list dakhva",
+    "intent": "view_menu",
+    "language": "marathlish"
+  },
+  {
+    "text": "ya week lunch madhe kay aahe",
+    "intent": "view_menu",
+    "language": "marathlish"
+  },
+  {
+    "text": "mon to fri menu dakhav re",
+    "intent": "view_menu",
+    "language": "marathlish"
+  },
+  {
+    "text": "aaj ani udya cha dabba menu kay",
+    "intent": "view_menu",
+    "language": "marathlish"
+  },
+  {
+    "text": "weekly meal schedule dakhva",
+    "intent": "view_menu",
+    "language": "marathlish"
+  },
+  {
+    "text": "dabba menu baghaycha aahe",
+    "intent": "view_menu",
+    "language": "marathlish"
+  },
+  {
+    "text": "vote for rajma on friday",
+    "intent": "vote_menu",
+    "language": "en"
+  },
+  {
+    "text": "cast my vote for paneer bhurji",
+    "intent": "vote_menu",
+    "language": "en"
+  },
+  {
+    "text": "I vote for chole bhature on wednesday",
+    "intent": "vote_menu",
+    "language": "en"
+  },
+  {
+    "text": "upvote dal makhani for thursday",
+    "intent": "vote_menu",
+    "language": "en"
+  },
+  {
+    "text": "vote rajma chawal for friday lunch",
+    "intent": "vote_menu",
+    "language": "en"
+  },
+  {
+    "text": "submit my menu vote for aloo paratha",
+    "intent": "vote_menu",
+    "language": "en"
+  },
+  {
+    "text": "put my vote on kadai paneer",
+    "intent": "vote_menu",
+    "language": "en"
+  },
+  {
+    "text": "vote for masala bhindi on tuesday",
+    "intent": "vote_menu",
+    "language": "en"
+  },
+  {
+    "text": "I want to vote for veg pulao",
+    "intent": "vote_menu",
+    "language": "en"
+  },
+  {
+    "text": "count my vote for palak paneer on monday",
+    "intent": "vote_menu",
+    "language": "en"
+  },
+  {
+    "text": "vote paneer tikka masala this week",
+    "intent": "vote_menu",
+    "language": "en"
+  },
+  {
+    "text": "pick rajma chawal in the menu poll",
+    "intent": "vote_menu",
+    "language": "en"
+  },
+  {
+    "text": "शुक्रवार के लिए राजमा को वोट दो",
+    "intent": "vote_menu",
+    "language": "hi"
+  },
+  {
+    "text": "पनीर भुर्जी के लिए मेरा वोट डालो",
+    "intent": "vote_menu",
+    "language": "hi"
+  },
+  {
+    "text": "बुधवार को छोले भटूरे को वोट दो",
+    "intent": "vote_menu",
+    "language": "hi"
+  },
+  {
+    "text": "गुरुवार के लिए दाल मखनी को वोट करो",
+    "intent": "vote_menu",
+    "language": "hi"
+  },
+  {
+    "text": "फ्राइडे लंच में राजमा चावल को वोट दो",
+    "intent": "vote_menu",
+    "language": "hi"
+  },
+  {
+    "text": "आलू पराठा के लिए मेरा मेनू वोट दर्ज करो",
+    "intent": "vote_menu",
+    "language": "hi"
+  },
+  {
+    "text": "कढ़ाई पनीर को वोट दीजिए",
+    "intent": "vote_menu",
+    "language": "hi"
+  },
+  {
+    "text": "मंगलवार के लिए मसाला भिंडी को वोट दो",
+    "intent": "vote_menu",
+    "language": "hi"
+  },
+  {
+    "text": "मैं वेज पुलाव को वोट देना चाहता हूँ",
+    "intent": "vote_menu",
+    "language": "hi"
+  },
+  {
+    "text": "सोमवार को पालक पनीर के लिए वोट करो",
+    "intent": "vote_menu",
+    "language": "hi"
+  },
+  {
+    "text": "इस हफ्ते पनीर टिक्का को वोट दो",
+    "intent": "vote_menu",
+    "language": "hi"
+  },
+  {
+    "text": "मेनू पोल में राजमा चावल चुनता हूँ",
+    "intent": "vote_menu",
+    "language": "hi"
+  },
+  {
+    "text": "शुक्रवारी राजमा वोट",
+    "intent": "vote_menu",
+    "language": "mr"
+  },
+  {
+    "text": "पनीर भुर्जीसाठी माझा मत नोंदवा",
+    "intent": "vote_menu",
+    "language": "mr"
+  },
+  {
+    "text": "बुधवारसाठी छोले भटुरेला मत द्या",
+    "intent": "vote_menu",
+    "language": "mr"
+  },
+  {
+    "text": "गुरुवारी दाल मखनीला मत द्या",
+    "intent": "vote_menu",
+    "language": "mr"
+  },
+  {
+    "text": "शुक्रवारच्या लंचसाठी राजमा भाताला मत द्या",
+    "intent": "vote_menu",
+    "language": "mr"
+  },
+  {
+    "text": "आलू पराठ्यासाठी माझा मेनू मत टाका",
+    "intent": "vote_menu",
+    "language": "mr"
+  },
+  {
+    "text": "कढई पनीरला मत नोंदवा",
+    "intent": "vote_menu",
+    "language": "mr"
+  },
+  {
+    "text": "मंगळवारसाठी मसाला भेंडीला मत द्या",
+    "intent": "vote_menu",
+    "language": "mr"
+  },
+  {
+    "text": "मला व्हेज पुलावला मत द्यायचे आहे",
+    "intent": "vote_menu",
+    "language": "mr"
+  },
+  {
+    "text": "सोमवारी पालक पनीरसाठी मत द्या",
+    "intent": "vote_menu",
+    "language": "mr"
+  },
+  {
+    "text": "या आठवड्यात पनीर टिक्काला मत द्या",
+    "intent": "vote_menu",
+    "language": "mr"
+  },
+  {
+    "text": "मेनू पोलमध्ये राजमा भात निवडा",
+    "intent": "vote_menu",
+    "language": "mr"
+  },
+  {
+    "text": "friday ke liye rajma ko vote do",
+    "intent": "vote_menu",
+    "language": "hinglish"
+  },
+  {
+    "text": "paneer bhurji ko vote karna hai",
+    "intent": "vote_menu",
+    "language": "hinglish"
+  },
+  {
+    "text": "wednesday ke liye chole bhature vote kar do",
+    "intent": "vote_menu",
+    "language": "hinglish"
+  },
+  {
+    "text": "thursday ko dal makhani pe vote daalo",
+    "intent": "vote_menu",
+    "language": "hinglish"
+  },
+  {
+    "text": "rajma chawal ke liye mera vote",
+    "intent": "vote_menu",
+    "language": "hinglish"
+  },
+  {
+    "text": "aloo paratha ko vote karo menu me",
+    "intent": "vote_menu",
+    "language": "hinglish"
+  },
+  {
+    "text": "kadai paneer pe vote lagao",
+    "intent": "vote_menu",
+    "language": "hinglish"
+  },
+  {
+    "text": "tuesday ke liye bhindi vote kar",
+    "intent": "vote_menu",
+    "language": "hinglish"
+  },
+  {
+    "text": "veg pulao ko vote dena hai",
+    "intent": "vote_menu",
+    "language": "hinglish"
+  },
+  {
+    "text": "monday ko palak paneer vote karo",
+    "intent": "vote_menu",
+    "language": "hinglish"
+  },
+  {
+    "text": "menu poll me rajma ko vote kar do",
+    "intent": "vote_menu",
+    "language": "hinglish"
+  },
+  {
+    "text": "friday menu me rajma chawal vote",
+    "intent": "vote_menu",
+    "language": "hinglish"
+  },
+  {
+    "text": "friday sathi rajma la vote dya",
+    "intent": "vote_menu",
+    "language": "marathlish"
+  },
+  {
+    "text": "paneer bhurji la vote karaycha aahe",
+    "intent": "vote_menu",
+    "language": "marathlish"
+  },
+  {
+    "text": "wednesday la chole bhature vote kar",
+    "intent": "vote_menu",
+    "language": "marathlish"
+  },
+  {
+    "text": "thursday sathi dal makhani la vote tak",
+    "intent": "vote_menu",
+    "language": "marathlish"
+  },
+  {
+    "text": "rajma chawal sathi majha vote",
+    "intent": "vote_menu",
+    "language": "marathlish"
+  },
+  {
+    "text": "aloo paratha la vote kar menu madhe",
+    "intent": "vote_menu",
+    "language": "marathlish"
+  },
+  {
+    "text": "kadai paneer var vote lav",
+    "intent": "vote_menu",
+    "language": "marathlish"
+  },
+  {
+    "text": "tuesday sathi bhindi vote kar",
+    "intent": "vote_menu",
+    "language": "marathlish"
+  },
+  {
+    "text": "veg pulao la vote dyaycha aahe",
+    "intent": "vote_menu",
+    "language": "marathlish"
+  },
+  {
+    "text": "monday la palak paneer vote kar",
+    "intent": "vote_menu",
+    "language": "marathlish"
+  },
+  {
+    "text": "menu poll madhe rajma vote kar",
+    "intent": "vote_menu",
+    "language": "marathlish"
+  },
+  {
+    "text": "shukravari rajma chawal la vote",
+    "intent": "vote_menu",
+    "language": "marathlish"
+  },
+  {
+    "text": "drop at hostel gate 2",
+    "intent": "set_drop_point",
+    "language": "en"
+  },
+  {
+    "text": "set my campus drop point to library block",
+    "intent": "set_drop_point",
+    "language": "en"
+  },
+  {
+    "text": "deliver my dabba at main canteen",
+    "intent": "set_drop_point",
+    "language": "en"
+  },
+  {
+    "text": "select hostel gate 1 as drop point",
+    "intent": "set_drop_point",
+    "language": "en"
+  },
+  {
+    "text": "use academic block B for dabba drop",
+    "intent": "set_drop_point",
+    "language": "en"
+  },
+  {
+    "text": "change campus drop point to sports complex",
+    "intent": "set_drop_point",
+    "language": "en"
+  },
+  {
+    "text": "drop my lunch at mess road",
+    "intent": "set_drop_point",
+    "language": "en"
+  },
+  {
+    "text": "pick hostel gate 2 for tiffin pickup",
+    "intent": "set_drop_point",
+    "language": "en"
+  },
+  {
+    "text": "set drop location to lecture hall complex",
+    "intent": "set_drop_point",
+    "language": "en"
+  },
+  {
+    "text": "deliver tiffin at girls hostel gate",
+    "intent": "set_drop_point",
+    "language": "en"
+  },
+  {
+    "text": "switch my dabba drop point to hostel gate 2",
+    "intent": "set_drop_point",
+    "language": "en"
+  },
+  {
+    "text": "keep my campus drop at library plaza",
+    "intent": "set_drop_point",
+    "language": "en"
+  },
+  {
+    "text": "हॉस्टल गेट 2 पर ड्रॉप करो",
+    "intent": "set_drop_point",
+    "language": "hi"
+  },
+  {
+    "text": "मेरा कैंपस ड्रॉप पॉइंट लाइब्रेरी ब्लॉक सेट करो",
+    "intent": "set_drop_point",
+    "language": "hi"
+  },
+  {
+    "text": "मेरा डब्बा मेन कैंटीन पर डिलीवर करो",
+    "intent": "set_drop_point",
+    "language": "hi"
+  },
+  {
+    "text": "हॉस्टल गेट 1 को ड्रॉप पॉइंट चुनो",
+    "intent": "set_drop_point",
+    "language": "hi"
+  },
+  {
+    "text": "डब्बा ड्रॉप के लिए एकेडमिक ब्लॉक बी रखो",
+    "intent": "set_drop_point",
+    "language": "hi"
+  },
+  {
+    "text": "कैंपस ड्रॉप पॉइंट स्पोर्ट्स कॉम्प्लेक्स करो",
+    "intent": "set_drop_point",
+    "language": "hi"
+  },
+  {
+    "text": "मेरा लंच मेस रोड पर ड्रॉप करो",
+    "intent": "set_drop_point",
+    "language": "hi"
+  },
+  {
+    "text": "टिफिन पिकअप के लिए हॉस्टल गेट 2 चुनो",
+    "intent": "set_drop_point",
+    "language": "hi"
+  },
+  {
+    "text": "लेक्चर हॉल कॉम्प्लेक्स को ड्रॉप लोकेशन सेट करो",
+    "intent": "set_drop_point",
+    "language": "hi"
+  },
+  {
+    "text": "गर्ल्स हॉस्टल गेट पर टिफिन भेजो",
+    "intent": "set_drop_point",
+    "language": "hi"
+  },
+  {
+    "text": "डब्बा ड्रॉप पॉइंट बदलकर हॉस्टल गेट 2 करो",
+    "intent": "set_drop_point",
+    "language": "hi"
+  },
+  {
+    "text": "लाइब्रेरी प्लाजा पर कैंपस ड्रॉप रखो",
+    "intent": "set_drop_point",
+    "language": "hi"
+  },
+  {
+    "text": "हॉस्टेल गेट २ वर टाका",
+    "intent": "set_drop_point",
+    "language": "mr"
+  },
+  {
+    "text": "माझा कॅम्पस ड्रॉप पॉईंट लायब्ररी ब्लॉक सेट करा",
+    "intent": "set_drop_point",
+    "language": "mr"
+  },
+  {
+    "text": "माझा डबा मेन कॅन्टीनला ड्रॉप करा",
+    "intent": "set_drop_point",
+    "language": "mr"
+  },
+  {
+    "text": "हॉस्टेल गेट १ हा ड्रॉप पॉईंट निवडा",
+    "intent": "set_drop_point",
+    "language": "mr"
+  },
+  {
+    "text": "डबा ड्रॉपसाठी अकॅडेमिक ब्लॉक बी ठेवा",
+    "intent": "set_drop_point",
+    "language": "mr"
+  },
+  {
+    "text": "कॅम्पस ड्रॉप पॉईंट स्पोर्ट्स कॉम्प्लेक्स करा",
+    "intent": "set_drop_point",
+    "language": "mr"
+  },
+  {
+    "text": "माझा लंच मेस रोडवर ड्रॉप करा",
+    "intent": "set_drop_point",
+    "language": "mr"
+  },
+  {
+    "text": "टिफिन पिकअपसाठी हॉस्टेल गेट २ निवडा",
+    "intent": "set_drop_point",
+    "language": "mr"
+  },
+  {
+    "text": "लेक्चर हॉल कॉम्प्लेक्स ड्रॉप लोकेशन सेट करा",
+    "intent": "set_drop_point",
+    "language": "mr"
+  },
+  {
+    "text": "मुलींच्या हॉस्टेल गेटवर टिफिन पाठवा",
+    "intent": "set_drop_point",
+    "language": "mr"
+  },
+  {
+    "text": "डबा ड्रॉप पॉईंट हॉस्टेल गेट २ वर बदला",
+    "intent": "set_drop_point",
+    "language": "mr"
+  },
+  {
+    "text": "लायब्ररी प्लाझावर कॅम्पस ड्रॉप ठेवा",
+    "intent": "set_drop_point",
+    "language": "mr"
+  },
+  {
+    "text": "hostel gate 2 pe drop karo",
+    "intent": "set_drop_point",
+    "language": "hinglish"
+  },
+  {
+    "text": "drop point library block set kar do",
+    "intent": "set_drop_point",
+    "language": "hinglish"
+  },
+  {
+    "text": "dabba main canteen pe drop kar",
+    "intent": "set_drop_point",
+    "language": "hinglish"
+  },
+  {
+    "text": "hostel gate 1 select karo drop point",
+    "intent": "set_drop_point",
+    "language": "hinglish"
+  },
+  {
+    "text": "academic block b pe dabba chahiye",
+    "intent": "set_drop_point",
+    "language": "hinglish"
+  },
+  {
+    "text": "campus drop point sports complex karo",
+    "intent": "set_drop_point",
+    "language": "hinglish"
+  },
+  {
+    "text": "mess road pe tiffin drop kar do",
+    "intent": "set_drop_point",
+    "language": "hinglish"
+  },
+  {
+    "text": "hostel gate 2 choose karo pickup ke liye",
+    "intent": "set_drop_point",
+    "language": "hinglish"
+  },
+  {
+    "text": "lecture hall pe drop location rakho",
+    "intent": "set_drop_point",
+    "language": "hinglish"
+  },
+  {
+    "text": "girls hostel gate pe dabba bhejo",
+    "intent": "set_drop_point",
+    "language": "hinglish"
+  },
+  {
+    "text": "dabba drop point hostel gate 2 kar do",
+    "intent": "set_drop_point",
+    "language": "hinglish"
+  },
+  {
+    "text": "library plaza pe drop karna hai",
+    "intent": "set_drop_point",
+    "language": "hinglish"
+  },
+  {
+    "text": "hostel gate 2 var drop kar",
+    "intent": "set_drop_point",
+    "language": "marathlish"
+  },
+  {
+    "text": "drop point library block set kar",
+    "intent": "set_drop_point",
+    "language": "marathlish"
+  },
+  {
+    "text": "dabba main canteen la drop kar",
+    "intent": "set_drop_point",
+    "language": "marathlish"
+  },
+  {
+    "text": "hostel gate 1 select kar drop point",
+    "intent": "set_drop_point",
+    "language": "marathlish"
+  },
+  {
+    "text": "academic block b var dabba hava",
+    "intent": "set_drop_point",
+    "language": "marathlish"
+  },
+  {
+    "text": "campus drop point sports complex kar",
+    "intent": "set_drop_point",
+    "language": "marathlish"
+  },
+  {
+    "text": "mess road var tiffin drop kar",
+    "intent": "set_drop_point",
+    "language": "marathlish"
+  },
+  {
+    "text": "hostel gate 2 nivad pickup sathi",
+    "intent": "set_drop_point",
+    "language": "marathlish"
+  },
+  {
+    "text": "lecture hall var drop location thev",
+    "intent": "set_drop_point",
+    "language": "marathlish"
+  },
+  {
+    "text": "girls hostel gate var dabba pathav",
+    "intent": "set_drop_point",
+    "language": "marathlish"
+  },
+  {
+    "text": "dabba drop point hostel gate 2 kar",
+    "intent": "set_drop_point",
+    "language": "marathlish"
+  },
+  {
+    "text": "library plaza var drop karaycha aahe",
+    "intent": "set_drop_point",
+    "language": "marathlish"
+  },
+  {
+    "text": "join squad with code ABC123",
+    "intent": "join_squad",
+    "language": "en"
+  },
+  {
+    "text": "enter dabba squad using code XYZ789",
+    "intent": "join_squad",
+    "language": "en"
+  },
+  {
+    "text": "add me to friend's squad QWE456",
+    "intent": "join_squad",
+    "language": "en"
+  },
+  {
+    "text": "join my hostel dabba group code MNP234",
+    "intent": "join_squad",
+    "language": "en"
+  },
+  {
+    "text": "use invite code RST890 to join squad",
+    "intent": "join_squad",
+    "language": "en"
+  },
+  {
+    "text": "connect me to squad code JKL567",
+    "intent": "join_squad",
+    "language": "en"
+  },
+  {
+    "text": "I have a squad invite code ABC123",
+    "intent": "join_squad",
+    "language": "en"
+  },
+  {
+    "text": "join campus squad with code DEF456",
+    "intent": "join_squad",
+    "language": "en"
+  },
+  {
+    "text": "redeem squad code GHI789",
+    "intent": "join_squad",
+    "language": "en"
+  },
+  {
+    "text": "link my dabba to squad code UVW123",
+    "intent": "join_squad",
+    "language": "en"
+  },
+  {
+    "text": "join squad ABC123",
+    "intent": "join_squad",
+    "language": "en"
+  },
+  {
+    "text": "apply squad invite code ZXC321",
+    "intent": "join_squad",
+    "language": "en"
+  },
+  {
+    "text": "कोड ABC123 से स्क्वाड जॉइन करो",
+    "intent": "join_squad",
+    "language": "hi"
+  },
+  {
+    "text": "XYZ789 कोड डालकर डब्बा स्क्वाड में जोड़ो",
+    "intent": "join_squad",
+    "language": "hi"
+  },
+  {
+    "text": "दोस्त के स्क्वाड QWE456 में शामिल करो",
+    "intent": "join_squad",
+    "language": "hi"
+  },
+  {
+    "text": "हॉस्टल डब्बा ग्रुप कोड MNP234 जॉइन करो",
+    "intent": "join_squad",
+    "language": "hi"
+  },
+  {
+    "text": "इनवाइट कोड RST890 से स्क्वाड जॉइन करें",
+    "intent": "join_squad",
+    "language": "hi"
+  },
+  {
+    "text": "मुझे स्क्वाड कोड JKL567 से जोड़ो",
+    "intent": "join_squad",
+    "language": "hi"
+  },
+  {
+    "text": "मेरे पास स्क्वाड कोड ABC123 है",
+    "intent": "join_squad",
+    "language": "hi"
+  },
+  {
+    "text": "कैंपस स्क्वाड कोड DEF456 से जॉइन करो",
+    "intent": "join_squad",
+    "language": "hi"
+  },
+  {
+    "text": "स्क्वाड कोड GHI789 लगाओ",
+    "intent": "join_squad",
+    "language": "hi"
+  },
+  {
+    "text": "मेरा डब्बा स्क्वाड UVW123 से लिंक करो",
+    "intent": "join_squad",
+    "language": "hi"
+  },
+  {
+    "text": "स्क्वाड ABC123 जॉइन करना है",
+    "intent": "join_squad",
+    "language": "hi"
+  },
+  {
+    "text": "स्क्वाड इनवाइट कोड ZXC321 इस्तेमाल करो",
+    "intent": "join_squad",
+    "language": "hi"
+  },
+  {
+    "text": "स्क्वाड जॉईन कोड ABC123",
+    "intent": "join_squad",
+    "language": "mr"
+  },
+  {
+    "text": "XYZ789 कोड वापरून डबा स्क्वाडमध्ये सामील व्हा",
+    "intent": "join_squad",
+    "language": "mr"
+  },
+  {
+    "text": "मित्राच्या स्क्वाड QWE456 मध्ये जोडा",
+    "intent": "join_squad",
+    "language": "mr"
+  },
+  {
+    "text": "हॉस्टेल डबा ग्रुप कोड MNP234 जॉईन करा",
+    "intent": "join_squad",
+    "language": "mr"
+  },
+  {
+    "text": "इन्व्हाईट कोड RST890 ने स्क्वाड जॉईन करा",
+    "intent": "join_squad",
+    "language": "mr"
+  },
+  {
+    "text": "मला स्क्वाड कोड JKL567 ला जोडा",
+    "intent": "join_squad",
+    "language": "mr"
+  },
+  {
+    "text": "माझ्याकडे स्क्वाड कोड ABC123 आहे",
+    "intent": "join_squad",
+    "language": "mr"
+  },
+  {
+    "text": "कॅम्पस स्क्वाड कोड DEF456 जॉईन करा",
+    "intent": "join_squad",
+    "language": "mr"
+  },
+  {
+    "text": "स्क्वाड कोड GHI789 वापरा",
+    "intent": "join_squad",
+    "language": "mr"
+  },
+  {
+    "text": "माझा डबा स्क्वाड UVW123 शी लिंक करा",
+    "intent": "join_squad",
+    "language": "mr"
+  },
+  {
+    "text": "स्क्वाड ABC123 जॉईन करायचे आहे",
+    "intent": "join_squad",
+    "language": "mr"
+  },
+  {
+    "text": "स्क्वाड इन्व्हाईट कोड ZXC321 टाका",
+    "intent": "join_squad",
+    "language": "mr"
+  },
+  {
+    "text": "squad join karna hai code ABC123",
+    "intent": "join_squad",
+    "language": "hinglish"
+  },
+  {
+    "text": "code XYZ789 se dabba squad join kar do",
+    "intent": "join_squad",
+    "language": "hinglish"
+  },
+  {
+    "text": "friend ke squad QWE456 me add kar",
+    "intent": "join_squad",
+    "language": "hinglish"
+  },
+  {
+    "text": "hostel squad code MNP234 join karo",
+    "intent": "join_squad",
+    "language": "hinglish"
+  },
+  {
+    "text": "invite code RST890 se squad me jodo",
+    "intent": "join_squad",
+    "language": "hinglish"
+  },
+  {
+    "text": "squad code JKL567 connect kar do",
+    "intent": "join_squad",
+    "language": "hinglish"
+  },
+  {
+    "text": "mere paas squad code ABC123 hai",
+    "intent": "join_squad",
+    "language": "hinglish"
+  },
+  {
+    "text": "campus squad join kar code DEF456",
+    "intent": "join_squad",
+    "language": "hinglish"
+  },
+  {
+    "text": "squad code GHI789 apply karo",
+    "intent": "join_squad",
+    "language": "hinglish"
+  },
+  {
+    "text": "dabba squad UVW123 join kar",
+    "intent": "join_squad",
+    "language": "hinglish"
+  },
+  {
+    "text": "squad join ABC123",
+    "intent": "join_squad",
+    "language": "hinglish"
+  },
+  {
+    "text": "invite code ZXC321 dal ke squad join",
+    "intent": "join_squad",
+    "language": "hinglish"
+  },
+  {
+    "text": "squad join karaycha aahe code ABC123",
+    "intent": "join_squad",
+    "language": "marathlish"
+  },
+  {
+    "text": "code XYZ789 ne dabba squad join kar",
+    "intent": "join_squad",
+    "language": "marathlish"
+  },
+  {
+    "text": "mitrachya squad QWE456 madhe add kar",
+    "intent": "join_squad",
+    "language": "marathlish"
+  },
+  {
+    "text": "hostel squad code MNP234 join kar",
+    "intent": "join_squad",
+    "language": "marathlish"
+  },
+  {
+    "text": "invite code RST890 ne squad madhe jod",
+    "intent": "join_squad",
+    "language": "marathlish"
+  },
+  {
+    "text": "squad code JKL567 connect kar",
+    "intent": "join_squad",
+    "language": "marathlish"
+  },
+  {
+    "text": "majhyakade squad code ABC123 aahe",
+    "intent": "join_squad",
+    "language": "marathlish"
+  },
+  {
+    "text": "squad code GHI789 vapar",
+    "intent": "join_squad",
+    "language": "marathlish"
+  },
+  {
+    "text": "squad join ABC123 kar",
+    "intent": "join_squad",
+    "language": "marathlish"
+  },
+  {
+    "text": "invite code ZXC321 takun squad join",
+    "intent": "join_squad",
+    "language": "marathlish"
+  }
 ]

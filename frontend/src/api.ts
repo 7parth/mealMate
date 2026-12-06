@@ -1,6 +1,10 @@
 import type {
   AppLanguage,
   ChatResponse,
+  DabbaDropPoint,
+  DabbaPlan,
+  DabbaSquad,
+  DabbaSubscription,
   HealthResponse,
   SessionResponse,
   SwiggyMcpAddressesResponse,
@@ -176,4 +180,130 @@ export function getSwiggyMcpCart(addressId: string): Promise<SwiggyMcpCartRespon
 
 export function flushSwiggyMcpCart(): Promise<unknown> {
   return requestJson('/swiggy-mcp/cart/flush', { method: 'POST' });
+}
+
+// ── Campus Dabba endpoints (demo-only) ────────────────────────────────────────
+
+export function getDabbaAvailability(): Promise<{ demo: boolean; live_mcp: boolean }> {
+  return requestJson('/dabba/availability');
+}
+
+export function getDabbaPlans(campusZone?: string): Promise<{ plans: DabbaPlan[] }> {
+  const qs = campusZone ? `?campus_zone=${encodeURIComponent(campusZone)}` : '';
+  return requestJson(`/dabba/plans${qs}`);
+}
+
+export function subscribeDabba(params: {
+  session_id: string;
+  plan_id: string;
+  drop_point_id: string;
+}): Promise<{
+  subscription_id: string;
+  plan: DabbaPlan;
+  drop_point: DabbaDropPoint;
+  meals_remaining: number;
+  total_paise: number;
+  all_inclusive: boolean;
+  included_components?: DabbaPlan['included_components'];
+}> {
+  return requestJson('/dabba/subscribe', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+}
+
+export function getDabbaSubscription(
+  sessionId: string
+): Promise<{ subscription: DabbaSubscription | null }> {
+  return requestJson(`/dabba/subscription?session_id=${encodeURIComponent(sessionId)}`);
+}
+
+export function pauseDabbaSubscription(
+  sessionId: string
+): Promise<{ subscription_id: string; status: string; meals_remaining: number }> {
+  return requestJson('/dabba/subscription/pause', {
+    method: 'POST',
+    body: JSON.stringify({ session_id: sessionId }),
+  });
+}
+
+export function getDabbaCredits(
+  sessionId: string
+): Promise<{ session_id: string; balance_paise: number; meals_remaining: number }> {
+  return requestJson(`/dabba/credits?session_id=${encodeURIComponent(sessionId)}`);
+}
+
+export function topupDabbaCredits(
+  sessionId: string,
+  amountPaise: number
+): Promise<{ session_id: string; balance_paise: number; meals_remaining: number }> {
+  return requestJson('/dabba/credits/topup', {
+    method: 'POST',
+    body: JSON.stringify({ session_id: sessionId, amount_paise: amountPaise }),
+  });
+}
+
+export function getDabbaMenu(
+  planId: string,
+  weekStart?: string
+): Promise<{
+  plan_id: string;
+  week_start: string;
+  menu: Record<string, string[]>;
+  tallies: Record<string, number>;
+}> {
+  const qs = weekStart
+    ? `?plan_id=${encodeURIComponent(planId)}&week_start=${encodeURIComponent(weekStart)}`
+    : `?plan_id=${encodeURIComponent(planId)}`;
+  return requestJson(`/dabba/menu${qs}`);
+}
+
+export function voteDabbaMenu(params: {
+  session_id: string;
+  plan_id: string;
+  item_key: string;
+  week_start?: string;
+}): Promise<{ plan_id: string; week_start: string; item_key: string; tallies: Record<string, number> }> {
+  return requestJson('/dabba/vote', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+}
+
+export function getDabbaDropPoints(
+  campusZone?: string
+): Promise<{ drop_points: DabbaDropPoint[] }> {
+  const qs = campusZone ? `?campus_zone=${encodeURIComponent(campusZone)}` : '';
+  return requestJson(`/dabba/drop-points${qs}`);
+}
+
+export function selectDabbaDropPoint(
+  sessionId: string,
+  dropPointId: string
+): Promise<{ session_id: string; drop_point: DabbaDropPoint }> {
+  return requestJson('/dabba/drop-point/select', {
+    method: 'POST',
+    body: JSON.stringify({ session_id: sessionId, drop_point_id: dropPointId }),
+  });
+}
+
+export function createDabbaSquad(
+  sessionId: string,
+  dropPointId: string
+): Promise<DabbaSquad> {
+  return requestJson('/dabba/squad/create', {
+    method: 'POST',
+    body: JSON.stringify({ session_id: sessionId, drop_point_id: dropPointId }),
+  });
+}
+
+export function joinDabbaSquad(sessionId: string, inviteCode: string): Promise<DabbaSquad> {
+  return requestJson('/dabba/squad/join', {
+    method: 'POST',
+    body: JSON.stringify({ session_id: sessionId, invite_code: inviteCode }),
+  });
+}
+
+export function getDabbaSquad(sessionId: string): Promise<{ squad: DabbaSquad | null }> {
+  return requestJson(`/dabba/squad?session_id=${encodeURIComponent(sessionId)}`);
 }

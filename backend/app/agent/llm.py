@@ -65,6 +65,9 @@ class IntentResult:
     vague_suggestion: Optional[str] = None   # disambiguation prompt for vague queries
     remove_dish: Optional[str] = None        # dish to remove ("forget the roti")
     delta_quantity: Optional[int] = None     # relative qty change (+1 for "one more", -1 for "remove one")
+    invite_code: Optional[str] = None        # 6-char Dabba squad invite code
+    drop_point_label: Optional[str] = None   # matched Dabba drop_points.label
+    vote_item_key: Optional[str] = None      # Dabba weekly menu item key to vote for
 
     # Group order: pre-parsed list of members (LLM only)
     group_members: list[dict] = field(default_factory=list)
@@ -1092,6 +1095,76 @@ def verbalize_search_reply(
     return fallback_text
 
 
+def extract_invite_code(text: str) -> Optional[str]:
+    """Extract an exact 6-character alphanumeric Dabba squad invite code, or None."""
+    if not text:
+        return None
+    m_after = re.search(r"(?:code|squad|group|कोड)\s*[:#-]?\s*([A-Za-z0-9]+)", text, re.IGNORECASE)
+    if m_after:
+        tok = m_after.group(1).strip()
+        return tok.upper() if len(tok) == 6 and tok.isalnum() else None
+    for tok in re.findall(r"\b[A-Za-z0-9]{6}\b", text):
+        if any(ch.isdigit() for ch in tok):
+            return tok.upper()
+    return None
+
+
+def match_drop_point(text: str, drop_points: list[dict]) -> Optional[dict]:
+    """Fuzzy-match a campus drop point by label in the user's zone (rejects free text)."""
+    if not text or not drop_points:
+        return None
+    q = _normalize_digits(text).strip().lower()
+    # 1. Exact or substring label match
+    for dp in drop_points:
+        lbl = (dp.get("label") or "").strip().lower()
+        if lbl and (lbl == q or lbl in q):
+            return dp
+    # 2. Fuzzy match on label tokens
+    best_dp = None
+    best_score = 0.0
+    for dp in drop_points:
+        lbl = (dp.get("label") or "").strip().lower()
+        if not lbl:
+            continue
+        score = fuzz.partial_ratio(lbl, q)
+        if score >= 80 and score > best_score:
+            best_score = score
+            best_dp = dp
+    return best_dp
+
+
+def extract_vote_item(text: str) -> Optional[str]:
+    """Extract a normalized menu item key from a vote_menu utterance."""
+    if not text:
+        return None
+    aliases = [
+        ("rajma chawal", "rajma_chawal"),
+        ("rajma", "rajma_chawal"),
+        ("राजमा", "rajma_chawal"),
+        ("paneer bhurji", "paneer_bhurji"),
+        ("पनीर भुर्जी", "paneer_bhurji"),
+        ("chole bhature", "chole_bhature"),
+        ("छोले भटूरे", "chole_bhature"),
+        ("dal makhani", "dal_makhani"),
+        ("दाल मखनी", "dal_makhani"),
+        ("aloo paratha", "aloo_paratha"),
+        ("आलू पराठा", "aloo_paratha"),
+        ("kadai paneer", "kadai_paneer"),
+        ("कढ़ाई पनीर", "kadai_paneer"),
+        ("palak paneer", "palak_paneer"),
+        ("पालक पनीर", "palak_paneer"),
+        ("veg pulao", "veg_pulao"),
+        ("पुलाव", "veg_pulao"),
+        ("dal rice", "dal_rice"),
+        ("दाल भात", "dal_rice"),
+    ]
+    low = text.lower()
+    for phrase, key in aliases:
+        if phrase in low or phrase in text:
+            return key
+    return None
+
+
 def extract_slots(
     user_query: str,
     intent: str,
@@ -1127,6 +1200,8 @@ def extract_slots(
         prefer_veg=veg,
         max_spice=spice,
         budget_rupees=budget,
+        invite_code=extract_invite_code(t) if intent == "join_squad" else None,
+        vote_item_key=extract_vote_item(t) if intent == "vote_menu" else None,
         is_confirmation=(intent == "confirm_order" or _is_confirm(t)),
         is_cancellation=(intent == "cancel" or _is_cancel(t)),
         allergy_mentioned=_flag(t, _ALLERGY_PATTERNS),

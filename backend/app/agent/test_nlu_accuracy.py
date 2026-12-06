@@ -144,8 +144,9 @@ def test_graph_three_tier_confidence_routing():
 
 def test_vector_store_fails_fast_without_neon_database_url():
     env = dict(os.environ)
-    env["NEON_DATABASE_URL"] = ""
     env["VECTOR_DATABASE_URL"] = ""
+    env["NEON_DATABASE_URL"] = ""
+    env["DATABASE_URL"] = ""
     proc = subprocess.run(
         [sys.executable, "-c", "import app.db.vector_store"],
         cwd=str(Path(__file__).resolve().parents[2]),
@@ -154,25 +155,41 @@ def test_vector_store_fails_fast_without_neon_database_url():
         text=True,
     )
     assert proc.returncode != 0
-    assert "NEON_DATABASE_URL is required" in proc.stderr
+    assert "DATABASE_URL is required" in proc.stderr
 
 
 def _has_vector_db_url() -> bool:
+    if (
+        os.environ.get("VECTOR_DATABASE_URL", "").strip()
+        or os.environ.get("NEON_DATABASE_URL", "").strip()
+        or os.environ.get("DATABASE_URL", "").strip()
+    ):
+        return True
+    from dotenv import load_dotenv
+
+    load_dotenv(Path(__file__).resolve().parents[3] / ".env")
     return bool(
-        os.environ.get("NEON_DATABASE_URL", "").strip()
-        or os.environ.get("VECTOR_DATABASE_URL", "").strip()
+        os.environ.get("VECTOR_DATABASE_URL", "").strip()
+        or os.environ.get("NEON_DATABASE_URL", "").strip()
+        or os.environ.get("DATABASE_URL", "").strip()
     )
 
 
-def test_single_query_latency():
+@pytest.fixture(scope="module")
+def router():
     if not _has_vector_db_url():
-        pytest.skip("NEON_DATABASE_URL is not set; skipping live Neon latency benchmark")
+        pytest.skip("DATABASE_URL is not set; skipping live DB accuracy gates")
 
-    import time
-    from app.db.vector_store import NeonVectorStore
+    from app.db.vector_store import NeonVectorStore, seed_exemplars
 
     store = NeonVectorStore()
-    router = SemanticRouter(store=store)
+    seed_exemplars(store=store)
+    return SemanticRouter(store=store)
+
+
+def test_single_query_latency(router):
+    import time
+
     # Warm up model + pool connection
     router.route("weekly dabba subscribe karna hai")
 
@@ -183,16 +200,7 @@ def test_single_query_latency():
     assert elapsed < 0.5, f"route() took {elapsed:.3f}s, exceeds 500ms budget"
 
 
-def test_nlu_accuracy_gate_against_neon():
-    if not _has_vector_db_url():
-        pytest.skip("NEON_DATABASE_URL is not set; skipping live Neon pgvector accuracy gate")
-
-    from app.db.vector_store import NeonVectorStore, seed_exemplars
-
-    store = NeonVectorStore()
-    seed_exemplars(store=store)
-    router = SemanticRouter(store=store)
-
+def test_nlu_accuracy_gate_against_neon(router):
     with open(EVAL_SET_PATH, "r", encoding="utf-8") as f:
         eval_items = json.load(f)
 
@@ -215,3 +223,48 @@ def test_nlu_accuracy_gate_against_neon():
     assert results["overall"] > 0.85, f"Overall accuracy too low: {results}"
     assert results["marathi"] > 0.75, f"Marathi accuracy too low: {results}"
     assert results["hinglish"] > 0.80, f"Hinglish accuracy too low: {results}"
+
+
+def test_dabba_accuracy_gate_against_neon(router):
+    dabba_intents = {
+        "subscribe_plan",
+        "check_credits",
+        "view_menu",
+        "vote_menu",
+        "set_drop_point",
+        "join_squad",
+    }
+    with open(EVAL_SET_PATH, "r", encoding="utf-8") as f:
+        eval_items = [e for e in json.load(f) if e["intent"] in dabba_intents]
+
+    totals_all = 0
+    correct_all = 0
+    per_intent_tot: dict[str, int] = defaultdict(int)
+    per_intent_ok: dict[str, int] = defaultdict(int)
+    per_intent_lang_tot: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    per_intent_lang_ok: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+
+    for item in eval_items:
+        pred = router.route(item["text"], k=5)["intent"]
+        exp = item["intent"]
+        lang = item["language"]
+        totals_all += 1
+        per_intent_tot[exp] += 1
+        per_intent_lang_tot[exp][lang] += 1
+        if pred == exp:
+            correct_all += 1
+            per_intent_ok[exp] += 1
+            per_intent_lang_ok[exp][lang] += 1
+
+    overall = correct_all / max(1, totals_all)
+    per_intent = {k: per_intent_ok[k] / max(1, per_intent_tot[k]) for k in dabba_intents}
+    per_intent_lang = {
+        k: {lg: per_intent_lang_ok[k][lg] / max(1, per_intent_lang_tot[k][lg]) for lg in per_intent_lang_tot[k]}
+        for k in dabba_intents
+    }
+    assert overall > 0.85, f"Overall Dabba accuracy too low: {overall:.3f}"
+    for dabba_intent in dabba_intents:
+        assert per_intent[dabba_intent] > 0.80, (
+            f"{dabba_intent} below 0.80: {per_intent[dabba_intent]:.3f} "
+            f"(per-language breakdown: {per_intent_lang[dabba_intent]})"
+        )

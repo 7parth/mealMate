@@ -17,7 +17,7 @@ from app.db.vector_store_base import VectorStoreBase
 
 logger = logging.getLogger(__name__)
 
-# Load .env if present; fail fast at import time if NEON_DATABASE_URL is missing.
+# Load .env if present; fail fast at import time if DATABASE_URL (or override) is missing.
 _here = Path(__file__).resolve()
 for _candidate in (
     _here.parents[3] / ".env",
@@ -28,17 +28,20 @@ for _candidate in (
         load_dotenv(_candidate)
         break
 
-def _resolve_neon_url() -> str:
+def _resolve_database_url() -> str:
     return (
-        os.environ.get("NEON_DATABASE_URL")
-        or os.environ.get("VECTOR_DATABASE_URL")
+        os.environ.get("VECTOR_DATABASE_URL")
+        or os.environ.get("NEON_DATABASE_URL")
+        or os.environ.get("DATABASE_URL")
         or ""
     ).strip()
 
 
-_NEON_URL = _resolve_neon_url()
-if not _NEON_URL:
-    raise RuntimeError("NEON_DATABASE_URL is required")
+_DB_URL = _resolve_database_url()
+if not _DB_URL:
+    raise RuntimeError(
+        "DATABASE_URL is required (or set NEON_DATABASE_URL / VECTOR_DATABASE_URL to override)"
+    )
 
 EMBEDDING_MODEL_NAME = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 DEFAULT_EXEMPLARS_PATH = _here.parents[1] / "lang" / "exemplars.json"
@@ -48,9 +51,11 @@ class NeonVectorStore(VectorStoreBase):
     """Neon Serverless Postgres + pgvector implementation using PgBouncer (-pooler)."""
 
     def __init__(self, dsn: Optional[str] = None) -> None:
-        conninfo = (dsn or _resolve_neon_url()).strip()
+        conninfo = (dsn or _resolve_database_url()).strip()
         if not conninfo:
-            raise RuntimeError("NEON_DATABASE_URL is required")
+            raise RuntimeError(
+                "DATABASE_URL is required (or set NEON_DATABASE_URL / VECTOR_DATABASE_URL to override)"
+            )
         self._dsn = conninfo
         # PgBouncer transaction-pooling mode requires disabling prepared statements
         # (psycopg v3 prepare_threshold=None, equivalent to asyncpg statement_cache_size=0).
