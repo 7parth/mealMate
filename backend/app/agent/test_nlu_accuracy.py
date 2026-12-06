@@ -145,7 +145,7 @@ def test_graph_three_tier_confidence_routing():
 def test_vector_store_fails_fast_without_neon_database_url():
     env = dict(os.environ)
     env["NEON_DATABASE_URL"] = ""
-    env["DATABASE_URL"] = ""
+    env["VECTOR_DATABASE_URL"] = ""
     proc = subprocess.run(
         [sys.executable, "-c", "import app.db.vector_store"],
         cwd=str(Path(__file__).resolve().parents[2]),
@@ -157,15 +157,34 @@ def test_vector_store_fails_fast_without_neon_database_url():
     assert "NEON_DATABASE_URL is required" in proc.stderr
 
 
-def test_nlu_accuracy_gate_against_neon():
-    from dotenv import load_dotenv
-
-    load_dotenv(Path(__file__).resolve().parents[3] / ".env")
-    has_neon = bool(
+def _has_vector_db_url() -> bool:
+    return bool(
         os.environ.get("NEON_DATABASE_URL", "").strip()
-        or os.environ.get("DATABASE_URL", "").strip().startswith(("postgres://", "postgresql://"))
+        or os.environ.get("VECTOR_DATABASE_URL", "").strip()
     )
-    if not has_neon:
+
+
+def test_single_query_latency():
+    if not _has_vector_db_url():
+        pytest.skip("NEON_DATABASE_URL is not set; skipping live Neon latency benchmark")
+
+    import time
+    from app.db.vector_store import NeonVectorStore
+
+    store = NeonVectorStore()
+    router = SemanticRouter(store=store)
+    # Warm up model + pool connection
+    router.route("weekly dabba subscribe karna hai")
+
+    start = time.perf_counter()
+    for _ in range(20):
+        router.route("weekly dabba subscribe karna hai")
+    elapsed = (time.perf_counter() - start) / 20
+    assert elapsed < 0.5, f"route() took {elapsed:.3f}s, exceeds 500ms budget"
+
+
+def test_nlu_accuracy_gate_against_neon():
+    if not _has_vector_db_url():
         pytest.skip("NEON_DATABASE_URL is not set; skipping live Neon pgvector accuracy gate")
 
     from app.db.vector_store import NeonVectorStore, seed_exemplars

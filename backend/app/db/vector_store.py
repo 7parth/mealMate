@@ -29,13 +29,11 @@ for _candidate in (
         break
 
 def _resolve_neon_url() -> str:
-    neon = os.environ.get("NEON_DATABASE_URL", "").strip()
-    if neon:
-        return neon
-    db_url = os.environ.get("DATABASE_URL", "").strip()
-    if db_url.startswith(("postgres://", "postgresql://")):
-        return db_url
-    return ""
+    return (
+        os.environ.get("NEON_DATABASE_URL")
+        or os.environ.get("VECTOR_DATABASE_URL")
+        or ""
+    ).strip()
 
 
 _NEON_URL = _resolve_neon_url()
@@ -60,8 +58,9 @@ class NeonVectorStore(VectorStoreBase):
             conninfo=self._dsn,
             min_size=1,
             max_size=10,
+            open=True,
             configure=self._configure_connection,
-            kwargs={"prepare_threshold": None},
+            kwargs={"prepare_threshold": None, "autocommit": True},
         )
 
     @staticmethod
@@ -79,32 +78,30 @@ class NeonVectorStore(VectorStoreBase):
         embedding: list[float],
     ) -> None:
         with self._pool.connection() as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    """
-                    INSERT INTO exemplars (text, intent, language, embedding)
-                    VALUES (%s, %s, %s, %s::vector)
-                    ON CONFLICT (text, intent) DO NOTHING
-                    """,
-                    (text, intent, language, embedding),
-                )
-            conn.commit()
+            conn.execute(
+                """
+                INSERT INTO exemplars (text, intent, language, embedding)
+                VALUES (%s, %s, %s, %s::vector)
+                ON CONFLICT (text, intent) DO NOTHING
+                """,
+                (text, intent, language, embedding),
+            )
 
     def add_exemplars_batch(self, rows: list[tuple[str, str, str, list[float]]]) -> None:
         """Insert a batch of (text, intent, language, embedding) in a single transaction."""
         if not rows:
             return
         with self._pool.connection() as conn:
-            with conn.cursor() as cur:
-                cur.executemany(
-                    """
-                    INSERT INTO exemplars (text, intent, language, embedding)
-                    VALUES (%s, %s, %s, %s::vector)
-                    ON CONFLICT (text, intent) DO NOTHING
-                    """,
-                    rows,
-                )
-            conn.commit()
+            with conn.transaction():
+                with conn.cursor() as cur:
+                    cur.executemany(
+                        """
+                        INSERT INTO exemplars (text, intent, language, embedding)
+                        VALUES (%s, %s, %s, %s::vector)
+                        ON CONFLICT (text, intent) DO NOTHING
+                        """,
+                        rows,
+                    )
 
     def search_similar(
         self,
