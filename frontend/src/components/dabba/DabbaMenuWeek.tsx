@@ -3,6 +3,7 @@ import type { UIStrings } from '../../i18n';
 interface DabbaMenuWeekProps {
   menu: Record<string, string[]>;
   tallies: Record<string, number>;
+  userVotes?: string[];
   onVote: (itemKey: string) => void;
   t: UIStrings;
 }
@@ -16,7 +17,13 @@ function toItemKey(dish: string): string {
     .replace(/^_|_$/g, '');
 }
 
-export default function DabbaMenuWeek({ menu, tallies, onVote, t }: DabbaMenuWeekProps) {
+export default function DabbaMenuWeek({
+  menu,
+  tallies,
+  userVotes = [],
+  onVote,
+  t,
+}: DabbaMenuWeekProps) {
   const days = Object.entries(menu);
   if (days.length === 0) return null;
 
@@ -35,15 +42,26 @@ export default function DabbaMenuWeek({ menu, tallies, onVote, t }: DabbaMenuWee
               {items.map((dish) => {
                 const key = toItemKey(dish);
                 const votes = tallies[key] ?? 0;
+                const isVoted = userVotes.includes(key);
                 return (
                   <button
                     key={dish}
                     type="button"
+                    aria-pressed={isVoted}
                     onClick={() => onVote(key)}
-                    className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-charcoal/5 hover:bg-butter/40 text-xs font-sans transition-colors"
+                    className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-sans transition-colors border ${
+                      isVoted
+                        ? 'bg-terracotta text-cream border-terracotta font-semibold'
+                        : 'bg-charcoal/5 hover:bg-butter/40 border-transparent text-charcoal'
+                    }`}
                   >
                     <span>{dish}</span>
-                    <span className="text-[10px] font-semibold text-terracotta">
+                    <span
+                      className={`text-[10px] font-semibold ${
+                        isVoted ? 'text-butter' : 'text-terracotta'
+                      }`}
+                    >
+                      {isVoted ? '✓ ' : ''}
                       {t.dabba.menu.vote} ({votes} {t.dabba.menu.votesSuffix})
                     </span>
                   </button>

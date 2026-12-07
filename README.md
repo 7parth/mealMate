@@ -1,6 +1,6 @@
 # MealMate AI – Voice-first food ordering assistant
 
-A voice-first food ordering assistant for India. Speak or type in Marathi, Hindi, or English, browse SIMULATED Swiggy options with full price breakdowns, and place a DEMO order after explicit confirmation.
+A voice-first food ordering and Campus Dabba meal-subscription assistant for India. Speak or type in English, Hindi, Marathi, Hinglish, or Marathlish to browse SIMULATED Swiggy options, subscribe to all-inclusive Campus Dabba weekly plans with phone-based cross-device identity, and place a DEMO order after explicit confirmation.
 
 > **All restaurants, dishes and prices are simulated. No real order or payment takes place.**
 

@@ -95,4 +95,21 @@ Instead of point-to-point courier dispatch, Campus Dabba batches deliveries to f
 ### Test Rationale & Database Configuration
 - **Database convention:** The vector store reads `DATABASE_URL` (with `NEON_DATABASE_URL` / `VECTOR_DATABASE_URL` as optional overrides). If a future change introduces a second Postgres database (e.g., a separate analytics DB), use `VECTOR_DATABASE_URL` for the exemplar DB to disambiguate — do not overload `DATABASE_URL`.
 - On a fresh clone before `.env` is configured, `pytest` skips the live DB accuracy gates (`test_single_query_latency`, `test_nlu_accuracy_gate_against_neon`, `test_dabba_accuracy_gate_against_neon`) when `DATABASE_URL` is unset, which is expected.
-- `backend/app/agent/test_dabba.py` covers 9 tests: locked pricing, NLG fee guards, NLG reassurance, MCP checkout isolation, full end-to-end Dabba conversation flow, deterministic confirmation bypass before `router.route()`, mode-switch state preservation, drop-point validation, and squad invite-code format. The live Neon Dabba NLU accuracy gate (`> 0.85` overall, `> 0.80` per Dabba intent) runs in `backend/app/agent/test_nlu_accuracy.py`.
+- `backend/app/agent/test_dabba.py` covers 10 tests: locked pricing, NLG fee guards, NLG reassurance, MCP checkout isolation, full end-to-end Dabba conversation flow, deterministic confirmation bypass before `router.route()`, mode-switch state preservation, drop-point validation, squad invite-code format, and menu-vote toggling / one-vote-per-day enforcement. The live Neon Dabba NLU accuracy gate (`> 0.85` overall, `> 0.80` per Dabba intent) runs in `backend/app/agent/test_nlu_accuracy.py`.
+
+---
+
+## User Identity
+
+- **Phone-based soft identity (no OTP for demo):** `POST /identity/claim` normalizes Indian 10-digit mobile numbers (`+91` optional) and links `session_id` to `users` via `session_user_links` (`backend/app/db/migrations/003_users.sql`, `backend/app/db/identity_repo.py`).
+- **Cross-device recovery via `session_user_links`:** Claiming a phone number on a new device/session checks if the current `session_id` has zero `subscriptions` and zero `dabba_credits`. Only when the current session is empty does `IdentityRepo.claim()` migrate `subscriptions`, `dabba_credits`, `menu_votes`, and `dabba_squads.member_session_ids` from the user's prior linked sessions inside a single transaction (`test_claim_does_not_overwrite_nonempty_session`).
+- **Session persistence & validation:** The frontend persists `sessionId` and `user` in `localStorage` (`mealmate-prefs-v1`), validates `GET /sessions/{id}` on mount, and sends `PATCH /sessions/{id}/language` on language switches instead of creating a new session. Body-param `/dabba/*` POST endpoints validate `session_id` against `conversation_sessions` (`404` on phantom sessions).
+- **Production path:** Phone OTP (Swiggy-aligned) is the intended production upgrade. Google OAuth was considered and deferred — Swiggy itself uses phone-first identity, and Google OAuth adds redirect/consent-screen/token-verification complexity without strategic alignment.
+
+---
+
+## Zomato references in the codebase
+
+- The `Platform.zomato` enum (`backend/app/db/models.py`), `"zomato"` rows in `backend/app/seed/seed.py`, `"Zomato"` in `backend/app/api/sarvam.py` STT `keyterms`, and `Platform.zomato` test cases (`backend/app/pricing/test_engine.py`, `backend/app/agent/test_agent.py`, `backend/app/agent/test_step6.py`) are **test-fixture and STT-recognition artifacts only**, not product features.
+- No Zomato data is exposed in the student-facing UI (`ComparisonCard.tsx` was replaced by `CampusDabbaTeaserCard.tsx` on `LandingPage.tsx`).
+- MealMate's product surface is Swiggy-first and Swiggy-only. If a future change removes the backend test fixtures, a `test_no_zomato_references_in_source` guard can be added then (not yet needed while backend fixtures retain `Platform.zomato`).

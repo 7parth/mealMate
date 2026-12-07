@@ -37,6 +37,7 @@ import {
   getDabbaSquad,
   getDabbaSubscription,
   getHealth,
+  getSession,
   getSwiggyMcpAddresses,
   getSwiggyMcpCart,
   getSwiggyMcpStatus,
@@ -52,6 +53,7 @@ import {
   startSwiggyMcpAuth,
   subscribeDabba,
   topupDabbaCredits,
+  updateSessionLanguage,
   voteDabbaMenu,
 } from '../api';
 import DabbaModeToggle from '../components/dabba/DabbaModeToggle';
@@ -62,6 +64,8 @@ import DabbaCreditsWidget from '../components/dabba/DabbaCreditsWidget';
 import DabbaDropPointPicker from '../components/dabba/DabbaDropPointPicker';
 import DabbaSquadPanel from '../components/dabba/DabbaSquadPanel';
 import DabbaSubscriptionCard from '../components/dabba/DabbaSubscriptionCard';
+import IdentityModal from '../components/dabba/IdentityModal';
+import UserBadge from '../components/UserBadge';
 import type {
   AppLanguage,
   ChatMessage,
@@ -380,8 +384,21 @@ export default function AssistantPage() {
   const [dabbaSquad, setDabbaSquad] = useState<DabbaSquad | null>(null);
   const [dabbaMenu, setDabbaMenu] = useState<Record<string, string[]>>({});
   const [dabbaTallies, setDabbaTallies] = useState<Record<string, number>>({});
+  const [dabbaUserVotes, setDabbaUserVotes] = useState<string[]>([]);
   const [dabbaCheckoutOpen, setDabbaCheckoutOpen] = useState(false);
   const [dabbaBusy, setDabbaBusy] = useState(false);
+  const [identityModalOpen, setIdentityModalOpen] = useState(false);
+  const pendingDabbaActionRef = useRef<(() => void) | null>(null);
+  const [identityToast, setIdentityToast] = useState<string | null>(null);
+
+  const requireIdentity = useCallback((action: () => void) => {
+    if (usePrefsStore.getState().user !== null) {
+      action();
+      return;
+    }
+    pendingDabbaActionRef.current = action;
+    setIdentityModalOpen(true);
+  }, []);
 
   const loadDabbaData = useCallback(
     async (sid: string | null) => {
@@ -393,12 +410,18 @@ export default function AssistantPage() {
         setDabbaPlans(plansRes.plans);
         setDabbaDropPoints(dpRes.drop_points);
 
+        const currentDabba = usePrefsStore.getState().dabbaState;
         const defaultPlanId =
-          dabbaState.selectedPlanId || plansRes.plans[0]?.id || null;
+          currentDabba.selectedPlanId || plansRes.plans[0]?.id || null;
         if (defaultPlanId) {
-          const menuRes = await getDabbaMenu(defaultPlanId);
+          const menuRes = await getDabbaMenu(
+            defaultPlanId,
+            undefined,
+            sid ?? undefined
+          );
           setDabbaMenu(menuRes.menu);
           setDabbaTallies(menuRes.tallies);
+          setDabbaUserVotes(menuRes.user_votes ?? []);
         }
 
         if (sid) {
@@ -409,13 +432,14 @@ export default function AssistantPage() {
           ]);
           setDabbaSubscription(subRes.subscription);
           setDabbaSquad(sqRes.squad);
+          const latestDabba = usePrefsStore.getState().dabbaState;
           setDabbaState({
             creditsBalancePaise: credRes.balance_paise,
             mealsRemaining: credRes.meals_remaining,
             subscriptionId: subRes.subscription?.subscription_id ?? null,
             dropPointId:
+              latestDabba.dropPointId ??
               subRes.subscription?.drop_point_id ??
-              dabbaState.dropPointId ??
               dpRes.drop_points[0]?.id ??
               null,
             squadId: sqRes.squad?.squad_id ?? null,
@@ -425,7 +449,7 @@ export default function AssistantPage() {
         // Keep UI resilient if Dabba API is temporarily unreachable
       }
     },
-    [dabbaState.dropPointId, dabbaState.selectedPlanId, setDabbaState]
+    [setDabbaState]
   );
 
   useEffect(() => {
@@ -467,7 +491,26 @@ export default function AssistantPage() {
       .catch(() => {});
   }, [liveMcpMode, mcpConnected, selectedAddressId]);
 
-  // Initialize health check + session on mount or language change
+  const welcomeMessage = useCallback((langCode: AppLanguage) => {
+    const hint = getTimeGreetingHint(langCode);
+    const base = UI_STRINGS[langCode]?.welcome ?? UI_STRINGS['en-IN'].welcome;
+    return hint ? `${base}\n${hint}` : base;
+  }, []);
+
+  const bootstrapNewSession = useCallback(
+    async (langCode: AppLanguage) => {
+      const session = await createSession(langCode);
+      setSessionId(session.session_id);
+      usePrefsStore.getState().setSessionId(session.session_id);
+      setMessages([{ role: 'assistant', text: welcomeMessage(langCode) }]);
+      clearCartState();
+      setOrderId(null);
+      return session.session_id;
+    },
+    [clearCartState, welcomeMessage]
+  );
+
+  // Initialize health check + validate persisted session on mount (runs once)
   useEffect(() => {
     let cancelled = false;
     alwaysOnMicRef.current = false;
@@ -478,7 +521,7 @@ export default function AssistantPage() {
     chatAbortRef.current?.abort();
     updateVoiceState('idle');
 
-    async function init() {
+    async function bootstrap() {
       setErrorMsg(null);
       try {
         const health = await getHealth();
@@ -492,19 +535,26 @@ export default function AssistantPage() {
           setLlmProvider('offline');
         }
       }
+
+      const persisted = usePrefsStore.getState().sessionId;
+      if (persisted) {
+        try {
+          const s = await getSession(persisted);
+          if (!cancelled) {
+            setSessionId(persisted);
+            usePrefsStore.getState().setSessionId(persisted);
+            const sLang = (s.language === 'hi-IN' || s.language === 'mr-IN' ? s.language : 'en-IN') as AppLanguage;
+            setMessages([{ role: 'assistant', text: welcomeMessage(sLang) }]);
+          }
+          return;
+        } catch {
+          // 404 = session genuinely gone; fall through to create new
+        }
+      }
+
       try {
-        const session = await createSession(language);
         if (!cancelled) {
-          setSessionId(session.session_id);
-          const hint = getTimeGreetingHint(language);
-          setMessages([
-            {
-              role: 'assistant',
-              text: hint ? `${UI_STRINGS[language].welcome}\n${hint}` : UI_STRINGS[language].welcome,
-            },
-          ]);
-          clearCartState();
-          setOrderId(null);
+          await bootstrapNewSession(language);
         }
       } catch (err) {
         if (!cancelled) {
@@ -516,11 +566,39 @@ export default function AssistantPage() {
         }
       }
     }
-    void init();
+    void bootstrap();
     return () => {
       cancelled = true;
     };
-  }, [language, stopTTS, stopRecognition, updateVoiceState]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Language change: PATCH existing session without recreating it or resetting cart
+  const didMountLangRef = useRef(false);
+  useEffect(() => {
+    if (!didMountLangRef.current) {
+      didMountLangRef.current = true;
+      return;
+    }
+    alwaysOnMicRef.current = false;
+    setAlwaysOnMic(false);
+    stopTTS();
+    stopRecognition();
+    stopVadMonitor();
+    chatAbortRef.current?.abort();
+    updateVoiceState('idle');
+
+    const sid = usePrefsStore.getState().sessionId;
+    if (!sid) return;
+    updateSessionLanguage(sid, language).catch(() => {
+      // if PATCH fails, session stays valid with old language
+    });
+    setMessages((prev) =>
+      prev.length <= 1
+        ? [{ role: 'assistant', text: welcomeMessage(language) }]
+        : prev
+    );
+  }, [language, stopTTS, stopRecognition, stopVadMonitor, updateVoiceState, welcomeMessage]);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'auto' });
@@ -1335,11 +1413,19 @@ export default function AssistantPage() {
         return;
       }
 
+      if (mode === 'dabba' && usePrefsStore.getState().user === null) {
+        requireIdentity(() => {
+          void submitMessage(trimmed);
+        });
+        return;
+      }
+
       let sid = sessionId;
       if (!sid) {
         const s = await createSession(language);
         sid = s.session_id;
         setSessionId(sid);
+        usePrefsStore.getState().setSessionId(sid);
       }
 
       const res = await sendChatTurn(
@@ -1498,6 +1584,13 @@ export default function AssistantPage() {
               liveMcpMode={liveMcpMode}
               dabbaLiveMcpSupported={dabbaLiveMcpSupported}
               onChangeMode={(next) => setMode(next)}
+              onRequireIdentity={requireIdentity}
+              t={t}
+            />
+            <UserBadge
+              onSignedOut={() => {
+                void bootstrapNewSession(language);
+              }}
               t={t}
             />
           </div>
@@ -2086,10 +2179,12 @@ export default function AssistantPage() {
                 dropPoint={dabbaDropPoints.find(
                   (d) => d.id === dabbaSubscription?.drop_point_id
                 )}
-                onTogglePause={async () => {
-                  if (!sessionId) return;
-                  await pauseDabbaSubscription(sessionId);
-                  await loadDabbaData(sessionId);
+                onTogglePause={() => {
+                  requireIdentity(async () => {
+                    if (!sessionId) return;
+                    await pauseDabbaSubscription(sessionId);
+                    await loadDabbaData(sessionId);
+                  });
                 }}
                 t={t}
               />
@@ -2098,15 +2193,17 @@ export default function AssistantPage() {
                 balancePaise={dabbaState.creditsBalancePaise}
                 mealsRemaining={dabbaState.mealsRemaining}
                 loading={dabbaBusy}
-                onTopUp={async () => {
-                  if (!sessionId) return;
-                  setDabbaBusy(true);
-                  try {
-                    await topupDabbaCredits(sessionId, 11000);
-                    await loadDabbaData(sessionId);
-                  } finally {
-                    setDabbaBusy(false);
-                  }
+                onTopUp={() => {
+                  requireIdentity(async () => {
+                    if (!sessionId) return;
+                    setDabbaBusy(true);
+                    try {
+                      await topupDabbaCredits(sessionId, 11000);
+                      await loadDabbaData(sessionId);
+                    } finally {
+                      setDabbaBusy(false);
+                    }
+                  });
                 }}
                 t={t}
               />
@@ -2126,23 +2223,25 @@ export default function AssistantPage() {
                   }
                   mealsRemaining={dabbaState.mealsRemaining}
                   submitting={dabbaBusy}
-                  onConfirmSubscribe={async () => {
-                    if (!sessionId || !dabbaState.selectedPlanId) return;
-                    const dpId =
-                      dabbaState.dropPointId || dabbaDropPoints[0]?.id;
-                    if (!dpId) return;
-                    setDabbaBusy(true);
-                    try {
-                      await subscribeDabba({
-                        session_id: sessionId,
-                        plan_id: dabbaState.selectedPlanId,
-                        drop_point_id: dpId,
-                      });
-                      setDabbaCheckoutOpen(false);
-                      await loadDabbaData(sessionId);
-                    } finally {
-                      setDabbaBusy(false);
-                    }
+                  onConfirmSubscribe={() => {
+                    requireIdentity(async () => {
+                      if (!sessionId || !dabbaState.selectedPlanId) return;
+                      const dpId =
+                        dabbaState.dropPointId || dabbaDropPoints[0]?.id;
+                      if (!dpId) return;
+                      setDabbaBusy(true);
+                      try {
+                        await subscribeDabba({
+                          session_id: sessionId,
+                          plan_id: dabbaState.selectedPlanId,
+                          drop_point_id: dpId,
+                        });
+                        setDabbaCheckoutOpen(false);
+                        await loadDabbaData(sessionId);
+                      } finally {
+                        setDabbaBusy(false);
+                      }
+                    });
                   }}
                   t={t}
                 />
@@ -2163,16 +2262,20 @@ export default function AssistantPage() {
               <DabbaMenuWeek
                 menu={dabbaMenu}
                 tallies={dabbaTallies}
-                onVote={async (itemKey) => {
-                  const planId =
-                    dabbaState.selectedPlanId || dabbaPlans[0]?.id;
-                  if (!sessionId || !planId) return;
-                  await voteDabbaMenu({
-                    session_id: sessionId,
-                    plan_id: planId,
-                    item_key: itemKey,
+                userVotes={dabbaUserVotes}
+                onVote={(itemKey) => {
+                  requireIdentity(async () => {
+                    const planId =
+                      dabbaState.selectedPlanId || dabbaPlans[0]?.id;
+                    if (!sessionId || !planId) return;
+                    const voteRes = await voteDabbaMenu({
+                      session_id: sessionId,
+                      plan_id: planId,
+                      item_key: itemKey,
+                    });
+                    setDabbaTallies(voteRes.tallies);
+                    setDabbaUserVotes(voteRes.user_votes ?? []);
                   });
-                  await loadDabbaData(sessionId);
                 }}
                 t={t}
               />
@@ -2180,31 +2283,37 @@ export default function AssistantPage() {
               <DabbaDropPointPicker
                 dropPoints={dabbaDropPoints}
                 selectedDropPointId={dabbaState.dropPointId}
-                onSelect={async (dpId) => {
-                  setDabbaState({ dropPointId: dpId });
-                  if (sessionId) {
-                    await selectDabbaDropPoint(sessionId, dpId);
-                    await loadDabbaData(sessionId);
-                  }
+                onSelect={(dpId) => {
+                  requireIdentity(async () => {
+                    setDabbaState({ dropPointId: dpId });
+                    if (sessionId) {
+                      await selectDabbaDropPoint(sessionId, dpId);
+                      await loadDabbaData(sessionId);
+                    }
+                  });
                 }}
                 t={t}
               />
 
               <DabbaSquadPanel
                 squad={dabbaSquad}
-                onCreateSquad={async () => {
-                  const dpId =
-                    dabbaState.dropPointId || dabbaDropPoints[0]?.id;
-                  if (!sessionId || !dpId) return;
-                  const sq = await createDabbaSquad(sessionId, dpId);
-                  setDabbaSquad(sq);
-                  setDabbaState({ squadId: sq.squad_id });
+                onCreateSquad={() => {
+                  requireIdentity(async () => {
+                    const dpId =
+                      dabbaState.dropPointId || dabbaDropPoints[0]?.id;
+                    if (!sessionId || !dpId) return;
+                    const sq = await createDabbaSquad(sessionId, dpId);
+                    setDabbaSquad(sq);
+                    setDabbaState({ squadId: sq.squad_id });
+                  });
                 }}
-                onJoinSquad={async (inviteCode) => {
-                  if (!sessionId) return;
-                  const sq = await joinDabbaSquad(sessionId, inviteCode);
-                  setDabbaSquad(sq);
-                  setDabbaState({ squadId: sq.squad_id });
+                onJoinSquad={(inviteCode) => {
+                  requireIdentity(async () => {
+                    if (!sessionId) return;
+                    const sq = await joinDabbaSquad(sessionId, inviteCode);
+                    setDabbaSquad(sq);
+                    setDabbaState({ squadId: sq.squad_id });
+                  });
                 }}
                 t={t}
               />
@@ -2699,6 +2808,40 @@ export default function AssistantPage() {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      <IdentityModal
+        open={identityModalOpen}
+        sessionId={sessionId}
+        onClose={() => {
+          setIdentityModalOpen(false);
+          pendingDabbaActionRef.current = null;
+        }}
+        onClaimed={(toastMsg) => {
+          setIdentityModalOpen(false);
+          setIdentityToast(toastMsg);
+          setTimeout(() => setIdentityToast(null), 5000);
+          const pending = pendingDabbaActionRef.current;
+          pendingDabbaActionRef.current = null;
+          pending?.();
+          if (sessionId) {
+            void loadDabbaData(sessionId);
+          }
+        }}
+        onGenericError={(msg) => {
+          setIdentityToast(msg);
+          setTimeout(() => setIdentityToast(null), 5000);
+        }}
+        t={t}
+      />
+
+      {identityToast && (
+        <div
+          role="status"
+          className="fixed bottom-5 right-5 z-50 bg-charcoal text-cream text-xs font-sans px-4 py-3 rounded-xl shadow-xl border border-butter/40"
+        >
+          {identityToast}
         </div>
       )}
 

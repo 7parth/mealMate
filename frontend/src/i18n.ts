@@ -148,6 +148,18 @@ export interface UIStrings {
     };
     suggestions: string[];
   };
+  identity: {
+    title: string;
+    subtitle: string;
+    phoneLabel: string;
+    phonePlaceholder: string;
+    displayNameLabel: string;
+    demoNote: string;
+    submit: string;
+    created: string;
+    welcomeBack: string;
+    signOut: string;
+  };
 }
 
 export const UI_STRINGS: Record<AppLanguage, UIStrings> = {
@@ -325,6 +337,18 @@ export const UI_STRINGS: Record<AppLanguage, UIStrings> = {
         'Drop at Hostel Gate 2',
       ],
     },
+    identity: {
+      title: 'Link your mobile number',
+      subtitle: 'Keep your Campus Dabba credits & subscription across devices.',
+      phoneLabel: 'Mobile Number',
+      phonePlaceholder: '+91 98765 43210',
+      displayNameLabel: 'Name (optional)',
+      demoNote: 'No OTP for demo — in production this sends an SMS code.',
+      submit: 'Continue to Campus Dabba',
+      created: 'Account created! Your Dabba credits are linked.',
+      welcomeBack: 'Welcome back, {name}! {n} credits restored.',
+      signOut: 'Sign out',
+    },
   },
   'hi-IN': {
     welcome: 'आप क्या खाना चाहेंगे?',
@@ -500,6 +524,18 @@ export const UI_STRINGS: Record<AppLanguage, UIStrings> = {
         'हॉस्टल गेट 2 पर ड्रॉप करो',
       ],
     },
+    identity: {
+      title: 'अपना मोबाइल नंबर जोड़ें',
+      subtitle: 'कैंपस डब्बा क्रेडिट और सब्सक्रिप्शन किसी भी डिवाइस पर सुरक्षित रखें।',
+      phoneLabel: 'मोबाइल नंबर',
+      phonePlaceholder: '+91 98765 43210',
+      displayNameLabel: 'नाम (वैकल्पिक)',
+      demoNote: 'डेमो के लिए OTP नहीं — प्रोडक्शन में SMS कोड भेजा जाता है।',
+      submit: 'कैंपस डब्बा पर जाएं',
+      created: 'खाता बन गया! आपके डब्बा क्रेडिट जुड़ गए हैं।',
+      welcomeBack: 'वापस स्वागत है, {name}! {n} क्रेडिट वापस मिल गए।',
+      signOut: 'साइन आउट',
+    },
   },
   'mr-IN': {
     welcome: 'तुम्हाला काय खायचे आहे?',
@@ -674,6 +710,18 @@ export const UI_STRINGS: Record<AppLanguage, UIStrings> = {
         'किती क्रेडिट शिल्लक आहेत',
         'हॉस्टेल गेट २ वर टाका',
       ],
+    },
+    identity: {
+      title: 'तुमचा मोबाईल नंबर जोडा',
+      subtitle: 'तुमचे कॅम्पस डबा क्रेडिट आणि सबस्क्रिप्शन कोणत्याही डिव्हाइसवर ठेवा.',
+      phoneLabel: 'मोबाईल नंबर',
+      phonePlaceholder: '+91 98765 43210',
+      displayNameLabel: 'नाव (पर्यायी)',
+      demoNote: 'डेमोसाठी OTP नाही — प्रत्यक्ष वापरात SMS कोड पाठवला जातो.',
+      submit: 'कॅम्पस डबा सुरू करा',
+      created: 'खाते तयार झाले! तुमचे डबा क्रेडिट जोडले आहेत.',
+      welcomeBack: 'पुन्हा स्वागत आहे, {name}! {n} क्रेडिट परत मिळाले.',
+      signOut: 'साइन आउट',
     },
   },
 };

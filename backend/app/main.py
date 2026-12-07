@@ -10,6 +10,7 @@ import httpx
 from fastapi import APIRouter, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
+from pydantic import BaseModel
 
 from app.api.chat import router as chat_router
 from app.api.dabba import router as dabba_router
@@ -18,6 +19,7 @@ from app.api.sarvam import router as sarvam_router
 from app.api.sessions import router as sessions_router
 from app.api.swiggy_mcp import router as swiggy_mcp_router
 from app.config import settings
+from app.db.identity_repo import identity_repo
 
 _KEEPALIVE_INTERVAL_SECONDS = 240  # 4 minutes to mitigate Neon scale-to-zero cold starts
 
@@ -83,6 +85,28 @@ def health() -> dict:
     return _health_payload()
 
 
+class ClaimIn(BaseModel):
+    session_id: str
+    phone: str
+    display_name: str | None = None
+
+
+@app.post("/identity/claim", include_in_schema=True)
+def identity_claim(body: ClaimIn):
+    try:
+        return identity_repo.claim(body.session_id, body.phone, body.display_name)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/identity/me")
+def identity_me(session_id: str):
+    result = identity_repo.lookup(session_id)
+    if not result:
+        raise HTTPException(404, "Session is not linked to a user")
+    return result
+
+
 # /api-prefixed routes (used when FastAPI serves the built SPA in production Docker)
 api_router = APIRouter(prefix="/api")
 api_router.include_router(sessions_router)
@@ -91,6 +115,16 @@ api_router.include_router(orders_router)
 api_router.include_router(sarvam_router)
 api_router.include_router(swiggy_mcp_router)
 api_router.include_router(dabba_router)
+
+
+@api_router.post("/identity/claim", include_in_schema=True)
+def api_identity_claim(body: ClaimIn):
+    return identity_claim(body)
+
+
+@api_router.get("/identity/me")
+def api_identity_me(session_id: str):
+    return identity_me(session_id)
 
 
 @api_router.get("/health")

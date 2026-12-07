@@ -14,8 +14,25 @@ export interface SavedAddress {
   note?: string;
 }
 
+export interface AuthUser {
+  id: string;
+  phone: string;
+  displayName: string | null;
+}
+
+const DEFAULT_DABBA_STATE: DabbaState = {
+  selectedPlanId: null,
+  subscriptionId: null,
+  creditsBalancePaise: 0,
+  mealsRemaining: 0,
+  dropPointId: null,
+  squadId: null,
+};
+
 interface PrefsState {
   language: AppLanguage;
+  sessionId: string | null;
+  user: AuthUser | null;
   usualAddress: string | null;
   savedAddresses: SavedAddress[];
   vegOnly: boolean;
@@ -37,6 +54,9 @@ interface PrefsState {
   setMode: (mode: MealMateMode) => void;
   toggleMode: () => void;
   setDabbaState: (patch: Partial<DabbaState>) => void;
+  setSessionId: (id: string | null) => void;
+  setUser: (u: AuthUser | null) => void;
+  clearUser: () => void;
   addFavourite: (fav: FavouriteOrder) => void;
 }
 
@@ -71,6 +91,8 @@ export const usePrefsStore = create<PrefsState>()(
   persist(
     (set) => ({
       language: 'en-IN',
+      sessionId: null,
+      user: null,
       usualAddress: null,
       savedAddresses: [{ label: 'Hostel' }, { label: 'Home' }, { label: 'Office' }],
       vegOnly: false,
@@ -79,14 +101,7 @@ export const usePrefsStore = create<PrefsState>()(
       defaultBudget: null,
       speechRate: 1.0,
       mode: 'food_order',
-      dabbaState: {
-        selectedPlanId: null,
-        subscriptionId: null,
-        creditsBalancePaise: 0,
-        mealsRemaining: 0,
-        dropPointId: null,
-        squadId: null,
-      },
+      dabbaState: { ...DEFAULT_DABBA_STATE },
       favourites: [],
       setLanguage: (language) => set({ language }),
       setUsualAddress: (usualAddress) =>
@@ -125,6 +140,18 @@ export const usePrefsStore = create<PrefsState>()(
         set((s) => ({ mode: s.mode === 'food_order' ? 'dabba' : 'food_order' })),
       setDabbaState: (patch) =>
         set((s) => ({ dabbaState: { ...s.dabbaState, ...patch } })),
+      setSessionId: (id) =>
+        set((s) => ({
+          sessionId: id,
+          dabbaState: id === null ? { ...DEFAULT_DABBA_STATE } : s.dabbaState,
+        })),
+      setUser: (user) => set({ user }),
+      clearUser: () =>
+        set({
+          user: null,
+          sessionId: null,
+          dabbaState: { ...DEFAULT_DABBA_STATE },
+        }),
       addFavourite: (fav) =>
         set((s) => ({
           favourites: [

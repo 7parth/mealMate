@@ -21,6 +21,10 @@ class CreateSessionRequest(BaseModel):
     language: str = "en-IN"
 
 
+class UpdateLanguageRequest(BaseModel):
+    language: str
+
+
 class SessionResponse(BaseModel):
     session_id: str
     language: str
@@ -64,6 +68,20 @@ def get_session(
         language=s.language,
         status=s.status.value,
     )
+
+
+@router.patch("/{session_id}/language")
+def update_session_language(
+    session_id: str,
+    body: UpdateLanguageRequest,
+    db: Session = Depends(get_db),
+) -> dict:
+    session = db.get(ConversationSession, session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    session.language = body.language
+    db.commit()
+    return {"session_id": session_id, "language": body.language}
 
 
 @router.delete("/{session_id}")

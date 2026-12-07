@@ -337,3 +337,32 @@ def test_dabba_squad_invite_code_format():
     joined = dabba_repo.join_squad(f"test-sq-member-{uuid.uuid4().hex[:8]}", sq["invite_code"])
     assert joined["squad_id"] == sq["squad_id"]
     assert len(joined["members"]) >= 2
+
+
+def test_dabba_menu_vote_toggle_and_one_per_day():
+    plans = dabba_repo.list_plans()
+    plan_id = plans[0]["id"]
+    menu_res = dabba_repo.get_menu(plan_id)
+    # Find a day with at least 2 dishes
+    day_dishes = next((v for v in menu_res["menu"].values() if len(v) >= 2), None)
+    assert day_dishes is not None
+    key_a = dabba_repo._dish_to_item_key(day_dishes[0])
+    key_b = dabba_repo._dish_to_item_key(day_dishes[1])
+    sid = f"test-vote-{uuid.uuid4().hex[:8]}"
+
+    # 1. Vote for option A
+    r1 = dabba_repo.cast_vote(sid, plan_id, None, key_a)
+    assert r1["action"] == "voted"
+    assert key_a in r1["user_votes"]
+    assert key_b not in r1["user_votes"]
+
+    # 2. Voting for option B on the same day replaces A (cannot vote for both)
+    r2 = dabba_repo.cast_vote(sid, plan_id, None, key_b)
+    assert r2["action"] == "voted"
+    assert key_b in r2["user_votes"]
+    assert key_a not in r2["user_votes"]
+
+    # 3. Clicking option B again unvotes it
+    r3 = dabba_repo.cast_vote(sid, plan_id, None, key_b)
+    assert r3["action"] == "unvoted"
+    assert key_b not in r3["user_votes"]

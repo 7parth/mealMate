@@ -1,4 +1,5 @@
 import type { UIStrings } from '../../i18n';
+import { usePrefsStore } from '../../store/useMealMateStore';
 import type { MealMateMode } from '../../types';
 
 interface DabbaModeToggleProps {
@@ -6,6 +7,7 @@ interface DabbaModeToggleProps {
   liveMcpMode: boolean;
   dabbaLiveMcpSupported: boolean;
   onChangeMode: (next: MealMateMode) => void;
+  onRequireIdentity?: (pending: () => void) => void;
   t: UIStrings;
 }
 
@@ -14,8 +16,10 @@ export default function DabbaModeToggle({
   liveMcpMode,
   dabbaLiveMcpSupported,
   onChangeMode,
+  onRequireIdentity,
   t,
 }: DabbaModeToggleProps) {
+  const user = usePrefsStore((s) => s.user);
   const dabbaDisabled = liveMcpMode && !dabbaLiveMcpSupported;
 
   return (
@@ -36,7 +40,13 @@ export default function DabbaModeToggle({
           type="button"
           disabled={dabbaDisabled}
           title={dabbaDisabled ? t.dabba.comingSoonSwiggy : t.dabba.title}
-          onClick={() => onChangeMode('dabba')}
+          onClick={() => {
+            if (user === null && onRequireIdentity) {
+              onRequireIdentity(() => onChangeMode('dabba'));
+              return;
+            }
+            onChangeMode('dabba');
+          }}
           className={`px-3 py-1 rounded-full transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
             mode === 'dabba'
               ? 'bg-butter text-charcoal font-semibold'

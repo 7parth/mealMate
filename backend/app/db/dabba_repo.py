@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import secrets
 import string
 from datetime import date, timedelta
@@ -293,7 +294,39 @@ def topup_credits(session_id: str, amount_paise: int) -> dict[str, Any]:
     return {"session_id": session_id, "balance_paise": int(row[0]), "meals_remaining": int(row[1])}
 
 
-def get_menu(plan_id: str, week_start: Optional[str] = None) -> dict[str, Any]:
+def _dish_to_item_key(dish: str) -> str:
+    base = dish.lower().split("+", 1)[0].strip()
+    return re.sub(r"[^a-z0-9]+", "_", base).strip("_")
+
+
+def _fetch_tallies_and_user_votes(
+    conn, plan_id: str, wk: date, session_id: Optional[str] = None
+) -> tuple[dict[str, int], list[str]]:
+    votes = conn.execute(
+        """
+        SELECT item_key, COUNT(*) FROM menu_votes
+        WHERE plan_id = %s AND week_start = %s
+        GROUP BY item_key
+        """,
+        (plan_id, wk),
+    ).fetchall()
+    tallies = {k: int(v) for k, v in votes}
+    user_votes: list[str] = []
+    if session_id:
+        urows = conn.execute(
+            """
+            SELECT item_key FROM menu_votes
+            WHERE session_id = %s AND plan_id = %s AND week_start = %s
+            """,
+            (session_id, plan_id, wk),
+        ).fetchall()
+        user_votes = [r[0] for r in urows]
+    return tallies, user_votes
+
+
+def get_menu(
+    plan_id: str, week_start: Optional[str] = None, session_id: Optional[str] = None
+) -> dict[str, Any]:
     wk = date.fromisoformat(week_start) if week_start else _current_week_start()
     with _connect() as conn:
         row = conn.execute(
@@ -302,40 +335,79 @@ def get_menu(plan_id: str, week_start: Optional[str] = None) -> dict[str, Any]:
         ).fetchone()
         if not row:
             raise ValueError(f"Unknown meal plan: {plan_id}")
-        votes = conn.execute(
-            """
-            SELECT item_key, COUNT(*) FROM menu_votes
-            WHERE plan_id = %s AND week_start = %s
-            GROUP BY item_key
-            """,
-            (plan_id, wk),
-        ).fetchall()
+        tallies, user_votes = _fetch_tallies_and_user_votes(conn, plan_id, wk, session_id)
     menu = row[0] if isinstance(row[0], dict) else json.loads(row[0])
-    tallies = {k: int(v) for k, v in votes}
-    return {"plan_id": plan_id, "week_start": wk.isoformat(), "menu": menu, "tallies": tallies}
+    return {
+        "plan_id": plan_id,
+        "week_start": wk.isoformat(),
+        "menu": menu,
+        "tallies": tallies,
+        "user_votes": user_votes,
+    }
 
 
 def cast_vote(session_id: str, plan_id: str, week_start: Optional[str], item_key: str) -> dict[str, Any]:
     wk = date.fromisoformat(week_start) if week_start else _current_week_start()
     with _connect() as conn:
-        conn.execute(
+        plan_row = conn.execute(
+            "SELECT menu_json FROM meal_plans WHERE id = %s",
+            (plan_id,),
+        ).fetchone()
+        day_keys: list[str] = [item_key]
+        if plan_row:
+            menu = plan_row[0] if isinstance(plan_row[0], dict) else json.loads(plan_row[0])
+            for dishes in menu.values():
+                keys_in_day = [_dish_to_item_key(d) for d in dishes]
+                if item_key in keys_in_day:
+                    day_keys = keys_in_day
+                    break
+
+        existing = conn.execute(
             """
-            INSERT INTO menu_votes (session_id, plan_id, week_start, item_key)
-            VALUES (%s, %s, %s, %s)
-            ON CONFLICT (session_id, plan_id, week_start, item_key) DO NOTHING
+            SELECT 1 FROM menu_votes
+            WHERE session_id = %s AND plan_id = %s AND week_start = %s AND item_key = %s
             """,
             (session_id, plan_id, wk, item_key),
-        )
-        votes = conn.execute(
-            """
-            SELECT item_key, COUNT(*) FROM menu_votes
-            WHERE plan_id = %s AND week_start = %s
-            GROUP BY item_key
-            """,
-            (plan_id, wk),
-        ).fetchall()
-    tallies = {k: int(v) for k, v in votes}
-    return {"plan_id": plan_id, "week_start": wk.isoformat(), "item_key": item_key, "tallies": tallies}
+        ).fetchone()
+
+        if existing:
+            # Toggle off (unvote)
+            conn.execute(
+                """
+                DELETE FROM menu_votes
+                WHERE session_id = %s AND plan_id = %s AND week_start = %s AND item_key = %s
+                """,
+                (session_id, plan_id, wk, item_key),
+            )
+            action = "unvoted"
+        else:
+            # One vote per day: remove any previous vote on another dish from the same day
+            conn.execute(
+                """
+                DELETE FROM menu_votes
+                WHERE session_id = %s AND plan_id = %s AND week_start = %s AND item_key = ANY(%s)
+                """,
+                (session_id, plan_id, wk, day_keys),
+            )
+            conn.execute(
+                """
+                INSERT INTO menu_votes (session_id, plan_id, week_start, item_key)
+                VALUES (%s, %s, %s, %s)
+                ON CONFLICT (session_id, plan_id, week_start, item_key) DO NOTHING
+                """,
+                (session_id, plan_id, wk, item_key),
+            )
+            action = "voted"
+
+        tallies, user_votes = _fetch_tallies_and_user_votes(conn, plan_id, wk, session_id)
+    return {
+        "plan_id": plan_id,
+        "week_start": wk.isoformat(),
+        "item_key": item_key,
+        "action": action,
+        "tallies": tallies,
+        "user_votes": user_votes,
+    }
 
 
 def select_drop_point(session_id: str, drop_point_id: str) -> dict[str, Any]:

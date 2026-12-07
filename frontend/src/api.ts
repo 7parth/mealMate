@@ -40,6 +40,20 @@ export function createSession(language: AppLanguage): Promise<SessionResponse> {
   });
 }
 
+export function getSession(sessionId: string): Promise<SessionResponse> {
+  return requestJson<SessionResponse>(`/sessions/${encodeURIComponent(sessionId)}`);
+}
+
+export function updateSessionLanguage(
+  sessionId: string,
+  language: AppLanguage
+): Promise<{ session_id: string; language: string }> {
+  return requestJson(`/sessions/${encodeURIComponent(sessionId)}/language`, {
+    method: 'PATCH',
+    body: JSON.stringify({ language }),
+  });
+}
+
 export function sendChatTurn(
   sessionId: string,
   message: string,
@@ -245,17 +259,19 @@ export function topupDabbaCredits(
 
 export function getDabbaMenu(
   planId: string,
-  weekStart?: string
+  weekStart?: string,
+  sessionId?: string
 ): Promise<{
   plan_id: string;
   week_start: string;
   menu: Record<string, string[]>;
   tallies: Record<string, number>;
+  user_votes?: string[];
 }> {
-  const qs = weekStart
-    ? `?plan_id=${encodeURIComponent(planId)}&week_start=${encodeURIComponent(weekStart)}`
-    : `?plan_id=${encodeURIComponent(planId)}`;
-  return requestJson(`/dabba/menu${qs}`);
+  const params = new URLSearchParams({ plan_id: planId });
+  if (weekStart) params.set('week_start', weekStart);
+  if (sessionId) params.set('session_id', sessionId);
+  return requestJson(`/dabba/menu?${params.toString()}`);
 }
 
 export function voteDabbaMenu(params: {
@@ -263,7 +279,14 @@ export function voteDabbaMenu(params: {
   plan_id: string;
   item_key: string;
   week_start?: string;
-}): Promise<{ plan_id: string; week_start: string; item_key: string; tallies: Record<string, number> }> {
+}): Promise<{
+  plan_id: string;
+  week_start: string;
+  item_key: string;
+  action?: 'voted' | 'unvoted';
+  tallies: Record<string, number>;
+  user_votes?: string[];
+}> {
   return requestJson('/dabba/vote', {
     method: 'POST',
     body: JSON.stringify(params),
@@ -306,4 +329,37 @@ export function joinDabbaSquad(sessionId: string, inviteCode: string): Promise<D
 
 export function getDabbaSquad(sessionId: string): Promise<{ squad: DabbaSquad | null }> {
   return requestJson(`/dabba/squad?session_id=${encodeURIComponent(sessionId)}`);
+}
+
+// ── Phone Identity ────────────────────────────────────────────────────────────
+
+export interface IdentityClaimResponse {
+  user_id: string;
+  session_id: string;
+  phone: string;
+  display_name: string | null;
+  migrated_from: string[];
+}
+
+export function claimIdentity(
+  sessionId: string,
+  phone: string,
+  displayName?: string
+): Promise<IdentityClaimResponse> {
+  return requestJson('/identity/claim', {
+    method: 'POST',
+    body: JSON.stringify({
+      session_id: sessionId,
+      phone,
+      ...(displayName?.trim() ? { display_name: displayName.trim() } : {}),
+    }),
+  });
+}
+
+export function getIdentityMe(sessionId: string): Promise<{
+  user: { id: string; phone: string; display_name: string | null };
+  subscription: Record<string, unknown> | null;
+  credits: { balance_paise: number; meals_remaining: number } | null;
+}> {
+  return requestJson(`/identity/me?session_id=${encodeURIComponent(sessionId)}`);
 }
