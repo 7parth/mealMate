@@ -55,15 +55,15 @@ export default function DabbaCheckoutSheet({
           </p>
         </div>
 
-        <div className="text-right">
+        <div className="text-right tabular-nums">
           <p className="font-serif text-3xl font-bold">₹{totalRs}</p>
-          <p className="text-[11px] font-sans text-lettuce font-semibold">
+          <p className="text-[11px] font-sans text-lettuce-ink font-semibold">
             {t.dabba.price.allInclusive}
           </p>
         </div>
       </div>
 
-      <p className="mt-3 text-xs font-sans text-lettuce font-medium">
+      <p className="mt-3 text-xs font-sans text-lettuce-ink font-medium">
         {t.dabba.checkout.reassurance}
       </p>
 

@@ -49,7 +49,7 @@ export default function DabbaMenuWeek({
                     type="button"
                     aria-pressed={isVoted}
                     onClick={() => onVote(key)}
-                    className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-sans transition-colors border ${
+                    className={`inline-flex items-center gap-2 px-3.5 min-h-[44px] py-2 rounded-full text-xs font-sans transition-colors border ${
                       isVoted
                         ? 'bg-terracotta text-cream border-terracotta font-semibold'
                         : 'bg-charcoal/5 hover:bg-butter/40 border-transparent text-charcoal'
@@ -57,7 +57,7 @@ export default function DabbaMenuWeek({
                   >
                     <span>{dish}</span>
                     <span
-                      className={`text-[10px] font-semibold ${
+                      className={`text-[11px] font-semibold tabular-nums ${
                         isVoted ? 'text-butter' : 'text-terracotta'
                       }`}
                     >

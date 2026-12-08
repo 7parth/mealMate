@@ -28,9 +28,9 @@ export default function DabbaCreditsWidget({
           <p className="text-[11px] font-sans uppercase tracking-widest text-charcoal/65">
             {t.dabba.credits.balance}
           </p>
-          <p className="font-serif text-2xl font-bold text-charcoal leading-tight">
+          <p className="font-serif text-2xl font-bold text-charcoal leading-tight tabular-nums">
             ₹{balanceRupees}
-            <span className="text-xs font-sans font-normal text-charcoal/65 ml-2">
+            <span className="text-xs font-sans font-normal text-charcoal/70 ml-2">
               ({mealsRemaining} {t.dabba.subscription.mealsLeft})
             </span>
           </p>
@@ -41,7 +41,7 @@ export default function DabbaCreditsWidget({
         type="button"
         disabled={loading}
         onClick={onTopUp}
-        className="px-4 py-2 rounded-full bg-terracotta text-cream text-xs font-sans font-semibold hover:bg-terracotta/90 transition-colors disabled:opacity-50"
+        className="px-4 min-h-[44px] py-2 rounded-full bg-terracotta text-cream text-xs font-sans font-semibold hover:bg-terracotta/90 transition-colors disabled:opacity-50"
       >
         {t.dabba.credits.topUp}
       </button>

@@ -53,11 +53,11 @@ export default function DabbaPlanCards({
                       Most Popular
                     </span>
                   )}
-                  <span className="text-[10px] font-sans uppercase tracking-widest px-2 py-0.5 rounded-full bg-lettuce/15 text-lettuce font-semibold inline-flex items-center gap-1">
+                  <span className="text-[11px] font-sans uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-lettuce/15 text-lettuce-ink font-semibold inline-flex items-center gap-1">
                     <CheckCircle2 size={11} />
                     {plan.hygiene_badge === 'verified' ? t.dabba.verifiedKitchen : 'Pending'}
                   </span>
-                  <span className="text-[10px] font-sans uppercase tracking-wider text-charcoal/55">
+                  <span className="text-[11px] font-sans uppercase tracking-wider text-charcoal/65">
                     {t.dabba.plan.weekly}
                   </span>
                 </div>
@@ -68,15 +68,15 @@ export default function DabbaPlanCards({
                 </p>
               </div>
 
-              <div className="text-right flex-shrink-0">
+              <div className="text-right flex-shrink-0 tabular-nums">
                 <p className="font-serif text-2xl font-bold leading-none">
                   ₹{perMealRs}
                   <span className="text-xs font-sans font-normal text-charcoal/65">/meal</span>
                 </p>
-                <p className="text-[11px] font-sans text-charcoal/70 mt-1">
+                <p className="text-[11px] font-sans text-charcoal/75 mt-1">
                   ₹{totalRs}/wk ·{' '}
                   {plan.all_inclusive && (
-                    <span className="font-semibold text-lettuce uppercase tracking-wider">
+                    <span className="font-semibold text-lettuce-ink uppercase tracking-wider">
                       {t.dabba.price.allInclusive}
                     </span>
                   )}
@@ -94,7 +94,7 @@ export default function DabbaPlanCards({
                 e.stopPropagation();
                 onSelectPlan(plan);
               }}
-              className="mt-3 w-full bg-terracotta text-cream font-sans text-xs font-semibold uppercase tracking-widest py-3 rounded-full hover:bg-chocolate transition-colors"
+              className="mt-3 w-full min-h-[44px] bg-terracotta text-cream font-sans text-xs font-semibold uppercase tracking-widest py-3 rounded-full hover:bg-chocolate transition-colors"
             >
               {t.dabba.plan.select} →
             </button>

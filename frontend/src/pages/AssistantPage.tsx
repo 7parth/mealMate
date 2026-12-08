@@ -387,6 +387,8 @@ export default function AssistantPage() {
   const [dabbaUserVotes, setDabbaUserVotes] = useState<string[]>([]);
   const [dabbaCheckoutOpen, setDabbaCheckoutOpen] = useState(false);
   const [dabbaBusy, setDabbaBusy] = useState(false);
+  const [dabbaLoading, setDabbaLoading] = useState(false);
+  const [dabbaLoadError, setDabbaLoadError] = useState<string | null>(null);
   const [mobilePane, setMobilePane] = useState<'chat' | 'workspace'>('chat');
   const [dabbaTab, setDabbaTab] = useState<'plans' | 'menu' | 'logistics'>('plans');
   const [identityModalOpen, setIdentityModalOpen] = useState(false);
@@ -404,6 +406,8 @@ export default function AssistantPage() {
 
   const loadDabbaData = useCallback(
     async (sid: string | null) => {
+      setDabbaLoading(true);
+      setDabbaLoadError(null);
       try {
         const [plansRes, dpRes] = await Promise.all([
           getDabbaPlans(),
@@ -447,8 +451,12 @@ export default function AssistantPage() {
             squadId: sqRes.squad?.squad_id ?? null,
           });
         }
-      } catch {
-        // Keep UI resilient if Dabba API is temporarily unreachable
+      } catch (err) {
+        setDabbaLoadError(
+          err instanceof Error ? err.message : 'Could not load Campus Dabba plans.'
+        );
+      } finally {
+        setDabbaLoading(false);
       }
     },
     [setDabbaState]
@@ -1610,7 +1618,7 @@ export default function AssistantPage() {
               type="button"
               onClick={handleToggleMute}
               aria-label={muted ? t.unmuteVoice : t.muteVoice}
-              className="w-9 h-9 rounded-full bg-cream/10 hover:bg-cream/20 flex items-center justify-center transition-colors"
+              className="w-11 h-11 rounded-full bg-cream/15 hover:bg-cream/25 flex items-center justify-center transition-colors"
             >
               {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
             </button>
@@ -1619,10 +1627,10 @@ export default function AssistantPage() {
               type="button"
               onClick={() => setSpeechRate(speechRate < 0.9 ? 1.0 : 0.75)}
               aria-label={speechRate < 0.9 ? t.normalSpeed : t.slowerSpeed}
-              className={`px-2.5 h-9 rounded-full text-[11px] font-sans transition-colors ${
+              className={`px-3 h-11 rounded-full text-xs font-sans transition-colors ${
                 speechRate < 0.9
                   ? 'bg-butter text-charcoal font-semibold'
-                  : 'bg-cream/10 hover:bg-cream/20 text-cream/85'
+                  : 'bg-cream/15 hover:bg-cream/25 text-cream'
               }`}
             >
               {speechRate < 0.9 ? '0.75x' : '1x'}
@@ -1632,7 +1640,7 @@ export default function AssistantPage() {
               type="button"
               onClick={handleResetSession}
               aria-label={t.newSession}
-              className="w-9 h-9 rounded-full bg-cream/10 hover:bg-cream/20 flex items-center justify-center transition-colors"
+              className="w-11 h-11 rounded-full bg-cream/15 hover:bg-cream/25 flex items-center justify-center transition-colors"
             >
               <RotateCcw size={16} />
             </button>
@@ -1641,7 +1649,7 @@ export default function AssistantPage() {
               type="button"
               onClick={() => setTourStep((prev) => (prev === null ? 0 : null))}
               aria-label={t.tourAria}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-cream/10 hover:bg-cream/20 text-xs font-sans text-cream/90 transition-colors"
+              className="inline-flex items-center gap-1.5 px-3.5 min-h-[44px] py-2 rounded-full bg-cream/15 hover:bg-cream/25 text-xs font-sans text-cream transition-colors"
             >
               <HelpCircle size={14} />
               <span>{t.tour}</span>
@@ -1650,7 +1658,7 @@ export default function AssistantPage() {
             <button
               type="button"
               onClick={() => navigate('/')}
-              className="flex items-center gap-1.5 text-xs font-sans uppercase tracking-widest text-cream/80 hover:text-cream transition-colors ml-2"
+              className="flex items-center gap-1.5 text-xs font-sans uppercase tracking-widest text-cream/90 hover:text-cream transition-colors ml-2 min-h-[44px]"
             >
               <ArrowLeft size={14} />
               {t.backToMealmate}
@@ -1659,8 +1667,8 @@ export default function AssistantPage() {
         </div>
 
         {/* Slim status strip */}
-        <div className="border-t border-cream/10 bg-chocolate/20">
-          <div className="page-content py-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px] font-sans uppercase tracking-widest text-cream/80">
+        <div className="border-t border-cream/10 bg-chocolate/30">
+          <div className="page-content py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-sans uppercase tracking-wider text-cream/90">
             <div className="flex items-center gap-2">
               <span className="px-2.5 py-0.5 rounded-full bg-cream/10">
                 {backendOnline
@@ -1807,7 +1815,7 @@ export default function AssistantPage() {
             {voiceState === 'thinking' && (
               <div
                 aria-label="Assistant is typing"
-                className="self-start bg-cream/15 text-cream/80 rounded-2xl px-4 py-2.5 text-xs font-sans flex items-center gap-1.5"
+                className="self-start bg-cream/15 text-cream/90 rounded-2xl px-4 py-2.5 text-xs font-sans flex items-center gap-1.5"
               >
                 <span className="w-1.5 h-1.5 rounded-full bg-cream/70 animate-bounce" />
                 <span className="w-1.5 h-1.5 rounded-full bg-cream/70 animate-bounce [animation-delay:120ms]" />
@@ -1816,6 +1824,21 @@ export default function AssistantPage() {
               </div>
             )}
           </div>
+
+          {/* Mobile flow bridge: jump directly from chat to workspace when Dabba or results/cart are ready */}
+          {(mode === 'dabba' || results.length > 0 || cart.length > 0) && (
+            <div className="lg:hidden flex justify-end">
+              <button
+                type="button"
+                onClick={() => setMobilePane('workspace')}
+                className="min-h-[40px] px-4 py-1.5 rounded-full bg-butter text-charcoal text-xs font-sans font-semibold shadow-md hover:opacity-95 transition-opacity"
+              >
+                {mode === 'dabba'
+                  ? 'Open Dabba Workspace →'
+                  : `View ${results.length > 0 ? `${results.length} Options` : 'Cart'} →`}
+              </button>
+            </div>
+          )}
 
           {/* Input form (sticky on mobile) */}
           <form
@@ -2207,6 +2230,29 @@ export default function AssistantPage() {
           {/* Ranked search results (Dabba vs Live MCP vs Simulated) */}
           {mode === 'dabba' ? (
             <div className="flex flex-col gap-4">
+              {dabbaLoadError && (
+                <div
+                  role="alert"
+                  className="bg-chocolate/80 border border-butter/50 text-cream rounded-xl px-4 py-3 text-xs font-sans flex items-center justify-between gap-3"
+                >
+                  <span>{dabbaLoadError}</span>
+                  <button
+                    type="button"
+                    onClick={() => void loadDabbaData(sessionId)}
+                    className="px-3 py-1 rounded-full bg-butter text-charcoal font-semibold flex-shrink-0"
+                  >
+                    Retry
+                  </button>
+                </div>
+              )}
+
+              {dabbaLoading && dabbaPlans.length === 0 ? (
+                <div className="flex flex-col gap-3" aria-busy="true" aria-label="Loading Campus Dabba">
+                  <div className="bg-cream/90 rounded-2xl p-5 h-20 animate-pulse" />
+                  <div className="bg-cream/90 rounded-2xl p-5 h-36 animate-pulse" />
+                  <div className="bg-cream/90 rounded-2xl p-5 h-36 animate-pulse" />
+                </div>
+              ) : null}
               <DabbaSubscriptionCard
                 subscription={dabbaSubscription}
                 plan={dabbaPlans.find((p) => p.id === dabbaSubscription?.plan_id)}

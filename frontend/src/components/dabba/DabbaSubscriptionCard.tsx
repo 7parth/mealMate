@@ -26,8 +26,8 @@ export default function DabbaSubscriptionCard({
       <div className="flex items-start justify-between gap-3">
         <div>
           <span
-            className={`inline-block text-[10px] font-sans font-semibold uppercase tracking-widest px-2.5 py-0.5 rounded-full mb-1 ${
-              isPaused ? 'bg-butter text-charcoal' : 'bg-lettuce/20 text-lettuce'
+            className={`inline-block text-[11px] font-sans font-semibold uppercase tracking-wider px-2.5 py-0.5 rounded-full mb-1 ${
+              isPaused ? 'bg-butter text-charcoal' : 'bg-lettuce/15 text-lettuce-ink'
             }`}
           >
             {isPaused ? 'Paused' : t.dabba.subscription.active}
@@ -45,7 +45,7 @@ export default function DabbaSubscriptionCard({
         <button
           type="button"
           onClick={onTogglePause}
-          className="px-3.5 py-1.5 rounded-full border border-charcoal/25 text-xs font-sans font-semibold text-charcoal hover:bg-charcoal/10 transition-colors"
+          className="px-3.5 min-h-[44px] py-2 rounded-full border border-charcoal/25 text-xs font-sans font-semibold text-charcoal hover:bg-charcoal/10 transition-colors"
         >
           {t.dabba.subscription.pauseResume}
         </button>
@@ -71,14 +71,14 @@ export default function DabbaSubscriptionCard({
       </div>
 
       {!isPaused && (
-        <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-charcoal/10 text-[10px] font-sans text-center">
-          <div className="rounded-lg bg-lettuce/15 text-lettuce font-semibold py-1.5 px-1">
+        <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-charcoal/10 text-[11px] font-sans text-center">
+          <div className="rounded-lg bg-lettuce/15 text-lettuce-ink font-semibold py-1.5 px-1">
             1. Subscribed
           </div>
-          <div className="rounded-lg bg-butter/30 text-charcoal font-medium py-1.5 px-1">
+          <div className="rounded-lg bg-butter/35 text-charcoal font-medium py-1.5 px-1">
             2. Kitchen Preps
           </div>
-          <div className="rounded-lg bg-charcoal/5 text-charcoal/80 font-medium py-1.5 px-1 truncate">
+          <div className="rounded-lg bg-charcoal/5 text-charcoal/85 font-medium py-1.5 px-1 truncate tabular-nums">
             3. Drop {dropPoint ? dropPoint.window_start : subscription.window_start}
           </div>
         </div>

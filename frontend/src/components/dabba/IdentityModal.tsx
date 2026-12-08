@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Phone, X } from 'lucide-react';
 import { claimIdentity, getIdentityMe } from '../../api';
 import type { UIStrings } from '../../i18n';
@@ -25,6 +25,15 @@ export default function IdentityModal({
   const [displayName, setDisplayName] = useState('');
   const [inlineError, setInlineError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -111,6 +120,7 @@ export default function IdentityModal({
               <input
                 type="tel"
                 inputMode="numeric"
+                autoFocus
                 maxLength={14}
                 value={rawDigits}
                 onChange={(e) => {
