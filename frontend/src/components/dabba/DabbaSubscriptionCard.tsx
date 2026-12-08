@@ -69,6 +69,20 @@ export default function DabbaSubscriptionCard({
           </span>
         </div>
       </div>
+
+      {!isPaused && (
+        <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-charcoal/10 text-[10px] font-sans text-center">
+          <div className="rounded-lg bg-lettuce/15 text-lettuce font-semibold py-1.5 px-1">
+            1. Subscribed
+          </div>
+          <div className="rounded-lg bg-butter/30 text-charcoal font-medium py-1.5 px-1">
+            2. Kitchen Preps
+          </div>
+          <div className="rounded-lg bg-charcoal/5 text-charcoal/80 font-medium py-1.5 px-1 truncate">
+            3. Drop {dropPoint ? dropPoint.window_start : subscription.window_start}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

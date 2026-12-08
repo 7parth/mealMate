@@ -13,13 +13,6 @@ interface IdentityModalProps {
   t: UIStrings;
 }
 
-function formatIndianPhoneDisplay(rawDigits: string): string {
-  const d = rawDigits.slice(0, 10);
-  if (!d) return '';
-  if (d.length <= 5) return `+91 ${d}`;
-  return `+91 ${d.slice(0, 5)} ${d.slice(5)}`;
-}
-
 export default function IdentityModal({
   open,
   sessionId,
@@ -111,23 +104,29 @@ export default function IdentityModal({
             <label className="block text-xs font-sans font-semibold text-charcoal mb-1">
               {t.identity.phoneLabel}
             </label>
-            <input
-              type="tel"
-              inputMode="numeric"
-              value={formatIndianPhoneDisplay(rawDigits)}
-              onChange={(e) => {
-                const digitsOnly = e.target.value.replace(/\D/g, '');
-                const trimmed =
-                  digitsOnly.startsWith('91') && digitsOnly.length > 10
-                    ? digitsOnly.slice(2)
-                    : digitsOnly;
-                setRawDigits(trimmed.slice(0, 10));
-                if (inlineError) setInlineError(null);
-              }}
-              placeholder={t.identity.phonePlaceholder}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-charcoal/25 bg-white text-sm font-mono text-charcoal focus:outline-none focus:border-terracotta"
-              required
-            />
+            <div className="flex items-center rounded-xl border border-charcoal/25 bg-white focus-within:border-terracotta overflow-hidden">
+              <span className="px-3 py-2.5 text-sm font-mono text-charcoal/70 bg-charcoal/5 border-r border-charcoal/15 select-none">
+                +91
+              </span>
+              <input
+                type="tel"
+                inputMode="numeric"
+                maxLength={14}
+                value={rawDigits}
+                onChange={(e) => {
+                  const digitsOnly = e.target.value.replace(/\D/g, '');
+                  const clean =
+                    digitsOnly.length > 10 && digitsOnly.startsWith('91')
+                      ? digitsOnly.slice(2, 12)
+                      : digitsOnly.slice(0, 10);
+                  setRawDigits(clean);
+                  if (inlineError) setInlineError(null);
+                }}
+                placeholder="9876543210"
+                className="w-full px-3.5 py-2.5 bg-white text-sm font-mono text-charcoal focus:outline-none"
+                required
+              />
+            </div>
             {inlineError && (
               <p className="text-xs font-sans text-terracotta mt-1">{inlineError}</p>
             )}

@@ -8,6 +8,7 @@ interface DabbaCheckoutSheetProps {
   mealsRemaining: number;
   submitting?: boolean;
   onConfirmSubscribe: () => void;
+  onBack?: () => void;
   t: UIStrings;
 }
 
@@ -17,6 +18,7 @@ export default function DabbaCheckoutSheet({
   mealsRemaining,
   submitting = false,
   onConfirmSubscribe,
+  onBack,
   t,
 }: DabbaCheckoutSheetProps) {
   const [showIncluded, setShowIncluded] = useState(false);
@@ -28,6 +30,15 @@ export default function DabbaCheckoutSheet({
 
   return (
     <div className="bg-cream text-charcoal rounded-2xl p-5 shadow-lg border-2 border-butter">
+      {onBack && (
+        <button
+          type="button"
+          onClick={onBack}
+          className="text-xs font-sans font-semibold text-terracotta hover:underline mb-3 inline-flex items-center gap-1"
+        >
+          ← Change plan
+        </button>
+      )}
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-[10px] font-sans uppercase tracking-widest text-terracotta font-semibold">

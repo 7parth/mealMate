@@ -387,6 +387,8 @@ export default function AssistantPage() {
   const [dabbaUserVotes, setDabbaUserVotes] = useState<string[]>([]);
   const [dabbaCheckoutOpen, setDabbaCheckoutOpen] = useState(false);
   const [dabbaBusy, setDabbaBusy] = useState(false);
+  const [mobilePane, setMobilePane] = useState<'chat' | 'workspace'>('chat');
+  const [dabbaTab, setDabbaTab] = useState<'plans' | 'menu' | 'logistics'>('plans');
   const [identityModalOpen, setIdentityModalOpen] = useState(false);
   const pendingDabbaActionRef = useRef<(() => void) | null>(null);
   const [identityToast, setIdentityToast] = useState<string | null>(null);
@@ -1552,8 +1554,8 @@ export default function AssistantPage() {
     <div className="min-h-screen bg-terracotta text-cream flex flex-col">
       {/* ── Header ─────────────────────────────────────────────────────────── */}
       <header className="border-b border-cream/15">
-        <div className="page-content flex flex-wrap items-center justify-between gap-4 py-4">
-          <div className="flex items-center gap-4">
+        <div className="page-content flex flex-wrap items-center justify-between gap-3 py-3.5">
+          <div className="flex items-center gap-3">
             <a
               href="/"
               onClick={(e) => {
@@ -1565,20 +1567,6 @@ export default function AssistantPage() {
               <span className="font-serif text-2xl font-bold leading-none">Meal</span>
               <span className="font-serif text-2xl font-normal italic leading-none">mate</span>
             </a>
-            <span className="text-[10px] font-sans uppercase tracking-widest px-3 py-1 rounded-full bg-cream/15 text-cream/90">
-              {backendOnline
-                ? llmProvider === 'none'
-                  ? t.offlineMode
-                  : `${t.aiModePrefix}: ${llmProvider}`
-                : t.backendDisconnected}
-            </span>
-            <span
-              className={`text-[10px] font-sans uppercase tracking-widest px-3 py-1 rounded-full font-semibold ${
-                liveMcpMode ? 'bg-butter text-charcoal' : 'bg-cream/15 text-cream/90'
-              }`}
-            >
-              {liveMcpMode ? 'Live Swiggy' : 'Demo'}
-            </span>
             <DabbaModeToggle
               mode={mode}
               liveMcpMode={liveMcpMode}
@@ -1589,6 +1577,7 @@ export default function AssistantPage() {
             />
             <UserBadge
               onSignedOut={() => {
+                setDabbaCheckoutOpen(false);
                 void bootstrapNewSession(language);
               }}
               t={t}
@@ -1668,12 +1657,54 @@ export default function AssistantPage() {
             </button>
           </div>
         </div>
+
+        {/* Slim status strip */}
+        <div className="border-t border-cream/10 bg-chocolate/20">
+          <div className="page-content py-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px] font-sans uppercase tracking-widest text-cream/80">
+            <div className="flex items-center gap-2">
+              <span className="px-2.5 py-0.5 rounded-full bg-cream/10">
+                {backendOnline
+                  ? llmProvider === 'none'
+                    ? t.offlineMode
+                    : `${t.aiModePrefix}: ${llmProvider}`
+                  : t.backendDisconnected}
+              </span>
+              <span
+                className={`px-2.5 py-0.5 rounded-full font-semibold ${
+                  liveMcpMode ? 'bg-butter text-charcoal' : 'bg-cream/10 text-cream/90'
+                }`}
+              >
+                {liveMcpMode ? 'Live Swiggy' : 'Demo'}
+              </span>
+            </div>
+            <div className="lg:hidden flex items-center bg-cream/10 rounded-full p-0.5">
+              <button
+                type="button"
+                onClick={() => setMobilePane('chat')}
+                className={`px-3 py-0.5 rounded-full text-[10px] font-semibold transition-colors ${
+                  mobilePane === 'chat' ? 'bg-cream text-terracotta' : 'text-cream/80'
+                }`}
+              >
+                Chat
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobilePane('workspace')}
+                className={`px-3 py-0.5 rounded-full text-[10px] font-semibold transition-colors ${
+                  mobilePane === 'workspace' ? 'bg-butter text-charcoal' : 'text-cream/80'
+                }`}
+              >
+                {mode === 'dabba' ? 'Dabba' : `Cart (${cart.length})`}
+              </button>
+            </div>
+          </div>
+        </div>
       </header>
 
       {/* ── Main two-column workspace ──────────────────────────────────────── */}
-      <main className="flex-1 page-content py-8 pb-28 md:pb-8 grid lg:grid-cols-2 gap-10 items-start">
+      <main className="flex-1 page-content py-6 sm:py-8 pb-24 lg:pb-8 grid lg:grid-cols-2 gap-10 items-start">
         {/* Left: Conversation + Input */}
-        <section className="flex flex-col gap-5">
+        <section className={`flex-col gap-5 ${mobilePane === 'chat' ? 'flex' : 'hidden lg:flex'}`}>
           <div>
             <p className="text-xs font-sans uppercase tracking-[0.22em] text-cream/65 mb-2">
               {t.eyebrow}
@@ -1786,13 +1817,13 @@ export default function AssistantPage() {
             )}
           </div>
 
-          {/* Input form */}
+          {/* Input form (sticky on mobile) */}
           <form
             onSubmit={(e) => {
               e.preventDefault();
               void submitMessage(inputValue);
             }}
-            className="flex flex-col gap-2"
+            className="flex flex-col gap-2 sticky bottom-2 z-20 bg-terracotta/95 backdrop-blur-sm py-2 rounded-2xl lg:static lg:bg-transparent lg:py-0"
           >
             <div className="flex items-center gap-3">
               <div
@@ -2157,7 +2188,10 @@ export default function AssistantPage() {
         </section>
 
         {/* Right: Ranked options, Cart, Demo Order Confirmation */}
-        <section className="flex flex-col gap-5" aria-live="polite">
+        <section
+          className={`flex-col gap-5 ${mobilePane === 'workspace' ? 'flex' : 'hidden lg:flex'}`}
+          aria-live="polite"
+        >
           {orderId !== null && (
             <div className="bg-cream text-charcoal rounded-2xl p-6 shadow-xl border-2 border-lettuce">
               <p className="text-xs font-sans font-semibold uppercase tracking-widest text-lettuce mb-1">
@@ -2208,115 +2242,159 @@ export default function AssistantPage() {
                 t={t}
               />
 
-              {dabbaCheckoutOpen &&
-              dabbaPlans.find((p) => p.id === dabbaState.selectedPlanId) ? (
-                <DabbaCheckoutSheet
-                  plan={
-                    dabbaPlans.find((p) => p.id === dabbaState.selectedPlanId)!
-                  }
-                  dropPoint={
-                    dabbaDropPoints.find(
-                      (d) => d.id === dabbaState.dropPointId
-                    ) ??
-                    dabbaDropPoints[0] ??
-                    null
-                  }
-                  mealsRemaining={dabbaState.mealsRemaining}
-                  submitting={dabbaBusy}
-                  onConfirmSubscribe={() => {
+              <div className="flex items-center gap-1.5 bg-cream/10 rounded-full p-1 text-xs font-sans">
+                <button
+                  type="button"
+                  onClick={() => setDabbaTab('plans')}
+                  className={`flex-1 py-1.5 px-3 rounded-full transition-colors ${
+                    dabbaTab === 'plans'
+                      ? 'bg-cream text-terracotta font-semibold'
+                      : 'text-cream/85 hover:text-cream'
+                  }`}
+                >
+                  Plans
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDabbaTab('menu')}
+                  className={`flex-1 py-1.5 px-3 rounded-full transition-colors ${
+                    dabbaTab === 'menu'
+                      ? 'bg-cream text-terracotta font-semibold'
+                      : 'text-cream/85 hover:text-cream'
+                  }`}
+                >
+                  Weekly Menu
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDabbaTab('logistics')}
+                  className={`flex-1 py-1.5 px-3 rounded-full transition-colors ${
+                    dabbaTab === 'logistics'
+                      ? 'bg-cream text-terracotta font-semibold'
+                      : 'text-cream/85 hover:text-cream'
+                  }`}
+                >
+                  Drop &amp; Squad
+                </button>
+              </div>
+
+              {dabbaTab === 'plans' &&
+                (dabbaCheckoutOpen &&
+                dabbaPlans.find((p) => p.id === dabbaState.selectedPlanId) ? (
+                  <DabbaCheckoutSheet
+                    plan={
+                      dabbaPlans.find((p) => p.id === dabbaState.selectedPlanId)!
+                    }
+                    dropPoint={
+                      dabbaDropPoints.find(
+                        (d) => d.id === dabbaState.dropPointId
+                      ) ??
+                      dabbaDropPoints[0] ??
+                      null
+                    }
+                    mealsRemaining={dabbaState.mealsRemaining}
+                    submitting={dabbaBusy}
+                    onBack={() => setDabbaCheckoutOpen(false)}
+                    onConfirmSubscribe={() => {
+                      requireIdentity(async () => {
+                        if (!sessionId || !dabbaState.selectedPlanId) return;
+                        const dpId =
+                          dabbaState.dropPointId || dabbaDropPoints[0]?.id;
+                        if (!dpId) return;
+                        setDabbaBusy(true);
+                        try {
+                          await subscribeDabba({
+                            session_id: sessionId,
+                            plan_id: dabbaState.selectedPlanId,
+                            drop_point_id: dpId,
+                          });
+                          setDabbaCheckoutOpen(false);
+                          await loadDabbaData(sessionId);
+                        } finally {
+                          setDabbaBusy(false);
+                        }
+                      });
+                    }}
+                    t={t}
+                  />
+                ) : (
+                  <DabbaPlanCards
+                    plans={dabbaPlans}
+                    selectedPlanId={dabbaState.selectedPlanId}
+                    dropPoints={dabbaDropPoints}
+                    selectedDropPointId={dabbaState.dropPointId}
+                    onSelectPlan={(plan) => {
+                      setDabbaState({ selectedPlanId: plan.id });
+                      setDabbaCheckoutOpen(true);
+                    }}
+                    t={t}
+                  />
+                ))}
+
+              {dabbaTab === 'menu' && (
+                <DabbaMenuWeek
+                  menu={dabbaMenu}
+                  tallies={dabbaTallies}
+                  userVotes={dabbaUserVotes}
+                  onVote={(itemKey) => {
                     requireIdentity(async () => {
-                      if (!sessionId || !dabbaState.selectedPlanId) return;
-                      const dpId =
-                        dabbaState.dropPointId || dabbaDropPoints[0]?.id;
-                      if (!dpId) return;
-                      setDabbaBusy(true);
-                      try {
-                        await subscribeDabba({
-                          session_id: sessionId,
-                          plan_id: dabbaState.selectedPlanId,
-                          drop_point_id: dpId,
-                        });
-                        setDabbaCheckoutOpen(false);
-                        await loadDabbaData(sessionId);
-                      } finally {
-                        setDabbaBusy(false);
-                      }
+                      const planId =
+                        dabbaState.selectedPlanId || dabbaPlans[0]?.id;
+                      if (!sessionId || !planId) return;
+                      const voteRes = await voteDabbaMenu({
+                        session_id: sessionId,
+                        plan_id: planId,
+                        item_key: itemKey,
+                      });
+                      setDabbaTallies(voteRes.tallies);
+                      setDabbaUserVotes(voteRes.user_votes ?? []);
                     });
-                  }}
-                  t={t}
-                />
-              ) : (
-                <DabbaPlanCards
-                  plans={dabbaPlans}
-                  selectedPlanId={dabbaState.selectedPlanId}
-                  dropPoints={dabbaDropPoints}
-                  selectedDropPointId={dabbaState.dropPointId}
-                  onSelectPlan={(plan) => {
-                    setDabbaState({ selectedPlanId: plan.id });
-                    setDabbaCheckoutOpen(true);
                   }}
                   t={t}
                 />
               )}
 
-              <DabbaMenuWeek
-                menu={dabbaMenu}
-                tallies={dabbaTallies}
-                userVotes={dabbaUserVotes}
-                onVote={(itemKey) => {
-                  requireIdentity(async () => {
-                    const planId =
-                      dabbaState.selectedPlanId || dabbaPlans[0]?.id;
-                    if (!sessionId || !planId) return;
-                    const voteRes = await voteDabbaMenu({
-                      session_id: sessionId,
-                      plan_id: planId,
-                      item_key: itemKey,
-                    });
-                    setDabbaTallies(voteRes.tallies);
-                    setDabbaUserVotes(voteRes.user_votes ?? []);
-                  });
-                }}
-                t={t}
-              />
+              {dabbaTab === 'logistics' && (
+                <>
+                  <DabbaDropPointPicker
+                    dropPoints={dabbaDropPoints}
+                    selectedDropPointId={dabbaState.dropPointId}
+                    onSelect={(dpId) => {
+                      requireIdentity(async () => {
+                        setDabbaState({ dropPointId: dpId });
+                        if (sessionId) {
+                          await selectDabbaDropPoint(sessionId, dpId);
+                          await loadDabbaData(sessionId);
+                        }
+                      });
+                    }}
+                    t={t}
+                  />
 
-              <DabbaDropPointPicker
-                dropPoints={dabbaDropPoints}
-                selectedDropPointId={dabbaState.dropPointId}
-                onSelect={(dpId) => {
-                  requireIdentity(async () => {
-                    setDabbaState({ dropPointId: dpId });
-                    if (sessionId) {
-                      await selectDabbaDropPoint(sessionId, dpId);
-                      await loadDabbaData(sessionId);
-                    }
-                  });
-                }}
-                t={t}
-              />
-
-              <DabbaSquadPanel
-                squad={dabbaSquad}
-                onCreateSquad={() => {
-                  requireIdentity(async () => {
-                    const dpId =
-                      dabbaState.dropPointId || dabbaDropPoints[0]?.id;
-                    if (!sessionId || !dpId) return;
-                    const sq = await createDabbaSquad(sessionId, dpId);
-                    setDabbaSquad(sq);
-                    setDabbaState({ squadId: sq.squad_id });
-                  });
-                }}
-                onJoinSquad={(inviteCode) => {
-                  requireIdentity(async () => {
-                    if (!sessionId) return;
-                    const sq = await joinDabbaSquad(sessionId, inviteCode);
-                    setDabbaSquad(sq);
-                    setDabbaState({ squadId: sq.squad_id });
-                  });
-                }}
-                t={t}
-              />
+                  <DabbaSquadPanel
+                    squad={dabbaSquad}
+                    onCreateSquad={() => {
+                      requireIdentity(async () => {
+                        const dpId =
+                          dabbaState.dropPointId || dabbaDropPoints[0]?.id;
+                        if (!sessionId || !dpId) return;
+                        const sq = await createDabbaSquad(sessionId, dpId);
+                        setDabbaSquad(sq);
+                        setDabbaState({ squadId: sq.squad_id });
+                      });
+                    }}
+                    onJoinSquad={(inviteCode) => {
+                      requireIdentity(async () => {
+                        if (!sessionId) return;
+                        const sq = await joinDabbaSquad(sessionId, inviteCode);
+                        setDabbaSquad(sq);
+                        setDabbaState({ squadId: sq.squad_id });
+                      });
+                    }}
+                    t={t}
+                  />
+                </>
+              )}
             </div>
           ) : liveMcpMode ? (
             <>
