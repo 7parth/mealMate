@@ -356,6 +356,7 @@ def _extract_dish(text: str) -> Optional[str]:
         "tea": "filter coffee",
         "chai": "filter coffee",
         "fries": "french fries",
+        "chicken": "chicken",
     }
     for word, canonical in _SHORT_ALIASES.items():
         if re.search(rf"\b{word}\b", t):

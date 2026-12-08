@@ -452,12 +452,97 @@ def run_turn(
     if intent is None and early_response is None:
         from app.lang.normalize import normalize_code_mixed
 
+        _DABBA_INTENTS = {
+            "subscribe_plan",
+            "check_credits",
+            "view_menu",
+            "vote_menu",
+            "set_drop_point",
+            "join_squad",
+        }
+        _FOOD_INTENTS = {
+            "search",
+            "add_to_cart",
+            "add_more",
+            "double_qty",
+            "remove_item",
+            "remove_one",
+            "undo",
+            "read_cart",
+            "confirm_order",
+            "set_address",
+            "select_result",
+            "list_options",
+            "order_status",
+        }
+
+        cur_mode = state.get("mode", "food_order")
         normalized = normalize_code_mixed(user_message)
         active_router = router or get_semantic_router()
         route_result = active_router.route(normalized)
-        confidence = route_result["confidence"]
+        top_k = route_result.get("top_k")
+        if top_k:
+            if cur_mode == "food_order":
+                filtered_top_k = [(lbl, sc) for lbl, sc in top_k if lbl not in _DABBA_INTENTS]
+            elif cur_mode == "dabba":
+                filtered_top_k = [(lbl, sc) for lbl, sc in top_k if lbl not in _FOOD_INTENTS]
+            else:
+                filtered_top_k = top_k
 
-        if confidence >= 0.85:
+            if filtered_top_k:
+                best_label = filtered_top_k[0][0]
+                best_score = float(filtered_top_k[0][1])
+                agreement = sum(1 for lbl, _ in filtered_top_k if lbl == best_label) / len(filtered_top_k)
+                confidence = float(best_score * agreement)
+            else:
+                best_label = "unknown"
+                confidence = 0.0
+        else:
+            raw_intent = route_result.get("intent", "unknown")
+            if (cur_mode == "food_order" and raw_intent in _DABBA_INTENTS) or (
+                cur_mode == "dabba" and raw_intent in _FOOD_INTENTS
+            ):
+                best_label = "unknown"
+                confidence = 0.0
+            else:
+                best_label = raw_intent
+                confidence = float(route_result.get("confidence", 0.0))
+            filtered_top_k = []
+
+        route_result["intent"] = best_label
+        route_result["confidence"] = confidence
+        route_result["top_k"] = filtered_top_k
+
+        from app.agent.llm import _extract_dish as _rescue_dish
+
+        rescued_dish = _rescue_dish(user_message) if cur_mode == "food_order" else None
+        lower_msg = user_message.lower()
+        is_short_food_fallback = (
+            confidence < 0.60
+            and cur_mode == "food_order"
+            and (
+                rescued_dish is not None
+                or (
+                    db is not None
+                    and len(user_message.split()) <= 5
+                    and not any(
+                        w in lower_msg
+                        for w in ("undo", "cancel", "confirm", "address", "yes", "no", "cart", "hi", "hello")
+                    )
+                )
+            )
+        )
+
+        if is_short_food_fallback or (rescued_dish and confidence < 0.85):
+            target_intent = (
+                "add_to_cart"
+                if re.search(r"\b(add|daal|dal|jod)\b", lower_msg)
+                and state.get("search_results")
+                else "search"
+            )
+            intent = extract_slots(user_message, target_intent, ctx)
+            allergy = intent.allergy_mentioned
+        elif confidence >= 0.85:
             routed_intent = route_result["intent"]
             intent = extract_slots(user_message, routed_intent, ctx)
             allergy = intent.allergy_mentioned
@@ -477,11 +562,7 @@ def run_turn(
                 }.get(lang, f"I think you want to {humanized}. Did I get that right?"),
             }
         else:
-            chips = [
-                _humanize_intent(lbl, lang)
-                for lbl, _ in (route_result.get("top_k") or [])[:2]
-            ]
-            # Deduplicate while preserving order
+            chips = [_humanize_intent(lbl, lang) for lbl, _ in filtered_top_k[:2]]
             unique_chips = list(dict.fromkeys(chips))
             chips_str = " or ".join(unique_chips) if unique_chips else "search for a dish or check your cart"
             early_response = {
@@ -492,6 +573,24 @@ def run_turn(
                     "en-IN": f"I'm not sure — did you want to {chips_str}?",
                 }.get(lang, f"I'm not sure — did you want to {chips_str}?"),
             }
+
+    if intent is not None:
+        if intent.dish_name:
+            state["current_dish"] = intent.dish_name
+        if intent.quantity:
+            state["current_quantity"] = intent.quantity
+        if intent.address:
+            state["current_address"] = intent.address
+        if intent.platform_preference:
+            state["current_platform"] = intent.platform_preference
+        if intent.prefer_veg is not None:
+            state["prefer_veg"] = intent.prefer_veg
+        if intent.max_spice:
+            state["max_spice"] = intent.max_spice
+        if intent.budget_rupees is not None:
+            state["budget_paise"] = int(intent.budget_rupees * 100)
+        if intent.sort_by:
+            state["sort_by"] = intent.sort_by
 
     # ── Step 2: route ─────────────────────────────────────────────────────────
     result_updates: dict = {}
