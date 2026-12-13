@@ -285,6 +285,7 @@ _KNOWN_DISHES = [
     "classic veg burger", "chicken burger", "french fries",
     "chicken wings", "milkshake",
     "hyderabadi dum biryani", "veg biryani", "mutton biryani", "raita", "haleem",
+    "chicken fry", "chicken fried rice", "paneer crispy", "dal khichdi",
 ]
 
 # Devanagari → English dish name aliases (Hindi + Marathi)
