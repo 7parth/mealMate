@@ -21,6 +21,7 @@ router = APIRouter(prefix="/chat", tags=["chat"])
 class ChatRequest(BaseModel):
     session_id: Optional[str] = None
     message: str
+    alternatives: Optional[list[str]] = None
     language: Optional[str] = None
     # Demo knobs
     simulate_platform_down: Optional[str] = None   # "swiggy"
@@ -128,7 +129,13 @@ def chat_turn(
 
     # Run one conversation turn — pass coords in memory only for distance ranking
     coords = (body.lat, body.lng) if body.lat is not None and body.lng is not None else None
-    updated_state = run_turn(state, body.message, db, user_coords=coords)
+    updated_state = run_turn(
+        state,
+        body.message,
+        db,
+        user_coords=coords,
+        alternatives=body.alternatives,
+    )
 
     # Persist updated state (no coordinates stored)
     db_session.state_json = json.dumps(dict(updated_state))

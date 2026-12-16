@@ -1120,6 +1120,7 @@ export default function AssistantPage() {
     r.lang = language;
     r.interimResults = true;
     r.continuous = false;
+    r.maxAlternatives = 5;
     recognitionRef.current = r;
 
     let handled = false;
@@ -1134,15 +1135,9 @@ export default function AssistantPage() {
       }, delayMs);
     };
 
-    const normalizeAsrHomophones = (input: string): string =>
-      input.replace(
-        /\b(?:which|wedge|wage|witch)\s+(biryani|pulao|burger|roll|frankie|thali|noodles|fried\s+rice|pizza|wrap|momos|bowl|sandwich)\b/gi,
-        'veg $1'
-      );
-
-    const commitTranscript = (raw: string) => {
+    const commitTranscript = (raw: string, alternatives?: string[]) => {
       if (handled) return;
-      const cleaned = normalizeAsrHomophones(raw.trim());
+      const cleaned = raw.trim();
       if (silenceTimerRef.current) {
         clearTimeout(silenceTimerRef.current);
         silenceTimerRef.current = null;
@@ -1164,7 +1159,7 @@ export default function AssistantPage() {
       recognitionRef.current = null;
       setInterimTranscript('');
       setInputValue('');
-      void submitMessage(cleaned);
+      void submitMessage(cleaned, alternatives);
       // Keep mic open for voice barge-in during thinking/speaking
       scheduleRestart(250);
     };
@@ -1175,6 +1170,23 @@ export default function AssistantPage() {
       if (Date.now() - ttsStartedAtRef.current < 300) return;
 
       const interim = Array.from(e.results).map((res) => res[0].transcript).join('');
+      const lastRes = e.results[e.results.length - 1];
+      const nBestAlts: string[] = [];
+      if (lastRes) {
+        const prefix = Array.from(e.results)
+          .slice(0, -1)
+          .map((res) => res[0].transcript.trim())
+          .filter(Boolean)
+          .join(' ');
+        for (let k = 0; k < lastRes.length; k++) {
+          const altText = lastRes[k]?.transcript?.trim();
+          if (!altText) continue;
+          const combined = prefix ? `${prefix} ${altText}` : altText;
+          if (!nBestAlts.includes(combined)) {
+            nBestAlts.push(combined);
+          }
+        }
+      }
       const normInterim = interim.trim().toLowerCase();
       const normSpoken = lastSpokenTextRef.current.trim().toLowerCase();
       if (normInterim && normSpoken && (normSpoken === normInterim || (normInterim.length > 6 && normSpoken.includes(normInterim)))) {
@@ -1191,9 +1203,9 @@ export default function AssistantPage() {
       if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
       const isFinal = e.results[e.results.length - 1]?.isFinal;
       if (isFinal) {
-        commitTranscript(interim);
+        commitTranscript(interim, nBestAlts);
       } else {
-        silenceTimerRef.current = setTimeout(() => commitTranscript(interim), 1200);
+        silenceTimerRef.current = setTimeout(() => commitTranscript(interim, nBestAlts), 1200);
       }
     };
 
@@ -1398,7 +1410,7 @@ export default function AssistantPage() {
     }
   }
 
-  async function submitMessage(text: string) {
+  async function submitMessage(text: string, alternatives?: string[]) {
     const trimmed = text.trim();
     if (!trimmed) return;
 
@@ -1732,7 +1744,8 @@ export default function AssistantPage() {
         downPlatform,
         userCoords,
         controller.signal,
-        language
+        language,
+        alternatives
       );
       if (controller.signal.aborted) return;
 

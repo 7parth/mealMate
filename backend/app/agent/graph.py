@@ -371,6 +371,7 @@ def run_turn(
     user_coords: Optional[tuple[float, float]] = None,
     router=None,
     dabba_repo=None,
+    alternatives: Optional[list[str]] = None,
 ) -> ConversationState:
     """
     Process one user turn and return the updated ConversationState.
@@ -382,6 +383,13 @@ def run_turn(
     user_coords: (lat, lng) from browser geolocation. Used only for distance
     ranking in node_search; never persisted in state or orders.
     """
+    if state.get("mode", "food_order") == "food_order":
+        from app.agent.asr_corrector import correct_asr_utterance
+
+        user_message = correct_asr_utterance(
+            user_message, db=db, alternatives=alternatives
+        )
+
     # Append user message to history
     state = dict(state)   # shallow copy so we don't mutate the caller's dict
     state["messages"] = list(state["messages"]) + [

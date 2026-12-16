@@ -65,6 +65,7 @@ export function sendChatTurn(
   coords?: { lat: number; lng: number } | null,
   signal?: AbortSignal,
   language?: AppLanguage,
+  alternatives?: string[],
 ): Promise<ChatResponse> {
   return requestJson<ChatResponse>('/chat', {
     method: 'POST',
@@ -72,6 +73,7 @@ export function sendChatTurn(
     body: JSON.stringify({
       session_id: sessionId,
       message,
+      ...(alternatives && alternatives.length > 0 ? { alternatives } : {}),
       ...(language ? { language } : {}),
       ...(simulatePlatformDown ? { simulate_platform_down: simulatePlatformDown } : {}),
       // Coordinates are sent in memory for distance ranking only; never stored server-side
