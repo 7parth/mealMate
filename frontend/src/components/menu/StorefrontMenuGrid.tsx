@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, Loader2, Receipt, Search, Sparkles, X } from 'lucide-react';
+import { useState } from 'react';
+import { ChevronDown, Loader2, Receipt, Search, Sparkles, X } from 'lucide-react';
 import type { UIStrings } from '../../i18n';
 import type { CartItem, CatalogMenuItem, MenuCartConflict } from '../../types';
-import { prefersReducedMotion } from '../assistant/GhostCursorLayer';
 
 interface StorefrontMenuGridProps {
   items: CatalogMenuItem[];
@@ -67,72 +66,11 @@ export default function StorefrontMenuGrid({
   activeTargetId,
   t,
 }: StorefrontMenuGridProps) {
-  const [breakdownItem, setBreakdownItem] = useState<CatalogMenuItem | null>(null);
-  const originRectRef = useRef<DOMRect | null>(null);
-  const triggerBtnRef = useRef<HTMLButtonElement | null>(null);
-  const glassCardRef = useRef<HTMLDivElement | null>(null);
-  const glassBackdropRef = useRef<HTMLDivElement | null>(null);
+  const [openBreakdowns, setOpenBreakdowns] = useState<Record<number, boolean>>({});
 
-  const closeBreakdown = useCallback(() => {
-    setBreakdownItem(null);
-    window.requestAnimationFrame(() => {
-      triggerBtnRef.current?.focus();
-    });
-  }, []);
-
-  // Body scroll lock + Escape close while glass breakdown overlay is open
-  useEffect(() => {
-    if (!breakdownItem) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeBreakdown();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [breakdownItem, closeBreakdown]);
-
-  // GPU-composited WAAPI FLIP from the clicked card rect -> frosted glass modal
-  useLayoutEffect(() => {
-    if (!breakdownItem || prefersReducedMotion()) return;
-    const modal = glassCardRef.current;
-    const backdrop = glassBackdropRef.current;
-    const origin = originRectRef.current;
-
-    if (backdrop && typeof backdrop.animate === 'function') {
-      backdrop.animate([{ opacity: 0 }, { opacity: 1 }], {
-        duration: 220,
-        easing: 'ease-out',
-      });
-    }
-    if (modal && origin && typeof modal.animate === 'function') {
-      const target = modal.getBoundingClientRect();
-      const dx = origin.left + origin.width / 2 - (target.left + target.width / 2);
-      const dy = origin.top + origin.height / 2 - (target.top + target.height / 2);
-      const sx = Math.max(0.45, origin.width / Math.max(1, target.width));
-      const sy = Math.max(0.45, origin.height / Math.max(1, target.height));
-      try {
-        modal.animate(
-          [
-            {
-              transform: `translate3d(${dx}px, ${dy}px, 0) scale(${sx}, ${sy})`,
-              opacity: 0.65,
-            },
-            {
-              transform: 'translate3d(0, 0, 0) scale(1, 1)',
-              opacity: 1,
-            },
-          ],
-          { duration: 300, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
-        );
-      } catch {
-        // Ignore unsupported WAAPI environments
-      }
-    }
-  }, [breakdownItem]);
+  const toggleBreakdown = (listingId: number) => {
+    setOpenBreakdowns((prev) => ({ ...prev, [listingId]: !prev[listingId] }));
+  };
 
   const qtyByListing = new Map<number, number>();
   for (const c of cart) {
@@ -401,18 +339,18 @@ export default function StorefrontMenuGrid({
       ) : (
         <div className="grid sm:grid-cols-2 gap-3.5 items-stretch">
           {items.map((item) => {
-            const isOpen = breakdownItem?.listing_id === item.listing_id;
+            const isOpen = Boolean(openBreakdowns[item.listing_id]);
             const cardTarget = `dish-card-${item.listing_id}`;
             const isCardTargeted = activeTargetId === cardTarget;
             return (
               <div
                 key={item.listing_id}
                 data-agent-target={cardTarget}
-                className={`bg-cream text-charcoal rounded-2xl p-4 shadow-md flex flex-col justify-between gap-3 transition-all ${
+                className={`relative overflow-hidden min-h-[212px] bg-cream text-charcoal rounded-2xl p-4 shadow-md flex flex-col justify-between gap-3 transition-all ${
                   isCardTargeted ? 'ring-4 ring-butter scale-[1.01]' : ''
                 }`}
               >
-                <div>
+                <div className={`transition-opacity duration-200 ${isOpen ? 'opacity-25' : 'opacity-100'}`}>
                   <div className="flex items-center justify-between gap-2 mb-1.5">
                     <div className="flex items-center gap-1.5 min-w-0">
                       <DietIndicator diet={item.diet_type} />
@@ -442,7 +380,7 @@ export default function StorefrontMenuGrid({
                   )}
                 </div>
 
-                <div>
+                <div className={`transition-opacity duration-200 ${isOpen ? 'opacity-25' : 'opacity-100'}`}>
                   <div className="flex items-center justify-between gap-2 pt-2 border-t border-charcoal/10">
                     <div>
                       <div className="flex items-baseline gap-1.5">
@@ -456,141 +394,95 @@ export default function StorefrontMenuGrid({
                       <button
                         type="button"
                         aria-expanded={isOpen}
-                        onClick={(e) => {
-                          if (isOpen) {
-                            closeBreakdown();
-                            return;
-                          }
-                          const cardEl = e.currentTarget.closest(
-                            '[data-agent-target]'
-                          ) as HTMLElement | null;
-                          originRectRef.current =
-                            cardEl?.getBoundingClientRect() ??
-                            e.currentTarget.getBoundingClientRect();
-                          triggerBtnRef.current = e.currentTarget;
-                          setBreakdownItem(item);
-                        }}
+                        onClick={() => toggleBreakdown(item.listing_id)}
                         className="inline-flex items-center gap-0.5 text-[10px] font-sans text-terracotta hover:underline"
                       >
                         {t.breakdown}
-                        {isOpen ? <ChevronUp size={11} /> : <ChevronDown size={11} />}
+                        <ChevronDown size={11} />
                       </button>
                     </div>
                     {renderCartButton(item, 'dish-add')}
                   </div>
                 </div>
+
+                {/* In-Place Frosted Glass Breakdown Overlay (stays strictly inside this tile) */}
+                <div
+                  aria-hidden={!isOpen}
+                  className={`absolute inset-0 z-20 rounded-2xl bg-ivory/88 backdrop-blur-xl border border-butter/60 p-3.5 flex flex-col justify-between transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+                    isOpen
+                      ? 'opacity-100 translate-y-0 scale-100 pointer-events-auto'
+                      : 'opacity-0 translate-y-4 scale-[0.97] pointer-events-none'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <Receipt size={11} className="text-terracotta flex-shrink-0" />
+                        <span className="text-[10px] font-sans font-bold uppercase tracking-wider text-terracotta">
+                          {t.breakdown}
+                        </span>
+                      </div>
+                      <h4 className="font-serif text-sm font-bold text-charcoal truncate">
+                        {item.dish}
+                      </h4>
+                    </div>
+                    <button
+                      type="button"
+                      tabIndex={isOpen ? 0 : -1}
+                      aria-label={`Close ${item.dish} breakdown`}
+                      onClick={() => toggleBreakdown(item.listing_id)}
+                      className="w-7 h-7 rounded-full bg-charcoal/10 hover:bg-charcoal/20 text-charcoal flex items-center justify-center transition-colors flex-shrink-0"
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+
+                  <div className="rounded-xl bg-white/65 backdrop-blur-sm border border-charcoal/10 px-2.5 py-2 grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] font-sans">
+                    <div className="flex justify-between gap-1 text-charcoal/80">
+                      <span className="truncate">{t.foodLabel}</span>
+                      <span className="font-mono font-medium">₹{item.items_total}</span>
+                    </div>
+                    <div className="flex justify-between gap-1 text-charcoal/80">
+                      <span className="truncate">{t.delivery}</span>
+                      <span className="font-mono font-medium">₹{item.delivery_fee}</span>
+                    </div>
+                    <div className="flex justify-between gap-1 text-charcoal/80">
+                      <span className="truncate">{t.platformFee}</span>
+                      <span className="font-mono font-medium">₹{item.platform_fee}</span>
+                    </div>
+                    <div className="flex justify-between gap-1 text-charcoal/80">
+                      <span className="truncate">{t.packaging}</span>
+                      <span className="font-mono font-medium">₹{item.packaging_fee}</span>
+                    </div>
+                    <div className="flex justify-between gap-1 text-charcoal/80">
+                      <span className="truncate">{t.taxGst}</span>
+                      <span className="font-mono font-medium">₹{item.tax}</span>
+                    </div>
+                    {item.coupon_discount > 0 ? (
+                      <div className="flex justify-between gap-1 text-lettuce font-semibold">
+                        <span className="truncate">{t.discount}</span>
+                        <span className="font-mono">-₹{item.coupon_discount}</span>
+                      </div>
+                    ) : (
+                      <div />
+                    )}
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-0.5">
+                    <div>
+                      <span className="text-[10px] font-sans uppercase tracking-wider text-charcoal/60 block leading-none">
+                        {t.total}
+                      </span>
+                      <span className="font-serif text-lg font-bold text-charcoal leading-tight">
+                        ₹{item.grand_total}
+                      </span>
+                    </div>
+                    {renderCartButton(item, 'glass-add')}
+                  </div>
+                </div>
               </div>
             );
           })}
-        </div>
-      )}
-
-      {/* Frosted Glass Breakdown Sheet (Overlay + WAAPI FLIP — zero grid reflow) */}
-      {breakdownItem && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label={`${breakdownItem.dish} ${t.breakdown}`}
-        >
-          <div
-            ref={glassBackdropRef}
-            onClick={closeBreakdown}
-            className="absolute inset-0 bg-charcoal/55 backdrop-blur-md will-change-[backdrop-filter]"
-          />
-
-          <div
-            ref={glassCardRef}
-            className="relative z-10 w-full max-w-md overflow-hidden rounded-3xl bg-ivory/85 backdrop-blur-2xl border border-white/75 ring-1 ring-butter/40 shadow-[0_24px_64px_rgba(33,26,21,0.45)] text-charcoal p-6"
-          >
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 bg-gradient-to-br from-white/55 via-transparent to-butter/15"
-            />
-
-            <div className="relative flex flex-col gap-4">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <div className="flex items-center gap-2 mb-1">
-                    <DietIndicator diet={breakdownItem.diet_type} />
-                    <span className="inline-flex items-center gap-1 text-[10px] font-sans font-semibold uppercase tracking-widest text-terracotta">
-                      <Receipt size={11} />
-                      {t.breakdown}
-                    </span>
-                    <span className="text-[10px] font-sans uppercase tracking-wider text-charcoal/50">
-                      · {t.simulatedTag}
-                    </span>
-                  </div>
-                  <h3 className="font-serif text-2xl font-bold leading-snug">
-                    {breakdownItem.dish}
-                  </h3>
-                  <p className="text-xs font-sans text-charcoal/70 mt-0.5">
-                    {breakdownItem.restaurant} · ★ {breakdownItem.rating.toFixed(1)} ·{' '}
-                    {breakdownItem.delivery_time_minutes} {t.minUnit}
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={closeBreakdown}
-                  aria-label="Close breakdown"
-                  className="w-8 h-8 rounded-full bg-charcoal/10 hover:bg-charcoal/20 text-charcoal flex items-center justify-center transition-colors flex-shrink-0"
-                >
-                  <X size={15} />
-                </button>
-              </div>
-
-              {breakdownItem.description && (
-                <p className="text-xs font-sans text-charcoal/75 leading-relaxed">
-                  {breakdownItem.description}
-                </p>
-              )}
-
-              <div className="rounded-2xl bg-white/55 backdrop-blur-md border border-charcoal/10 p-4 flex flex-col gap-2 text-xs font-sans">
-                <div className="flex items-center justify-between text-charcoal/80">
-                  <span>{t.foodLabel} (1×)</span>
-                  <span className="font-mono font-medium">₹{breakdownItem.items_total}</span>
-                </div>
-                <div className="flex items-center justify-between text-charcoal/80">
-                  <span>{t.delivery}</span>
-                  <span className="font-mono font-medium">₹{breakdownItem.delivery_fee}</span>
-                </div>
-                <div className="flex items-center justify-between text-charcoal/80">
-                  <span>{t.platformFee}</span>
-                  <span className="font-mono font-medium">₹{breakdownItem.platform_fee}</span>
-                </div>
-                <div className="flex items-center justify-between text-charcoal/80">
-                  <span>{t.packaging}</span>
-                  <span className="font-mono font-medium">₹{breakdownItem.packaging_fee}</span>
-                </div>
-                <div className="flex items-center justify-between text-charcoal/80">
-                  <span>{t.taxGst}</span>
-                  <span className="font-mono font-medium">₹{breakdownItem.tax}</span>
-                </div>
-                {breakdownItem.coupon_discount > 0 && (
-                  <div className="flex items-center justify-between text-lettuce font-semibold">
-                    <span>{t.discount}</span>
-                    <span className="font-mono">-₹{breakdownItem.coupon_discount}</span>
-                  </div>
-                )}
-                <div className="pt-2 mt-1 border-t border-charcoal/15 flex items-center justify-between">
-                  <span className="font-sans font-bold uppercase tracking-wider text-xs text-charcoal">
-                    {t.total}
-                  </span>
-                  <span className="font-serif text-2xl font-bold text-charcoal">
-                    ₹{breakdownItem.grand_total}
-                  </span>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between gap-3 pt-1">
-                <span className="text-[11px] font-sans text-charcoal/60">
-                  {breakdownItem.cuisine} · {breakdownItem.spice_level.replace('_', ' ')}
-                </span>
-                {renderCartButton(breakdownItem, 'glass-add')}
-              </div>
-            </div>
-          </div>
         </div>
       )}
     </div>
