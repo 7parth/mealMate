@@ -474,6 +474,7 @@ def run_turn(
             "select_result",
             "list_options",
             "order_status",
+            "vague_query",
         }
 
         cur_mode = state.get("mode", "food_order")
@@ -542,7 +543,9 @@ def run_turn(
             )
             intent = extract_slots(user_message, target_intent, ctx)
             allergy = intent.allergy_mentioned
-        elif confidence >= 0.85:
+        elif confidence >= 0.85 or (
+            confidence >= 0.60 and route_result.get("intent") == "vague_query"
+        ):
             routed_intent = route_result["intent"]
             intent = extract_slots(user_message, routed_intent, ctx)
             allergy = intent.allergy_mentioned
@@ -805,8 +808,52 @@ def run_turn(
         else:
             result_updates = node_ask_missing(state, db, "dish")
 
-    elif intent.intent == "vague_query" and getattr(intent, "vague_suggestion", None):
-        result_updates = {"response_text": intent.vague_suggestion}
+    elif intent.intent == "vague_query":
+        from app.pricing.recommender import RecommendationContext, recommend_dishes
+
+        budget_paise = state.get("budget_paise")
+        rec_res = recommend_dishes(
+            db,
+            RecommendationContext(
+                session_id=state.get("session_id"),
+                veg_only=bool(state.get("prefer_veg")),
+                max_budget_rupees=round(budget_paise / 100, 2) if budget_paise else None,
+                max_spice=state.get("max_spice"),
+                craving_query=user_message,
+                cart_dish_names=[str(c.get("dish_name", "")) for c in state.get("cart", [])],
+                cart_listing_ids={int(c["listing_id"]) for c in state.get("cart", []) if c.get("listing_id")},
+                limit=3,
+            ),
+        )
+        picks = rec_res["items"]
+        if picks:
+            top = picks[0]
+            lines = [
+                f"{i + 1}. {p['dish']} ({p['restaurant']}) — ₹{round(p['grand_total'])} · {p['reason']}"
+                for i, p in enumerate(picks)
+            ]
+            reply = {
+                "hi-IN": (
+                    f"अभी के लिए सबसे बढ़िया सुझाव:\n" + "\n".join(lines)
+                    + "\nपहला, दूसरा बोलें या कोई डिश नाम बताएं।"
+                ),
+                "mr-IN": (
+                    f"तुमच्यासाठी खास पर्याय:\n" + "\n".join(lines)
+                    + "\nपहिला, दुसरा म्हणा किंवा डिश निवडा."
+                ),
+                "en-IN": (
+                    f"Here are personalized picks for you ({rec_res['meal_slot']}):\n"
+                    + "\n".join(lines)
+                    + f"\nSay 'first' to add {top['dish']}, or tell me what you're craving."
+                ),
+            }.get(lang, f"Here are personalized picks for you:\n" + "\n".join(lines))
+            result_updates = {
+                "search_results": picks,
+                "response_text": reply,
+            }
+        else:
+            fallback_text = getattr(intent, "vague_suggestion", None) or "What type of dish would you like to try?"
+            result_updates = {"response_text": fallback_text}
 
     elif intent.intent == "switch_to_dabba":
         result_updates = {

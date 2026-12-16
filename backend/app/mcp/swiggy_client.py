@@ -240,6 +240,7 @@ ALLOWED_FOOD_TOOLS = {
     "update_food_cart",
     "get_food_cart",
     "flush_food_cart",
+    "get_food_orders",
 }
 
 

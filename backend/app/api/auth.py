@@ -30,6 +30,23 @@ class PreferencesPatchIn(BaseModel):
     preferences: dict[str, Any]
 
 
+def get_optional_user(
+    authorization: Optional[str] = Header(default=None),
+    mealmate_token: Optional[str] = Cookie(default=None),
+) -> Optional[dict[str, Any]]:
+    token: Optional[str] = None
+    if authorization and authorization.lower().startswith("bearer "):
+        token = authorization[7:].strip()
+    elif mealmate_token:
+        token = mealmate_token.strip()
+    if not token:
+        return None
+    try:
+        return verify_token(token)
+    except ValueError:
+        return None
+
+
 def get_current_user(
     authorization: Optional[str] = Header(default=None),
     mealmate_token: Optional[str] = Cookie(default=None),

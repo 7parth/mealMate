@@ -40,6 +40,8 @@ interface PrefsState {
   jain: boolean;
   noOnionGarlic: boolean;
   defaultBudget: number | null;
+  spiceLevel: string | null;
+  favoriteCuisines: string[];
   speechRate: number;
   showActionFlow: boolean;
   mode: MealMateMode;
@@ -52,6 +54,8 @@ interface PrefsState {
   toggleJain: () => void;
   toggleNoOnionGarlic: () => void;
   setDefaultBudget: (budget: number | null) => void;
+  setSpiceLevel: (spice: string | null) => void;
+  toggleFavoriteCuisine: (cuisine: string) => void;
   setSpeechRate: (rate: number) => void;
   toggleShowActionFlow: () => void;
   setMode: (mode: MealMateMode) => void;
@@ -105,6 +109,8 @@ export const usePrefsStore = create<PrefsState>()(
       jain: false,
       noOnionGarlic: false,
       defaultBudget: null,
+      spiceLevel: null,
+      favoriteCuisines: [],
       speechRate: 1.0,
       showActionFlow: true,
       mode: 'food_order',
@@ -141,6 +147,18 @@ export const usePrefsStore = create<PrefsState>()(
       toggleJain: () => set((s) => ({ jain: !s.jain })),
       toggleNoOnionGarlic: () => set((s) => ({ noOnionGarlic: !s.noOnionGarlic })),
       setDefaultBudget: (defaultBudget) => set({ defaultBudget }),
+      setSpiceLevel: (spiceLevel) => set({ spiceLevel }),
+      toggleFavoriteCuisine: (cuisine) =>
+        set((s) => {
+          const exists = s.favoriteCuisines.some(
+            (c) => c.toLowerCase() === cuisine.toLowerCase()
+          );
+          return {
+            favoriteCuisines: exists
+              ? s.favoriteCuisines.filter((c) => c.toLowerCase() !== cuisine.toLowerCase())
+              : [...s.favoriteCuisines, cuisine],
+          };
+        }),
       setSpeechRate: (speechRate) => set({ speechRate }),
       toggleShowActionFlow: () => set((s) => ({ showActionFlow: !s.showActionFlow })),
       setMode: (mode) => set({ mode }),
@@ -165,6 +183,13 @@ export const usePrefsStore = create<PrefsState>()(
             typeof prefs.defaultBudget === 'number' || prefs.defaultBudget === null
               ? (prefs.defaultBudget as number | null)
               : s.defaultBudget,
+          spiceLevel:
+            typeof prefs.spiceLevel === 'string' || prefs.spiceLevel === null
+              ? (prefs.spiceLevel as string | null)
+              : s.spiceLevel,
+          favoriteCuisines: Array.isArray(prefs.favoriteCuisines)
+            ? (prefs.favoriteCuisines as string[])
+            : s.favoriteCuisines,
           usualAddress:
             typeof prefs.usualAddress === 'string' || prefs.usualAddress === null
               ? (prefs.usualAddress as string | null)

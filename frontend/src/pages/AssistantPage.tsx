@@ -46,6 +46,7 @@ import {
   getSwiggyMcpCart,
   getSwiggyMcpStatus,
   joinDabbaSquad,
+  logFoodEvent,
   logoutSwiggyMcp,
   matchSwiggyMcpAddress,
   pauseDabbaSubscription,
@@ -213,6 +214,10 @@ export default function AssistantPage() {
     noOnionGarlic,
     toggleNoOnionGarlic,
     defaultBudget,
+    spiceLevel,
+    setSpiceLevel,
+    favoriteCuisines,
+    toggleFavoriteCuisine,
     usualAddress,
     setUsualAddress,
     savedAddresses,
@@ -421,6 +426,7 @@ export default function AssistantPage() {
   const [assistantExpanded, setAssistantExpanded] = useState(false);
   const [catalogItems, setCatalogItems] = useState<CatalogMenuItem[]>([]);
   const [pickedForYou, setPickedForYou] = useState<CatalogMenuItem[]>([]);
+  const [mealSlot, setMealSlot] = useState<string | undefined>(undefined);
   const [catalogCuisines, setCatalogCuisines] = useState<string[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [menuSearchQuery, setMenuSearchQuery] = useState('');
@@ -702,31 +708,44 @@ export default function AssistantPage() {
         jain,
         noOnionGarlic,
         defaultBudget,
+        spiceLevel,
+        favoriteCuisines,
         usualAddress,
         savedAddresses,
         showActionFlow,
       },
       token
     ).catch(() => {});
-  }, [user, vegOnly, jain, noOnionGarlic, defaultBudget, usualAddress, savedAddresses, showActionFlow]);
+  }, [user, vegOnly, jain, noOnionGarlic, defaultBudget, spiceLevel, favoriteCuisines, usualAddress, savedAddresses, showActionFlow]);
 
-  // Load browseable Swiggy menu catalog when browsing Food Order mode
+  // Load browseable Swiggy menu catalog + dynamic personalized Picked for you rail
+  const cartRefreshKey = `${cart.map((c) => `${c.listing_id}:${c.quantity}`).join(',')}|${orderId ?? ''}`;
   useEffect(() => {
     if (mode !== 'food_order' || liveMcpMode) return;
     let cancelled = false;
     setCatalogLoading(true);
-    fetchMenuCatalog({
-      diet: menuDietFilter === 'all' ? undefined : menuDietFilter,
-      cuisine: menuCuisineFilter,
-      max_budget: menuMaxBudgetFilter ?? undefined,
-      q: menuSearchQuery,
-      lat: userCoords?.lat,
-      lng: userCoords?.lng,
-    })
+    const token = usePrefsStore.getState().authToken;
+    fetchMenuCatalog(
+      {
+        diet: menuDietFilter === 'all' ? undefined : menuDietFilter,
+        cuisine: menuCuisineFilter,
+        max_budget: menuMaxBudgetFilter ?? undefined,
+        q: menuSearchQuery,
+        session_id: sessionId ?? undefined,
+        jain,
+        no_onion_garlic: noOnionGarlic,
+        max_spice: spiceLevel ?? undefined,
+        favorite_cuisines: favoriteCuisines,
+        lat: userCoords?.lat,
+        lng: userCoords?.lng,
+      },
+      token
+    )
       .then((res) => {
         if (cancelled) return;
         setCatalogItems(res.items);
         setPickedForYou(res.picked_for_you);
+        setMealSlot(res.meal_slot);
         setCatalogCuisines(res.cuisines);
       })
       .catch(() => {})
@@ -739,11 +758,19 @@ export default function AssistantPage() {
   }, [
     mode,
     liveMcpMode,
+    sessionId,
+    user,
+    vegOnly,
+    jain,
+    noOnionGarlic,
+    spiceLevel,
+    favoriteCuisines,
     menuDietFilter,
     menuCuisineFilter,
     menuMaxBudgetFilter,
     menuSearchQuery,
     userCoords,
+    cartRefreshKey,
   ]);
 
   const runChoreography = useCallback(async (actions: ChoreographyAction[]) => {
@@ -844,12 +871,15 @@ export default function AssistantPage() {
         usePrefsStore.getState().setSessionId(sid);
       }
       try {
-        const res = await postMenuCartAction({
-          session_id: sid,
-          action,
-          listing_id: listingId,
-          quantity: 1,
-        });
+        const res = await postMenuCartAction(
+          {
+            session_id: sid,
+            action,
+            listing_id: listingId,
+            quantity: 1,
+          },
+          usePrefsStore.getState().authToken
+        );
         setCartState(res.cart, undefined, false);
         setCartConflict(res.conflict);
         setPendingQuestionType(res.pending_question_type);
@@ -2115,6 +2145,7 @@ export default function AssistantPage() {
             <StorefrontMenuGrid
               items={catalogItems}
               pickedForYou={pickedForYou}
+              mealSlot={mealSlot}
               cuisines={catalogCuisines}
               loading={catalogLoading}
               cart={cart}
@@ -2127,6 +2158,14 @@ export default function AssistantPage() {
                   toggleVegOnly();
                 }
               }}
+              jain={jain}
+              onToggleJain={toggleJain}
+              noOnionGarlic={noOnionGarlic}
+              onToggleNoOnionGarlic={toggleNoOnionGarlic}
+              spiceLevel={spiceLevel}
+              onSpiceChange={setSpiceLevel}
+              favoriteCuisines={favoriteCuisines}
+              onToggleFavoriteCuisine={toggleFavoriteCuisine}
               cuisineFilter={menuCuisineFilter}
               onCuisineChange={setMenuCuisineFilter}
               maxBudgetFilter={menuMaxBudgetFilter}
@@ -2134,6 +2173,22 @@ export default function AssistantPage() {
               onAddItem={(item) => void handleMenuCartAction('add', item.listing_id)}
               onIncItem={(listingId) => void handleMenuCartAction('inc', listingId)}
               onDecItem={(listingId) => void handleMenuCartAction('dec', listingId)}
+              onInspectBreakdown={(item) => {
+                if (sessionId) {
+                  void logFoodEvent(
+                    {
+                      session_id: sessionId,
+                      event_type: 'view_breakdown',
+                      listing_id: item.listing_id,
+                      dish_name: item.dish,
+                      cuisine: item.cuisine,
+                      diet_type: item.diet_type,
+                      price_paise: Math.round(item.grand_total * 100),
+                    },
+                    usePrefsStore.getState().authToken
+                  ).catch(() => {});
+                }
+              }}
               cartConflict={cartConflict}
               onConfirmReplace={() => {
                 if (cartConflict) {

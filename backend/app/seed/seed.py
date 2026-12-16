@@ -195,6 +195,16 @@ RESTAURANTS: list[dict] = [
                     "zomato": {"price": 55,  "delivery": 20, "platform": 6, "packaging": 5, "coupon": 0,  "time": 25},
                 },
             },
+            {
+                "name": "Poha",
+                "description": "Light flattened rice tempered with mustard seeds, peanuts and lemon.",
+                "diet_type": DietType.veg,
+                "spice_level": SpiceLevel.mild,
+                "base_price": 60,
+                "listings": {
+                    "swiggy": {"price": 60, "delivery": 15, "platform": 5, "packaging": 5, "coupon": 10, "time": 18},
+                },
+            },
         ],
     },
     {
@@ -417,6 +427,16 @@ RESTAURANTS: list[dict] = [
                     "zomato": {"price": 15,  "delivery": 20, "platform": 6, "packaging": 5, "coupon": 0,  "time": 25},
                 },
             },
+            {
+                "name": "Masala Chai",
+                "description": "Hot spiced Indian tea brewed with ginger and cardamom.",
+                "diet_type": DietType.veg,
+                "spice_level": SpiceLevel.mild,
+                "base_price": 35,
+                "listings": {
+                    "swiggy": {"price": 35, "delivery": 15, "platform": 5, "packaging": 5, "coupon": 0, "time": 16},
+                },
+            },
         ],
     },
     {
@@ -481,6 +501,16 @@ RESTAURANTS: list[dict] = [
                     "zomato": {"price": 85,  "delivery": 25, "platform": 7, "packaging": 8, "coupon": 0,  "time": 40},
                 },
             },
+            {
+                "name": "Dal Khichdi",
+                "description": "Comforting homestyle lentil and rice bowl tempered with ghee.",
+                "diet_type": DietType.veg,
+                "spice_level": SpiceLevel.mild,
+                "base_price": 135,
+                "listings": {
+                    "swiggy": {"price": 135, "delivery": 20, "platform": 5, "packaging": 8, "coupon": 15, "time": 25},
+                },
+            },
         ],
     },
     {
@@ -543,6 +573,16 @@ RESTAURANTS: list[dict] = [
                 "listings": {
                     "swiggy": {"price": 129, "delivery": 45, "platform": 6, "packaging": 8,  "coupon": 0,  "time": 50},
                     "zomato": {"price": 135, "delivery": 40, "platform": 8, "packaging": 8,  "coupon": 0,  "time": 55},
+                },
+            },
+            {
+                "name": "Grilled Chicken Protein Bowl",
+                "description": "Herb-grilled chicken breast with sautéed veggies and brown rice (38g protein).",
+                "diet_type": DietType.non_veg,
+                "spice_level": SpiceLevel.medium,
+                "base_price": 195,
+                "listings": {
+                    "swiggy": {"price": 195, "delivery": 25, "platform": 5, "packaging": 10, "coupon": 20, "time": 28},
                 },
             },
         ],

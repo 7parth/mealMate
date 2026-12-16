@@ -185,6 +185,13 @@ export interface UIStrings {
     replacePrompt: string;
     replaceConfirm: string;
     replaceCancel: string;
+    tastePrefsLabel: string;
+    spiceAny: string;
+    spiceMild: string;
+    spiceMedium: string;
+    spiceHot: string;
+    jainTag: string;
+    proteinSuffix: string;
   };
   aiBubble: {
     askAi: string;
@@ -411,6 +418,13 @@ export const UI_STRINGS: Record<AppLanguage, UIStrings> = {
       replacePrompt: 'Cart has items from {current}. Replace with {item} from {next}?',
       replaceConfirm: 'Replace Cart',
       replaceCancel: 'Keep Current',
+      tastePrefsLabel: 'Spice Cap',
+      spiceAny: 'Any Spice',
+      spiceMild: 'Mild',
+      spiceMedium: 'Medium',
+      spiceHot: 'Hot',
+      jainTag: 'Jain',
+      proteinSuffix: 'g protein',
     },
     aiBubble: {
       askAi: 'Ask AI',
@@ -635,6 +649,13 @@ export const UI_STRINGS: Record<AppLanguage, UIStrings> = {
       replacePrompt: 'कार्ट में {current} के आइटम हैं। क्या {next} से {item} बदलें?',
       replaceConfirm: 'कार्ट बदलें',
       replaceCancel: 'पुराना रखें',
+      tastePrefsLabel: 'तीखापन',
+      spiceAny: 'कोई भी',
+      spiceMild: 'हल्का',
+      spiceMedium: 'मध्यम',
+      spiceHot: 'तीखा',
+      jainTag: 'जैन',
+      proteinSuffix: 'g प्रोटीन',
     },
     aiBubble: {
       askAi: 'AI से पूछें',
@@ -859,6 +880,13 @@ export const UI_STRINGS: Record<AppLanguage, UIStrings> = {
       replacePrompt: 'कार्टमध्ये {current} चे आयटम आहेत. {next} मधून {item} बदलायचे का?',
       replaceConfirm: 'कार्ट बदला',
       replaceCancel: 'सध्याचे ठेवा',
+      tastePrefsLabel: 'तिखटपणा',
+      spiceAny: 'कोणतेही',
+      spiceMild: 'कमी तिखट',
+      spiceMedium: 'मध्यम',
+      spiceHot: 'तिखट',
+      jainTag: 'जैन',
+      proteinSuffix: 'g प्रथिने',
     },
     aiBubble: {
       askAi: 'AI ला विचारा',

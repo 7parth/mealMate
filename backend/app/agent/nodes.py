@@ -415,6 +415,22 @@ def node_add_to_cart(
         new_cart = prev_cart + [item]
 
     new_history = (list(state.get("cart_history", [])) + [prev_cart])[-10:]
+    try:
+        from datetime import datetime, timedelta, timezone
+        from app.db.food_intelligence import ist_meal_slot
+        from app.db.recommender_repo import recommender_repo
+
+        recommender_repo.log_event(
+            session_id=state["session_id"],
+            event_type="add_to_cart",
+            listing_id=bp.listing_id,
+            dish_name=bp.dish_name,
+            diet_type=bp.diet_type.value,
+            price_paise=bp.grand_total_paise,
+            meal_slot=ist_meal_slot(datetime.now(timezone(timedelta(hours=5, minutes=30))).hour),
+        )
+    except Exception:
+        pass
     cart_total_paise = sum(c["grand_total_paise"] for c in new_cart)
     total_str = _rupees(bp.grand_total_paise)
 
@@ -588,6 +604,24 @@ def node_confirm_order(state: ConversationState, db: Session) -> dict:
     db.add(order)
     db.commit()
     db.refresh(order)
+
+    try:
+        from datetime import datetime, timedelta, timezone
+        from app.db.food_intelligence import ist_meal_slot
+        from app.db.recommender_repo import recommender_repo
+
+        _ist_slot = ist_meal_slot(datetime.now(timezone(timedelta(hours=5, minutes=30))).hour)
+        for citem in cart:
+            recommender_repo.log_event(
+                session_id=state["session_id"],
+                event_type="order_confirmed",
+                listing_id=int(citem["listing_id"]),
+                dish_name=str(citem["dish_name"]),
+                price_paise=int(citem["grand_total_paise"]),
+                meal_slot=_ist_slot,
+            )
+    except Exception:
+        pass
 
     total_str = _rupees(grand_total)
     resp = {

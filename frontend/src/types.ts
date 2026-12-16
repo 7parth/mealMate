@@ -198,14 +198,31 @@ export interface CatalogMenuItem extends SearchResultItem {
   description: string;
   diet_type: 'veg' | 'non_veg';
   spice_level: string;
+  calories?: number;
+  protein_g?: number;
+  jain_safe?: boolean;
+  no_onion_garlic_safe?: boolean;
+  meal_slots?: string[];
+  mood_tags?: string[];
+  reason?: string;
+  reason_code?: string;
+  score?: number;
 }
 
 export interface MenuCatalogResponse {
   platform: string;
   simulated: boolean;
+  meal_slot?: string;
   cuisines: string[];
   items: CatalogMenuItem[];
   picked_for_you: CatalogMenuItem[];
+}
+
+export interface RecommendationResponse {
+  meal_slot: string;
+  items: CatalogMenuItem[];
+  paired_addons: CatalogMenuItem[];
+  total_eligible: number;
 }
 
 export interface MenuCartConflict {

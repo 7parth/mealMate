@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from datetime import datetime, timedelta, timezone
 from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -12,6 +13,13 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.agent.graph import default_state
 from app.agent.state import CartItemState, ConversationState
+from app.api.auth import get_optional_user
+from app.db.auth_repo import auth_repo
+from app.db.food_intelligence import (
+    get_dish_intelligence,
+    ist_meal_slot,
+    matches_allergens_and_diet,
+)
 from app.db.models import (
     ConversationSession,
     DietType,
@@ -21,8 +29,12 @@ from app.db.models import (
     Restaurant,
     SessionStatus,
 )
+from app.db.recommender_repo import recommender_repo
 from app.db.session import get_db
 from app.pricing.engine import calculate_total, haversine_km
+from app.pricing.recommender import RecommendationContext, recommend_dishes
+
+_IST = timezone(timedelta(hours=5, minutes=30))
 
 router = APIRouter(prefix="/menu", tags=["menu"])
 
@@ -41,6 +53,12 @@ def _serialize_catalog_item(
     bp = calculate_total(listing, 1, distance_km=distance_km)
     dish: Dish = listing.dish
     rest: Restaurant = dish.restaurant
+    intel = get_dish_intelligence(
+        dish.name,
+        diet_type=dish.diet_type.value,
+        spice_level=dish.spice_level.value,
+        cuisine=rest.cuisine,
+    )
     data = bp.to_rupees()
     data.update(
         {
@@ -52,6 +70,12 @@ def _serialize_catalog_item(
             "description": dish.description or "",
             "diet_type": dish.diet_type.value,
             "spice_level": dish.spice_level.value,
+            "calories": intel.calories,
+            "protein_g": intel.protein_g,
+            "jain_safe": intel.jain_safe,
+            "no_onion_garlic_safe": intel.no_onion_garlic_safe,
+            "meal_slots": list(intel.meal_slots),
+            "mood_tags": list(intel.mood_tags),
         }
     )
     return data
@@ -79,8 +103,14 @@ def get_menu_catalog(
     cuisine: Optional[str] = Query(default=None),
     max_budget: Optional[float] = Query(default=None),
     q: Optional[str] = Query(default=None),
+    session_id: Optional[str] = Query(default=None),
+    jain: bool = Query(default=False),
+    no_onion_garlic: bool = Query(default=False),
+    max_spice: Optional[str] = Query(default=None),
+    favorite_cuisines: Optional[str] = Query(default=None),
     lat: Optional[float] = Query(default=None),
     lng: Optional[float] = Query(default=None),
+    claims: Optional[dict[str, Any]] = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     rows = (
@@ -105,14 +135,28 @@ def get_menu_catalog(
     for listing in rows:
         dish = listing.dish
         rest = dish.restaurant
+        intel = get_dish_intelligence(
+            dish.name,
+            diet_type=dish.diet_type.value,
+            spice_level=dish.spice_level.value,
+            cuisine=rest.cuisine,
+        )
         if diet_norm in (DietType.veg.value, DietType.non_veg.value):
             if dish.diet_type.value != diet_norm:
                 continue
+        if (jain or no_onion_garlic) and not matches_allergens_and_diet(
+            intel,
+            dish.diet_type.value,
+            veg_only=(diet_norm == DietType.veg.value),
+            jain=jain,
+            no_onion_garlic=no_onion_garlic,
+        ):
+            continue
         if cuisine_norm and cuisine_norm != "all":
             if rest.cuisine.lower() != cuisine_norm:
                 continue
         if q_norm:
-            haystack = f"{dish.name} {dish.description or ''} {rest.name} {rest.cuisine}".lower()
+            haystack = f"{dish.name} {dish.description or ''} {rest.name} {rest.cuisine} {' '.join(intel.mood_tags)}".lower()
             if q_norm not in haystack:
                 continue
 
@@ -130,43 +174,71 @@ def get_menu_catalog(
     # Sort default catalog by rating desc, then delivery time asc, then grand_total asc
     items.sort(key=lambda it: (-it["rating"], it["delivery_time_minutes"], it["grand_total"]))
 
-    # "Picked for you" highlights best value-rated dishes (up to 4 diverse restaurants)
-    picked: list[dict[str, Any]] = []
-    seen_rests: set[str] = set()
-    value_sorted = sorted(
-        items,
-        key=lambda it: (
-            -(it["rating"] * 20 + (15 if it["coupon_discount"] > 0 else 0) - it["grand_total"] * 0.05),
-            it["delivery_time_minutes"],
+    # Hybrid personalized "Picked for you" rail using Two-Tower + UCB + Slot + FOOD NET pairing
+    user_id = claims.get("sub") if claims else None
+    stored_prefs: dict[str, Any] = {}
+    if user_id:
+        try:
+            prof = auth_repo.get_user_profile(user_id)
+            if prof and isinstance(prof.get("preferences"), dict):
+                stored_prefs = prof["preferences"]
+        except Exception:
+            stored_prefs = {}
+
+    cart_names: list[str] = []
+    cart_lids: set[int] = set()
+    if session_id:
+        sess_row = db.get(ConversationSession, session_id)
+        if sess_row and sess_row.state_json:
+            try:
+                raw_st = json.loads(sess_row.state_json)
+                for c in raw_st.get("cart", []):
+                    if c.get("dish_name"):
+                        cart_names.append(str(c["dish_name"]))
+                    if c.get("listing_id"):
+                        cart_lids.add(int(c["listing_id"]))
+            except Exception:
+                pass
+
+    fav_list = (
+        [c.strip() for c in favorite_cuisines.split(",") if c.strip()]
+        if favorite_cuisines is not None
+        else list(stored_prefs.get("favoriteCuisines", []) or [])
+    )
+    rec = recommend_dishes(
+        db,
+        RecommendationContext(
+            user_id=user_id,
+            session_id=session_id,
+            veg_only=(diet_norm == DietType.veg.value) or bool(stored_prefs.get("vegOnly", False)),
+            jain=jain or bool(stored_prefs.get("jain", False)),
+            no_onion_garlic=no_onion_garlic or bool(stored_prefs.get("noOnionGarlic", False)),
+            max_budget_rupees=max_budget if max_budget is not None else stored_prefs.get("defaultBudget"),
+            max_spice=max_spice or stored_prefs.get("spiceLevel"),
+            favorite_cuisines=fav_list,
+            craving_query=q_norm or None,
+            cart_dish_names=cart_names,
+            cart_listing_ids=cart_lids,
+            lat=lat,
+            lng=lng,
+            limit=4,
         ),
     )
-    for it in value_sorted:
-        if it["restaurant"] not in seen_rests:
-            picked.append(it)
-            seen_rests.add(it["restaurant"])
-        if len(picked) >= 4:
-            break
-    if len(picked) < 4:
-        picked_ids = {p["listing_id"] for p in picked}
-        for it in value_sorted:
-            if it["listing_id"] not in picked_ids:
-                picked.append(it)
-                picked_ids.add(it["listing_id"])
-            if len(picked) >= 4:
-                break
 
     return {
         "platform": "swiggy",
         "simulated": True,
+        "meal_slot": rec["meal_slot"],
         "cuisines": all_cuisines,
         "items": items,
-        "picked_for_you": picked,
+        "picked_for_you": rec["items"],
     }
 
 
 @router.post("/cart")
 def menu_cart_action(
     body: MenuCartActionRequest,
+    claims: Optional[dict[str, Any]] = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     sid = body.session_id or str(uuid.uuid4())
@@ -275,6 +347,7 @@ def menu_cart_action(
                     MenuCartActionRequest(
                         session_id=sid, action="add", listing_id=listing.id, quantity=1
                     ),
+                    claims=claims,
                     db=db,
                 )
             new_qty = min(10, prev_cart[existing_idx]["quantity"] + 1)
@@ -325,6 +398,24 @@ def menu_cart_action(
 
     db_session.state_json = json.dumps(dict(state))
     db.commit()
+
+    if not conflict and body.action in ("add", "inc", "replace") and body.listing_id is not None:
+        matched_item = next(
+            (c for c in state.get("cart", []) if c["listing_id"] == body.listing_id),
+            None,
+        )
+        if matched_item:
+            recommender_repo.log_event(
+                user_id=claims.get("sub") if claims else None,
+                session_id=sid,
+                event_type="add_to_cart",
+                listing_id=body.listing_id,
+                dish_name=matched_item["dish_name"],
+                cuisine="",
+                diet_type="veg",
+                price_paise=int(matched_item["grand_total_paise"]),
+                meal_slot=ist_meal_slot(datetime.now(_IST).hour),
+            )
 
     return {
         "session_id": sid,

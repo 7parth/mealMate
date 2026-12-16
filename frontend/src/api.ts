@@ -8,6 +8,7 @@ import type {
   HealthResponse,
   MenuCartActionResponse,
   MenuCatalogResponse,
+  RecommendationResponse,
   SessionResponse,
   SwiggyMcpAddressesResponse,
   SwiggyMcpCartResponse,
@@ -439,14 +440,22 @@ export function logoutAuth(): Promise<{ logged_out: boolean }> {
 
 // ── Swiggy-Style Storefront Catalog & Direct Cart ─────────────────────────────
 
-export function fetchMenuCatalog(params?: {
-  diet?: 'veg' | 'non_veg';
-  cuisine?: string;
-  max_budget?: number;
-  q?: string;
-  lat?: number;
-  lng?: number;
-}): Promise<MenuCatalogResponse> {
+export function fetchMenuCatalog(
+  params?: {
+    diet?: 'veg' | 'non_veg';
+    cuisine?: string;
+    max_budget?: number;
+    q?: string;
+    session_id?: string;
+    jain?: boolean;
+    no_onion_garlic?: boolean;
+    max_spice?: string;
+    favorite_cuisines?: string[];
+    lat?: number;
+    lng?: number;
+  },
+  token?: string | null
+): Promise<MenuCatalogResponse> {
   const sp = new URLSearchParams();
   if (params?.diet) sp.set('diet', params.diet);
   if (params?.cuisine && params.cuisine !== 'All') sp.set('cuisine', params.cuisine);
@@ -454,22 +463,96 @@ export function fetchMenuCatalog(params?: {
     sp.set('max_budget', String(params.max_budget));
   }
   if (params?.q?.trim()) sp.set('q', params.q.trim());
+  if (params?.session_id) sp.set('session_id', params.session_id);
+  if (params?.jain) sp.set('jain', 'true');
+  if (params?.no_onion_garlic) sp.set('no_onion_garlic', 'true');
+  if (params?.max_spice) sp.set('max_spice', params.max_spice);
+  if (params?.favorite_cuisines?.length) {
+    sp.set('favorite_cuisines', params.favorite_cuisines.join(','));
+  }
   if (params?.lat !== undefined && params?.lng !== undefined) {
     sp.set('lat', String(params.lat));
     sp.set('lng', String(params.lng));
   }
   const qs = sp.toString();
-  return requestJson(`/menu${qs ? `?${qs}` : ''}`);
+  return requestJson(`/menu${qs ? `?${qs}` : ''}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
 }
 
-export function postMenuCartAction(params: {
-  session_id: string;
-  action: 'add' | 'inc' | 'dec' | 'remove' | 'replace' | 'clear';
-  listing_id?: number;
-  quantity?: number;
-}): Promise<MenuCartActionResponse> {
+export function fetchRecommendations(
+  params?: {
+    session_id?: string;
+    craving?: string;
+    veg_only?: boolean;
+    jain?: boolean;
+    no_onion_garlic?: boolean;
+    max_budget?: number;
+    spice_level?: string;
+    favorite_cuisines?: string[];
+    lat?: number;
+    lng?: number;
+    limit?: number;
+  },
+  token?: string | null
+): Promise<RecommendationResponse> {
+  const sp = new URLSearchParams();
+  if (params?.session_id) sp.set('session_id', params.session_id);
+  if (params?.craving) sp.set('craving', params.craving);
+  if (params?.veg_only !== undefined) sp.set('veg_only', String(params.veg_only));
+  if (params?.jain !== undefined) sp.set('jain', String(params.jain));
+  if (params?.no_onion_garlic !== undefined) {
+    sp.set('no_onion_garlic', String(params.no_onion_garlic));
+  }
+  if (params?.max_budget && params.max_budget > 0) {
+    sp.set('max_budget', String(params.max_budget));
+  }
+  if (params?.spice_level) sp.set('spice_level', params.spice_level);
+  if (params?.favorite_cuisines?.length) {
+    sp.set('favorite_cuisines', params.favorite_cuisines.join(','));
+  }
+  if (params?.lat !== undefined && params?.lng !== undefined) {
+    sp.set('lat', String(params.lat));
+    sp.set('lng', String(params.lng));
+  }
+  if (params?.limit) sp.set('limit', String(params.limit));
+  const qs = sp.toString();
+  return requestJson(`/recommendations${qs ? `?${qs}` : ''}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+}
+
+export function logFoodEvent(
+  params: {
+    session_id: string;
+    event_type: 'view_breakdown' | 'add_to_cart' | 'order_confirmed' | 'search_click' | 'dismiss';
+    listing_id: number;
+    dish_name?: string;
+    cuisine?: string;
+    diet_type?: string;
+    price_paise?: number;
+  },
+  token?: string | null
+): Promise<{ recorded: boolean; meal_slot: string }> {
+  return requestJson('/recommendations/event', {
+    method: 'POST',
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: JSON.stringify(params),
+  });
+}
+
+export function postMenuCartAction(
+  params: {
+    session_id: string;
+    action: 'add' | 'inc' | 'dec' | 'remove' | 'replace' | 'clear';
+    listing_id?: number;
+    quantity?: number;
+  },
+  token?: string | null
+): Promise<MenuCartActionResponse> {
   return requestJson('/menu/cart', {
     method: 'POST',
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
     body: JSON.stringify(params),
   });
 }

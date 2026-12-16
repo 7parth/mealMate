@@ -6,6 +6,7 @@ import type { CartItem, CatalogMenuItem, MenuCartConflict } from '../../types';
 interface StorefrontMenuGridProps {
   items: CatalogMenuItem[];
   pickedForYou: CatalogMenuItem[];
+  mealSlot?: string;
   cuisines: string[];
   loading: boolean;
   cart: CartItem[];
@@ -13,6 +14,14 @@ interface StorefrontMenuGridProps {
   onSearchChange: (q: string) => void;
   dietFilter: 'all' | 'veg' | 'non_veg';
   onDietChange: (diet: 'all' | 'veg' | 'non_veg') => void;
+  jain: boolean;
+  onToggleJain: () => void;
+  noOnionGarlic: boolean;
+  onToggleNoOnionGarlic: () => void;
+  spiceLevel: string | null;
+  onSpiceChange: (spice: string | null) => void;
+  favoriteCuisines: string[];
+  onToggleFavoriteCuisine: (cuisine: string) => void;
   cuisineFilter: string;
   onCuisineChange: (cuisine: string) => void;
   maxBudgetFilter: number | null;
@@ -20,6 +29,7 @@ interface StorefrontMenuGridProps {
   onAddItem: (item: CatalogMenuItem) => void;
   onIncItem: (listingId: number) => void;
   onDecItem: (listingId: number) => void;
+  onInspectBreakdown?: (item: CatalogMenuItem) => void;
   cartConflict: MenuCartConflict | null;
   onConfirmReplace: () => void;
   onCancelReplace: () => void;
@@ -46,6 +56,7 @@ function DietIndicator({ diet }: { diet: 'veg' | 'non_veg' }) {
 export default function StorefrontMenuGrid({
   items,
   pickedForYou,
+  mealSlot,
   cuisines,
   loading,
   cart,
@@ -53,6 +64,14 @@ export default function StorefrontMenuGrid({
   onSearchChange,
   dietFilter,
   onDietChange,
+  jain,
+  onToggleJain,
+  noOnionGarlic,
+  onToggleNoOnionGarlic,
+  spiceLevel,
+  onSpiceChange,
+  favoriteCuisines,
+  onToggleFavoriteCuisine,
   cuisineFilter,
   onCuisineChange,
   maxBudgetFilter,
@@ -60,6 +79,7 @@ export default function StorefrontMenuGrid({
   onAddItem,
   onIncItem,
   onDecItem,
+  onInspectBreakdown,
   cartConflict,
   onConfirmReplace,
   onCancelReplace,
@@ -68,8 +88,12 @@ export default function StorefrontMenuGrid({
 }: StorefrontMenuGridProps) {
   const [openBreakdowns, setOpenBreakdowns] = useState<Record<number, boolean>>({});
 
-  const toggleBreakdown = (listingId: number) => {
-    setOpenBreakdowns((prev) => ({ ...prev, [listingId]: !prev[listingId] }));
+  const toggleBreakdown = (item: CatalogMenuItem) => {
+    const nextOpen = !openBreakdowns[item.listing_id];
+    setOpenBreakdowns((prev) => ({ ...prev, [item.listing_id]: nextOpen }));
+    if (nextOpen) {
+      onInspectBreakdown?.(item);
+    }
   };
 
   const qtyByListing = new Map<number, number>();
@@ -162,11 +186,18 @@ export default function StorefrontMenuGrid({
       {/* Picked for you rail */}
       {pickedForYou.length > 0 && (
         <div>
-          <div className="flex items-center gap-2 mb-2.5">
-            <Sparkles size={14} className="text-butter" />
-            <h2 className="text-xs font-sans font-semibold uppercase tracking-[0.2em] text-cream/85">
-              {t.menuStore.pickedForYou}
-            </h2>
+          <div className="flex items-center justify-between gap-2 mb-2.5">
+            <div className="flex items-center gap-2">
+              <Sparkles size={14} className="text-butter" />
+              <h2 className="text-xs font-sans font-semibold uppercase tracking-[0.2em] text-cream/85">
+                {t.menuStore.pickedForYou}
+              </h2>
+            </div>
+            {mealSlot && (
+              <span className="text-[10px] font-sans uppercase tracking-wider px-2 py-0.5 rounded-full bg-butter/20 text-butter border border-butter/35">
+                {mealSlot}
+              </span>
+            )}
           </div>
           <div className="flex gap-3 overflow-x-auto pb-2 snap-x">
             {pickedForYou.map((item) => {
@@ -176,7 +207,7 @@ export default function StorefrontMenuGrid({
                 <div
                   key={`picked-${item.listing_id}`}
                   data-agent-target={cardTarget}
-                  className={`snap-start min-w-[230px] max-w-[250px] flex-shrink-0 bg-cream text-charcoal rounded-2xl p-3.5 shadow-md flex flex-col justify-between gap-3 transition-all ${
+                  className={`snap-start min-w-[242px] max-w-[260px] flex-shrink-0 bg-cream text-charcoal rounded-2xl p-3.5 shadow-md flex flex-col justify-between gap-2.5 transition-all ${
                     isTargeted ? 'ring-4 ring-butter scale-[1.02]' : ''
                   }`}
                 >
@@ -192,12 +223,25 @@ export default function StorefrontMenuGrid({
                         ★ {item.rating.toFixed(1)}
                       </span>
                     </div>
+                    {item.reason && (
+                      <div className="mb-1">
+                        <span className="inline-block text-[10px] font-sans font-semibold px-2 py-0.5 rounded-full bg-terracotta/15 text-terracotta truncate max-w-full">
+                          {item.reason}
+                        </span>
+                      </div>
+                    )}
                     <h3 className="font-serif text-base font-bold leading-snug line-clamp-1">
                       {item.dish}
                     </h3>
                     <p className="text-[11px] font-sans text-charcoal/70 truncate">
                       {item.restaurant} · {item.delivery_time_minutes} {t.minUnit}
                     </p>
+                    {item.calories !== undefined && (
+                      <p className="text-[10px] font-sans text-charcoal/55 mt-0.5">
+                        {item.calories} kcal · {item.protein_g ?? 0}
+                        {t.menuStore.proteinSuffix}
+                      </p>
+                    )}
                   </div>
                   <div className="flex items-center justify-between gap-2 pt-1 border-t border-charcoal/10">
                     <div>
@@ -273,6 +317,29 @@ export default function StorefrontMenuGrid({
             );
           })}
 
+          <button
+            type="button"
+            onClick={onToggleJain}
+            className={`px-3 py-1 rounded-full border transition-all ${
+              jain
+                ? 'bg-lettuce text-cream border-lettuce font-semibold'
+                : 'border-cream/25 text-cream/80 hover:bg-cream/10'
+            }`}
+          >
+            {t.menuStore.jainTag}
+          </button>
+          <button
+            type="button"
+            onClick={onToggleNoOnionGarlic}
+            className={`px-3 py-1 rounded-full border transition-all ${
+              noOnionGarlic
+                ? 'bg-lettuce text-cream border-lettuce font-semibold'
+                : 'border-cream/25 text-cream/80 hover:bg-cream/10'
+            }`}
+          >
+            {t.noOnionGarlic}
+          </button>
+
           <span className="h-4 w-px bg-cream/20 mx-0.5" aria-hidden="true" />
 
           {[
@@ -300,28 +367,74 @@ export default function StorefrontMenuGrid({
           })}
         </div>
 
-        {/* Cuisine chips */}
+        {/* Cuisine & Favorite Cuisines + Spice Cap */}
         {cuisines.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-sans">
-            {['All', ...cuisines].map((c) => {
-              const active = cuisineFilter === c;
-              const label = c === 'All' ? t.menuStore.allCuisines : c;
-              return (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-sans">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {['All', ...cuisines].map((c) => {
+                const active = cuisineFilter === c;
+                const isFav = favoriteCuisines.some((fc) => fc.toLowerCase() === c.toLowerCase());
+                const label = c === 'All' ? t.menuStore.allCuisines : c;
+                return (
+                  <div key={c} className="inline-flex items-center">
+                    <button
+                      type="button"
+                      data-agent-target={`filter-cuisine-${c.toLowerCase().replace(/\s+/g, '-')}`}
+                      onClick={() => onCuisineChange(c)}
+                      className={`px-2.5 py-1 transition-colors ${
+                        c !== 'All' ? 'rounded-l-full' : 'rounded-full'
+                      } ${
+                        active
+                          ? 'bg-cream text-terracotta font-semibold'
+                          : 'bg-cream/10 text-cream/80 hover:bg-cream/20'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                    {c !== 'All' && (
+                      <button
+                        type="button"
+                        aria-label={`Favorite ${c}`}
+                        title={isFav ? `Unpin ${c}` : `Pin ${c} to your taste picks`}
+                        onClick={() => onToggleFavoriteCuisine(c)}
+                        className={`px-1.5 py-1 rounded-r-full border-l border-charcoal/20 text-[10px] transition-colors ${
+                          isFav
+                            ? 'bg-butter text-charcoal font-bold'
+                            : 'bg-cream/10 text-cream/65 hover:bg-cream/20'
+                        }`}
+                      >
+                        {isFav ? '★' : '☆'}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-1">
+              <span className="text-[10px] uppercase tracking-wider text-cream/60 mr-1">
+                {t.menuStore.tastePrefsLabel}:
+              </span>
+              {[
+                { val: null, label: t.menuStore.spiceAny },
+                { val: 'mild', label: t.menuStore.spiceMild },
+                { val: 'medium', label: t.menuStore.spiceMedium },
+                { val: 'hot', label: t.menuStore.spiceHot },
+              ].map((sp) => (
                 <button
-                  key={c}
+                  key={sp.label}
                   type="button"
-                  data-agent-target={`filter-cuisine-${c.toLowerCase().replace(/\s+/g, '-')}`}
-                  onClick={() => onCuisineChange(c)}
-                  className={`px-2.5 py-1 rounded-full transition-colors ${
-                    active
-                      ? 'bg-cream text-terracotta font-semibold'
-                      : 'bg-cream/10 text-cream/80 hover:bg-cream/20'
+                  onClick={() => onSpiceChange(sp.val)}
+                  className={`px-2 py-0.5 rounded-full text-[10px] transition-colors ${
+                    spiceLevel === sp.val
+                      ? 'bg-butter text-charcoal font-semibold'
+                      : 'bg-cream/10 text-cream/75 hover:bg-cream/20'
                   }`}
                 >
-                  {label}
+                  {sp.label}
                 </button>
-              );
-            })}
+              ))}
+            </div>
           </div>
         )}
       </div>
@@ -378,6 +491,21 @@ export default function StorefrontMenuGrid({
                       {item.description}
                     </p>
                   )}
+                  {(item.calories !== undefined || item.jain_safe) && (
+                    <div className="flex flex-wrap items-center gap-1.5 mt-1.5 text-[10px] font-sans">
+                      {item.calories !== undefined && (
+                        <span className="px-2 py-0.5 rounded-full bg-charcoal/5 text-charcoal/70">
+                          {item.calories} kcal · {item.protein_g ?? 0}
+                          {t.menuStore.proteinSuffix}
+                        </span>
+                      )}
+                      {item.jain_safe && (
+                        <span className="px-2 py-0.5 rounded-full bg-lettuce/15 text-lettuce font-semibold">
+                          {t.menuStore.jainTag}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 <div className={`transition-opacity duration-200 ${isOpen ? 'opacity-25' : 'opacity-100'}`}>
@@ -394,7 +522,7 @@ export default function StorefrontMenuGrid({
                       <button
                         type="button"
                         aria-expanded={isOpen}
-                        onClick={() => toggleBreakdown(item.listing_id)}
+                        onClick={() => toggleBreakdown(item)}
                         className="inline-flex items-center gap-0.5 text-[10px] font-sans text-terracotta hover:underline"
                       >
                         {t.breakdown}
@@ -430,7 +558,7 @@ export default function StorefrontMenuGrid({
                       type="button"
                       tabIndex={isOpen ? 0 : -1}
                       aria-label={`Close ${item.dish} breakdown`}
-                      onClick={() => toggleBreakdown(item.listing_id)}
+                      onClick={() => toggleBreakdown(item)}
                       className="w-7 h-7 rounded-full bg-charcoal/10 hover:bg-charcoal/20 text-charcoal flex items-center justify-center transition-colors flex-shrink-0"
                     >
                       <X size={13} />

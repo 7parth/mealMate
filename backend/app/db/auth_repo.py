@@ -205,6 +205,13 @@ class AuthRepo:
                 """,
                 (user_id,),
             ).fetchone()
+            try:
+                conn.execute(
+                    "UPDATE user_food_events SET user_id = %s WHERE session_id = %s AND user_id IS NULL",
+                    (user_id, session_id),
+                )
+            except Exception:
+                pass
         raw_prefs = pref_row[0] if pref_row and pref_row[0] else {}
         prefs = raw_prefs if isinstance(raw_prefs, dict) else json.loads(raw_prefs)
 
