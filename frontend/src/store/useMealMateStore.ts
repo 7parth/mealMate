@@ -41,6 +41,7 @@ interface PrefsState {
   noOnionGarlic: boolean;
   defaultBudget: number | null;
   speechRate: number;
+  showActionFlow: boolean;
   mode: MealMateMode;
   dabbaState: DabbaState;
   favourites: FavouriteOrder[];
@@ -52,6 +53,7 @@ interface PrefsState {
   toggleNoOnionGarlic: () => void;
   setDefaultBudget: (budget: number | null) => void;
   setSpeechRate: (rate: number) => void;
+  toggleShowActionFlow: () => void;
   setMode: (mode: MealMateMode) => void;
   toggleMode: () => void;
   setDabbaState: (patch: Partial<DabbaState>) => void;
@@ -104,6 +106,7 @@ export const usePrefsStore = create<PrefsState>()(
       noOnionGarlic: false,
       defaultBudget: null,
       speechRate: 1.0,
+      showActionFlow: true,
       mode: 'food_order',
       dabbaState: { ...DEFAULT_DABBA_STATE },
       favourites: [],
@@ -139,6 +142,7 @@ export const usePrefsStore = create<PrefsState>()(
       toggleNoOnionGarlic: () => set((s) => ({ noOnionGarlic: !s.noOnionGarlic })),
       setDefaultBudget: (defaultBudget) => set({ defaultBudget }),
       setSpeechRate: (speechRate) => set({ speechRate }),
+      toggleShowActionFlow: () => set((s) => ({ showActionFlow: !s.showActionFlow })),
       setMode: (mode) => set({ mode }),
       toggleMode: () =>
         set((s) => ({ mode: s.mode === 'food_order' ? 'dabba' : 'food_order' })),
@@ -168,6 +172,10 @@ export const usePrefsStore = create<PrefsState>()(
           savedAddresses: Array.isArray(prefs.savedAddresses)
             ? (prefs.savedAddresses as SavedAddress[])
             : s.savedAddresses,
+          showActionFlow:
+            typeof prefs.showActionFlow === 'boolean'
+              ? prefs.showActionFlow
+              : s.showActionFlow,
         })),
       clearUser: () =>
         set({

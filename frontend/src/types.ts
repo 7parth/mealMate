@@ -189,3 +189,46 @@ export interface DabbaState {
   dropPointId: string | null;
   squadId: string | null;
 }
+
+export interface CatalogMenuItem extends SearchResultItem {
+  dish_id: number;
+  restaurant_id: number;
+  cuisine: string;
+  locality: string;
+  description: string;
+  diet_type: 'veg' | 'non_veg';
+  spice_level: string;
+}
+
+export interface MenuCatalogResponse {
+  platform: string;
+  simulated: boolean;
+  cuisines: string[];
+  items: CatalogMenuItem[];
+  picked_for_you: CatalogMenuItem[];
+}
+
+export interface MenuCartConflict {
+  type: 'replace_cart';
+  listing_id: number;
+  quantity: number;
+  current_restaurant: string;
+  new_item: string;
+  new_restaurant: string;
+}
+
+export interface MenuCartActionResponse {
+  session_id: string;
+  cart: CartItem[];
+  conflict: MenuCartConflict | null;
+  pending_question_type: string | null;
+  grand_total_rupees: number;
+}
+
+export interface AgentActionStep {
+  id: string;
+  label: string;
+  targetSelector?: string;
+  status: 'pending' | 'active' | 'done';
+  onCommit?: () => void;
+}

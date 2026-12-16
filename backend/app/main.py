@@ -15,6 +15,7 @@ from pydantic import BaseModel
 from app.api.auth import router as auth_router
 from app.api.chat import router as chat_router
 from app.api.dabba import router as dabba_router
+from app.api.menu import router as menu_router
 from app.api.orders import router as orders_router
 from app.api.sarvam import router as sarvam_router
 from app.api.sessions import router as sessions_router
@@ -80,6 +81,7 @@ app.include_router(orders_router)
 app.include_router(sarvam_router)
 app.include_router(swiggy_mcp_router)
 app.include_router(dabba_router)
+app.include_router(menu_router)
 
 
 @app.get("/health")
@@ -118,6 +120,7 @@ api_router.include_router(orders_router)
 api_router.include_router(sarvam_router)
 api_router.include_router(swiggy_mcp_router)
 api_router.include_router(dabba_router)
+api_router.include_router(menu_router)
 
 
 @api_router.post("/identity/claim", include_in_schema=True)

@@ -168,6 +168,35 @@ export interface UIStrings {
     changeNumber: string;
     demoOtpHint: string;
   };
+  menuStore: {
+    pickedForYou: string;
+    browseMenu: string;
+    searchPlaceholder: string;
+    allCuisines: string;
+    allDiets: string;
+    vegOnlyFilter: string;
+    nonVegFilter: string;
+    allBudgets: string;
+    under150: string;
+    under200: string;
+    under300: string;
+    addBtn: string;
+    emptyFilter: string;
+    replacePrompt: string;
+    replaceConfirm: string;
+    replaceCancel: string;
+  };
+  aiBubble: {
+    askAi: string;
+    openAssistant: string;
+    dockCorner: string;
+    flowToggleLabel: string;
+    flowOn: string;
+    flowOff: string;
+    flowOnHint: string;
+    flowOffHint: string;
+    dockedDone: string;
+  };
 }
 
 export const UI_STRINGS: Record<AppLanguage, UIStrings> = {
@@ -365,6 +394,35 @@ export const UI_STRINGS: Record<AppLanguage, UIStrings> = {
       changeNumber: 'Change number',
       demoOtpHint: 'Demo OTP (no SMS key set): {otp}',
     },
+    menuStore: {
+      pickedForYou: 'Picked for you',
+      browseMenu: 'Swiggy Menu (Simulated)',
+      searchPlaceholder: 'Search dishes, restaurants, cuisines...',
+      allCuisines: 'All Cuisines',
+      allDiets: 'All',
+      vegOnlyFilter: 'Veg',
+      nonVegFilter: 'Non-Veg',
+      allBudgets: 'Any Price',
+      under150: 'Under ₹150',
+      under200: 'Under ₹200',
+      under300: 'Under ₹300',
+      addBtn: '+ ADD',
+      emptyFilter: 'No dishes match those filters. Try clearing one.',
+      replacePrompt: 'Cart has items from {current}. Replace with {item} from {next}?',
+      replaceConfirm: 'Replace Cart',
+      replaceCancel: 'Keep Current',
+    },
+    aiBubble: {
+      askAi: 'Ask AI',
+      openAssistant: 'Open AI Assistant',
+      dockCorner: 'Minimize',
+      flowToggleLabel: 'AI Action Flow',
+      flowOn: 'Show Flow',
+      flowOff: 'Direct Add',
+      flowOnHint: 'Watch AI glide & click on screen',
+      flowOffHint: 'Instant direct updates',
+      dockedDone: 'Action complete',
+    },
   },
   'hi-IN': {
     welcome: 'आप क्या खाना चाहेंगे?',
@@ -560,6 +618,35 @@ export const UI_STRINGS: Record<AppLanguage, UIStrings> = {
       changeNumber: 'नंबर बदलें',
       demoOtpHint: 'डेमो OTP (SMS कुंजी नहीं): {otp}',
     },
+    menuStore: {
+      pickedForYou: 'आपके लिए खास',
+      browseMenu: 'Swiggy मेनू (सिमुलेटेड)',
+      searchPlaceholder: 'डिश, रेस्टोरेंट या व्यंजन खोजें...',
+      allCuisines: 'सभी व्यंजन',
+      allDiets: 'सभी',
+      vegOnlyFilter: 'वेज',
+      nonVegFilter: 'नॉन-वेज',
+      allBudgets: 'कोई भी कीमत',
+      under150: '₹150 से कम',
+      under200: '₹200 से कम',
+      under300: '₹300 से कम',
+      addBtn: '+ जोड़ें',
+      emptyFilter: 'इन फ़िल्टर से कोई डिश नहीं मिली। फ़िल्टर हटाकर देखें।',
+      replacePrompt: 'कार्ट में {current} के आइटम हैं। क्या {next} से {item} बदलें?',
+      replaceConfirm: 'कार्ट बदलें',
+      replaceCancel: 'पुराना रखें',
+    },
+    aiBubble: {
+      askAi: 'AI से पूछें',
+      openAssistant: 'AI सहायक खोलें',
+      dockCorner: 'छोटा करें',
+      flowToggleLabel: 'AI एक्शन फ़्लो',
+      flowOn: 'फ़्लो दिखाएं',
+      flowOff: 'सीधे जोड़ें',
+      flowOnHint: 'AI को स्क्रीन पर क्लिक करते देखें',
+      flowOffHint: 'तुरंत सीधा अपडेट',
+      dockedDone: 'काम पूरा हुआ',
+    },
   },
   'mr-IN': {
     welcome: 'तुम्हाला काय खायचे आहे?',
@@ -754,6 +841,35 @@ export const UI_STRINGS: Record<AppLanguage, UIStrings> = {
       resendOtp: 'OTP पुन्हा पाठवा',
       changeNumber: 'नंबर बदला',
       demoOtpHint: 'डेमो OTP (SMS की नाही): {otp}',
+    },
+    menuStore: {
+      pickedForYou: 'तुमच्यासाठी खास',
+      browseMenu: 'Swiggy मेनू (सिम्युलेटेड)',
+      searchPlaceholder: 'डिश, रेस्टॉरंट किंवा प्रकार शोधा...',
+      allCuisines: 'सर्व प्रकार',
+      allDiets: 'सर्व',
+      vegOnlyFilter: 'व्हेज',
+      nonVegFilter: 'नॉन-व्हेज',
+      allBudgets: 'कोणतीही किंमत',
+      under150: '₹150 पेक्षा कमी',
+      under200: '₹200 पेक्षा कमी',
+      under300: '₹300 पेक्षा कमी',
+      addBtn: '+ जोडा',
+      emptyFilter: 'या फिल्टरनुसार कोणतीही डिश सापडली नाही.',
+      replacePrompt: 'कार्टमध्ये {current} चे आयटम आहेत. {next} मधून {item} बदलायचे का?',
+      replaceConfirm: 'कार्ट बदला',
+      replaceCancel: 'सध्याचे ठेवा',
+    },
+    aiBubble: {
+      askAi: 'AI ला विचारा',
+      openAssistant: 'AI सहाय्यक उघडा',
+      dockCorner: 'लहान करा',
+      flowToggleLabel: 'AI अॅक्शन फ्लो',
+      flowOn: 'फ्लो दाखवा',
+      flowOff: 'थेट जोडा',
+      flowOnHint: 'AI स्क्रीनवर क्लिक करताना पहा',
+      flowOffHint: 'त्वरित थेट अपडेट',
+      dockedDone: 'कृती पूर्ण झाली',
     },
   },
 };

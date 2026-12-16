@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   ChevronDown,
   ChevronUp,
+  Eye,
   HelpCircle,
   Loader2,
   MapPin,
@@ -13,6 +14,7 @@ import {
   Square,
   Volume2,
   VolumeX,
+  Zap,
 } from 'lucide-react';
 import SpotlightTour from '../components/SpotlightTour';
 import { UI_STRINGS } from '../i18n';
@@ -28,6 +30,7 @@ import {
   addSwiggyMcpCartItem,
   createDabbaSquad,
   createSession,
+  fetchMenuCatalog,
   flushSwiggyMcpCart,
   getDabbaAvailability,
   getDabbaCredits,
@@ -46,6 +49,7 @@ import {
   logoutSwiggyMcp,
   matchSwiggyMcpAddress,
   pauseDabbaSubscription,
+  postMenuCartAction,
   searchSwiggyMcpMenu,
   selectDabbaDropPoint,
   selectSwiggyMcpAddress,
@@ -68,13 +72,26 @@ import DabbaSquadPanel from '../components/dabba/DabbaSquadPanel';
 import DabbaSubscriptionCard from '../components/dabba/DabbaSubscriptionCard';
 import IdentityModal from '../components/dabba/IdentityModal';
 import UserBadge from '../components/UserBadge';
+import StorefrontMenuGrid from '../components/menu/StorefrontMenuGrid';
+import GhostCursorLayer, {
+  findAgentTarget,
+  prefersReducedMotion,
+  pulseTargetElement,
+  sleep,
+  type ChoreographyAction,
+  type GhostCursorState,
+} from '../components/assistant/GhostCursorLayer';
+import MorphingAssistantBubble from '../components/assistant/MorphingAssistantBubble';
 import type {
+  AgentActionStep,
   AppLanguage,
+  CatalogMenuItem,
   ChatMessage,
   DabbaDropPoint,
   DabbaPlan,
   DabbaSquad,
   DabbaSubscription,
+  MenuCartConflict,
   SearchResultItem,
   SwiggyMcpAddress,
   SwiggyMcpCartResponse,
@@ -200,6 +217,8 @@ export default function AssistantPage() {
     setUsualAddress,
     savedAddresses,
     addSavedAddress,
+    showActionFlow,
+    toggleShowActionFlow,
     user,
     mode,
     setMode,
@@ -393,11 +412,36 @@ export default function AssistantPage() {
   const [dabbaBusy, setDabbaBusy] = useState(false);
   const [dabbaLoading, setDabbaLoading] = useState(false);
   const [dabbaLoadError, setDabbaLoadError] = useState<string | null>(null);
-  const [mobilePane, setMobilePane] = useState<'chat' | 'workspace'>('chat');
   const [dabbaTab, setDabbaTab] = useState<'plans' | 'menu' | 'logistics'>('plans');
   const [identityModalOpen, setIdentityModalOpen] = useState(false);
   const pendingDabbaActionRef = useRef<(() => void) | null>(null);
   const [identityToast, setIdentityToast] = useState<string | null>(null);
+
+  // Swiggy-style browseable menu storefront + morphing AI bubble + action flow
+  const [assistantExpanded, setAssistantExpanded] = useState(false);
+  const [catalogItems, setCatalogItems] = useState<CatalogMenuItem[]>([]);
+  const [pickedForYou, setPickedForYou] = useState<CatalogMenuItem[]>([]);
+  const [catalogCuisines, setCatalogCuisines] = useState<string[]>([]);
+  const [catalogLoading, setCatalogLoading] = useState(false);
+  const [menuSearchQuery, setMenuSearchQuery] = useState('');
+  const [menuDietFilter, setMenuDietFilter] = useState<'all' | 'veg' | 'non_veg'>(() =>
+    vegOnly ? 'veg' : 'all'
+  );
+  const [menuCuisineFilter, setMenuCuisineFilter] = useState('All');
+  const [menuMaxBudgetFilter, setMenuMaxBudgetFilter] = useState<number | null>(
+    defaultBudget ?? null
+  );
+  const [cartConflict, setCartConflict] = useState<MenuCartConflict | null>(null);
+  const [flowSteps, setFlowSteps] = useState<AgentActionStep[]>([]);
+  const [activeTargetId, setActiveTargetId] = useState<string | null>(null);
+  const [ghostCursor, setGhostCursor] = useState<GhostCursorState>({
+    visible: false,
+    x: 0,
+    y: 0,
+    clicking: false,
+    label: '',
+  });
+  const flowRunIdRef = useRef(0);
 
   const requireIdentity = useCallback((action: () => void) => {
     if (usePrefsStore.getState().user !== null) {
@@ -654,10 +698,162 @@ export default function AssistantPage() {
         defaultBudget,
         usualAddress,
         savedAddresses,
+        showActionFlow,
       },
       token
     ).catch(() => {});
-  }, [user, vegOnly, jain, noOnionGarlic, defaultBudget, usualAddress, savedAddresses]);
+  }, [user, vegOnly, jain, noOnionGarlic, defaultBudget, usualAddress, savedAddresses, showActionFlow]);
+
+  // Load browseable Swiggy menu catalog when browsing Food Order mode
+  useEffect(() => {
+    if (mode !== 'food_order' || liveMcpMode) return;
+    let cancelled = false;
+    setCatalogLoading(true);
+    fetchMenuCatalog({
+      diet: menuDietFilter === 'all' ? undefined : menuDietFilter,
+      cuisine: menuCuisineFilter,
+      max_budget: menuMaxBudgetFilter ?? undefined,
+      q: menuSearchQuery,
+      lat: userCoords?.lat,
+      lng: userCoords?.lng,
+    })
+      .then((res) => {
+        if (cancelled) return;
+        setCatalogItems(res.items);
+        setPickedForYou(res.picked_for_you);
+        setCatalogCuisines(res.cuisines);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setCatalogLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    mode,
+    liveMcpMode,
+    menuDietFilter,
+    menuCuisineFilter,
+    menuMaxBudgetFilter,
+    menuSearchQuery,
+    userCoords,
+  ]);
+
+  const runChoreography = useCallback(async (actions: ChoreographyAction[]) => {
+    const runId = ++flowRunIdRef.current;
+    const initial: AgentActionStep[] = actions.map((a) => ({
+      id: a.id,
+      label: a.label,
+      targetSelector: a.targetId,
+      status: 'pending',
+    }));
+    setFlowSteps(initial);
+
+    const animateFlow =
+      usePrefsStore.getState().showActionFlow && !prefersReducedMotion();
+
+    if (!animateFlow) {
+      for (const action of actions) {
+        await action.onCommit?.();
+      }
+      if (flowRunIdRef.current !== runId) return;
+      setFlowSteps(initial.map((s) => ({ ...s, status: 'done' })));
+      window.setTimeout(() => {
+        if (flowRunIdRef.current === runId) setFlowSteps([]);
+      }, 2600);
+      return;
+    }
+
+    // Start ghost cursor near corner AI dock
+    setGhostCursor({
+      visible: true,
+      x: Math.max(24, window.innerWidth - 130),
+      y: Math.max(24, window.innerHeight - 90),
+      clicking: false,
+      label: actions[0]?.label ?? '',
+    });
+    await sleep(160);
+
+    for (let i = 0; i < actions.length; i++) {
+      if (flowRunIdRef.current !== runId) return;
+      const step = actions[i];
+      setFlowSteps((prev) =>
+        prev.map((s, idx) => ({
+          ...s,
+          status: idx < i ? 'done' : idx === i ? 'active' : 'pending',
+        }))
+      );
+
+      const targetMatch = findAgentTarget(step.targetId, step.fallbackTargetId);
+      if (targetMatch) {
+        targetMatch.el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        await sleep(200);
+        if (flowRunIdRef.current !== runId) return;
+        const rect = targetMatch.el.getBoundingClientRect();
+        setGhostCursor({
+          visible: true,
+          x: rect.left + rect.width * 0.5,
+          y: rect.top + rect.height * 0.5,
+          clicking: false,
+          label: step.label,
+        });
+        await sleep(430);
+        if (flowRunIdRef.current !== runId) return;
+        setActiveTargetId(targetMatch.resolvedId);
+        setGhostCursor((prev) => ({ ...prev, clicking: true }));
+        pulseTargetElement(targetMatch.el);
+        await step.onCommit?.();
+        await sleep(280);
+        if (flowRunIdRef.current !== runId) return;
+        setGhostCursor((prev) => ({ ...prev, clicking: false }));
+      } else {
+        setGhostCursor((prev) => ({ ...prev, label: step.label }));
+        await step.onCommit?.();
+        await sleep(step.dwellMs ?? 240);
+      }
+
+      setFlowSteps((prev) =>
+        prev.map((s, idx) => ({ ...s, status: idx <= i ? 'done' : 'pending' }))
+      );
+    }
+
+    setActiveTargetId(null);
+    setGhostCursor((prev) => ({ ...prev, visible: false, clicking: false }));
+    window.setTimeout(() => {
+      if (flowRunIdRef.current === runId) setFlowSteps([]);
+    }, 3800);
+  }, []);
+
+  const handleMenuCartAction = useCallback(
+    async (
+      action: 'add' | 'inc' | 'dec' | 'remove' | 'replace' | 'clear',
+      listingId?: number
+    ) => {
+      let sid = sessionId;
+      if (!sid) {
+        const s = await createSession(language);
+        sid = s.session_id;
+        setSessionId(sid);
+        usePrefsStore.getState().setSessionId(sid);
+      }
+      try {
+        const res = await postMenuCartAction({
+          session_id: sid,
+          action,
+          listing_id: listingId,
+          quantity: 1,
+        });
+        setCartState(res.cart, undefined, false);
+        setCartConflict(res.conflict);
+        setPendingQuestionType(res.pending_question_type);
+        setOrderId(null);
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : 'Unable to update cart');
+      }
+    },
+    [language, sessionId, setCartState]
+  );
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'auto' });
@@ -1514,23 +1710,115 @@ export default function AssistantPage() {
           void loadDabbaData(sid);
         }
       }
-      setCartState(
-        res.cart ?? [],
-        res.search_results ?? [],
-        Boolean(res.pending_confirmation)
-      );
+      const prevCartSnapshot = useCartStore.getState().cart;
+      const nextCart = res.cart ?? [];
+      const nextResults = res.search_results ?? [];
       const snapAddr = res.state_snapshot?.current_address;
       if (typeof snapAddr === 'string' && snapAddr.trim()) {
         setConfirmedAddress(snapAddr);
       }
       const pq = res.state_snapshot?.pending_question as { type?: string } | null | undefined;
       setPendingQuestionType(pq?.type ?? null);
-      if (res.pending_confirmation && (res.cart?.length ?? 0) > 0) {
-        setCheckoutModalOpen(true);
-      }
-      if (res.order_placed && res.order_id) {
-        setOrderId(res.order_id);
-        setCheckoutModalOpen(false);
+
+      const addedOrUpdated = nextCart.find((nextItem) => {
+        const prevItem = prevCartSnapshot.find((p) => p.listing_id === nextItem.listing_id);
+        return !prevItem || nextItem.quantity > prevItem.quantity;
+      });
+      const snapPreferVeg = res.state_snapshot?.prefer_veg;
+      const snapBudgetPaise = res.state_snapshot?.budget_paise;
+      const snapDish = res.state_snapshot?.current_dish;
+      const isFoodMode = (res.mode ?? mode) === 'food_order' && !liveMcpMode;
+
+      const commitTurnState = () => {
+        setCartState(nextCart, nextResults, Boolean(res.pending_confirmation));
+        if (res.pending_confirmation && nextCart.length > 0) {
+          setCheckoutModalOpen(true);
+        }
+        if (res.order_placed && res.order_id) {
+          setOrderId(res.order_id);
+          setCheckoutModalOpen(false);
+        }
+      };
+
+      if (isFoodMode && addedOrUpdated && !res.order_placed) {
+        setAssistantExpanded(false);
+        setCartConflict(null);
+        void runChoreography([
+          { id: 'understand', label: 'Understanding request', dwellMs: 180 },
+          {
+            id: 'locate',
+            label: `Finding ${addedOrUpdated.dish_name}`,
+            targetId: `dish-card-${addedOrUpdated.listing_id}`,
+            fallbackTargetId: `picked-card-${addedOrUpdated.listing_id}`,
+            onCommit: () => {
+              setMenuSearchQuery('');
+              setMenuDietFilter('all');
+              setMenuCuisineFilter('All');
+              setMenuMaxBudgetFilter(null);
+            },
+          },
+          {
+            id: 'click-add',
+            label: `Clicking + ADD (${addedOrUpdated.dish_name})`,
+            targetId: `dish-add-${addedOrUpdated.listing_id}`,
+            fallbackTargetId: `picked-add-${addedOrUpdated.listing_id}`,
+            onCommit: commitTurnState,
+          },
+        ]);
+      } else if (isFoodMode && nextResults.length > 0 && !res.pending_confirmation && !res.order_placed) {
+        setAssistantExpanded(false);
+        const topResult = nextResults[0];
+        const matchedCatalog = catalogItems.find(
+          (c) =>
+            c.dish.toLowerCase() === String(topResult?.dish ?? '').toLowerCase() &&
+            c.restaurant.toLowerCase() === String(topResult?.restaurant ?? '').toLowerCase()
+        );
+        const targetFilterId =
+          snapPreferVeg === true
+            ? 'filter-veg'
+            : typeof snapBudgetPaise === 'number' && snapBudgetPaise <= 15000
+            ? 'filter-budget-150'
+            : typeof snapBudgetPaise === 'number' && snapBudgetPaise <= 20000
+            ? 'filter-budget-200'
+            : typeof snapBudgetPaise === 'number' && snapBudgetPaise <= 30000
+            ? 'filter-budget-300'
+            : 'menu-search';
+
+        void runChoreography([
+          { id: 'understand', label: 'Understanding request', dwellMs: 180 },
+          {
+            id: 'filter',
+            label: 'Filtering Swiggy menu',
+            targetId: targetFilterId,
+            onCommit: () => {
+              if (snapPreferVeg === true) setMenuDietFilter('veg');
+              if (typeof snapBudgetPaise === 'number' && snapBudgetPaise > 0) {
+                setMenuMaxBudgetFilter(Math.round(snapBudgetPaise / 100));
+              }
+              if (typeof snapDish === 'string') setMenuSearchQuery(snapDish);
+              commitTurnState();
+            },
+          },
+          {
+            id: 'highlight',
+            label: `Top option: ${topResult?.dish ?? 'Menu'}`,
+            targetId: matchedCatalog ? `dish-card-${matchedCatalog.listing_id}` : undefined,
+            fallbackTargetId: 'menu-search',
+          },
+        ]);
+      } else if (isFoodMode && res.pending_confirmation && nextCart.length > 0) {
+        setAssistantExpanded(false);
+        void runChoreography([
+          { id: 'prep', label: 'Checking cart summary', dwellMs: 180 },
+          {
+            id: 'checkout',
+            label: 'Opening demo checkout',
+            targetId: 'cart-checkout-btn',
+            onCommit: commitTurnState,
+          },
+        ]);
+      } else {
+        commitTurnState();
       }
       spoke = true;
       void speakReply(res.response_text, undefined, res.lang);
@@ -1737,42 +2025,54 @@ export default function AssistantPage() {
               >
                 {liveMcpMode ? 'Live Swiggy' : 'Demo'}
               </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={showActionFlow}
+                onClick={toggleShowActionFlow}
+                title={showActionFlow ? t.aiBubble.flowOnHint : t.aiBubble.flowOffHint}
+                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-semibold transition-colors ${
+                  showActionFlow
+                    ? 'bg-butter text-charcoal'
+                    : 'bg-cream/10 text-cream/85 hover:bg-cream/20'
+                }`}
+              >
+                {showActionFlow ? <Eye size={11} /> : <Zap size={11} />}
+                <span>
+                  {t.aiBubble.flowToggleLabel}:{' '}
+                  {showActionFlow ? t.aiBubble.flowOn : t.aiBubble.flowOff}
+                </span>
+              </button>
             </div>
             <div className="lg:hidden flex items-center bg-cream/10 rounded-full p-0.5">
               <button
                 type="button"
-                onClick={() => setMobilePane('chat')}
-                className={`px-3 py-0.5 rounded-full text-[10px] font-semibold transition-colors ${
-                  mobilePane === 'chat' ? 'bg-cream text-terracotta' : 'text-cream/80'
-                }`}
+                onClick={() => setAssistantExpanded(true)}
+                className="px-3 py-0.5 rounded-full text-[10px] font-semibold bg-butter text-charcoal"
               >
-                Chat
-              </button>
-              <button
-                type="button"
-                onClick={() => setMobilePane('workspace')}
-                className={`px-3 py-0.5 rounded-full text-[10px] font-semibold transition-colors ${
-                  mobilePane === 'workspace' ? 'bg-butter text-charcoal' : 'text-cream/80'
-                }`}
-              >
-                {mode === 'dabba' ? 'Dabba' : `Cart (${cart.length})`}
+                {t.aiBubble.askAi}
               </button>
             </div>
           </div>
         </div>
       </header>
 
-      {/* ── Main two-column workspace ──────────────────────────────────────── */}
-      <main className="flex-1 page-content py-6 sm:py-8 pb-24 lg:pb-8 grid lg:grid-cols-2 gap-10 items-start">
-        {/* Left: Conversation + Input */}
-        <section className={`flex-col gap-5 ${mobilePane === 'chat' ? 'flex' : 'hidden lg:flex'}`}>
-          <div>
-            <p className="text-xs font-sans uppercase tracking-[0.22em] text-cream/65 mb-2">
-              {t.eyebrow}
-            </p>
-            <h1 className="font-serif text-3xl sm:text-4xl font-bold uppercase leading-tight">
-              {t.headline}
-            </h1>
+      {/* ── Main Storefront-First Workspace ─────────────────────────────────── */}
+      <main className="flex-1 page-content py-6 sm:py-8 pb-28 lg:pb-16 grid lg:grid-cols-12 gap-8 items-start">
+        <div
+          className={`flex flex-col gap-5 ${
+            mode === 'food_order' && !liveMcpMode ? 'lg:col-span-8' : 'lg:col-span-12'
+          }`}
+        >
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <p className="text-xs font-sans uppercase tracking-[0.22em] text-cream/65 mb-1">
+                {t.eyebrow}
+              </p>
+              <h1 className="font-serif text-3xl sm:text-4xl font-bold uppercase leading-tight">
+                {t.headline}
+              </h1>
+            </div>
           </div>
 
           {errorMsg && (
@@ -1783,6 +2083,74 @@ export default function AssistantPage() {
               {errorMsg}
             </div>
           )}
+
+          {orderId !== null && (
+            <div className="bg-cream text-charcoal rounded-2xl p-6 shadow-xl border-2 border-lettuce">
+              <p className="text-xs font-sans font-semibold uppercase tracking-widest text-lettuce mb-1">
+                {t.demoOrderPlaced}
+              </p>
+              <h2 className="font-serif text-3xl font-bold mb-2">{t.orderLabel} #{orderId}</h2>
+              <p className="text-sm font-sans text-charcoal/75">
+                {t.noRealOrderNote}
+              </p>
+            </div>
+          )}
+
+          {mode === 'food_order' && !liveMcpMode && (
+            <StorefrontMenuGrid
+              items={catalogItems}
+              pickedForYou={pickedForYou}
+              cuisines={catalogCuisines}
+              loading={catalogLoading}
+              cart={cart}
+              searchQuery={menuSearchQuery}
+              onSearchChange={setMenuSearchQuery}
+              dietFilter={menuDietFilter}
+              onDietChange={(d) => {
+                setMenuDietFilter(d);
+                if ((d === 'veg') !== vegOnly) {
+                  toggleVegOnly();
+                }
+              }}
+              cuisineFilter={menuCuisineFilter}
+              onCuisineChange={setMenuCuisineFilter}
+              maxBudgetFilter={menuMaxBudgetFilter}
+              onMaxBudgetChange={setMenuMaxBudgetFilter}
+              onAddItem={(item) => void handleMenuCartAction('add', item.listing_id)}
+              onIncItem={(listingId) => void handleMenuCartAction('inc', listingId)}
+              onDecItem={(listingId) => void handleMenuCartAction('dec', listingId)}
+              cartConflict={cartConflict}
+              onConfirmReplace={() => {
+                if (cartConflict) {
+                  void handleMenuCartAction('replace', cartConflict.listing_id);
+                }
+              }}
+              onCancelReplace={() => setCartConflict(null)}
+              activeTargetId={activeTargetId}
+              t={t}
+            />
+          )}
+        </div>
+
+        {/* Morphing Center <-> Corner AI Assistant Bubble */}
+        <MorphingAssistantBubble
+          expanded={assistantExpanded}
+          onExpand={() => setAssistantExpanded(true)}
+          onDock={() => setAssistantExpanded(false)}
+          voiceState={voiceState}
+          alwaysOnMic={alwaysOnMic}
+          onMicPress={handleMicPress}
+          onStopControl={handleStopControl}
+          showActionFlow={showActionFlow}
+          onToggleShowActionFlow={toggleShowActionFlow}
+          flowSteps={flowSteps}
+          onDismissFlow={() => setFlowSteps([])}
+          micIcon={micIcon}
+          micClass={micClass}
+          micLabel={micLabel}
+          t={t}
+        >
+        <section className="flex flex-col gap-4">
 
           {/* Voice state bar + visible Stop control */}
           {voiceState !== 'idle' && (
@@ -1878,17 +2246,17 @@ export default function AssistantPage() {
             )}
           </div>
 
-          {/* Mobile flow bridge: jump directly from chat to workspace when Dabba or results/cart are ready */}
+          {/* Mobile flow bridge: dock bubble to view storefront / cart / Dabba */}
           {(mode === 'dabba' || results.length > 0 || cart.length > 0) && (
-            <div className="lg:hidden flex justify-end">
+            <div className="flex justify-end">
               <button
                 type="button"
-                onClick={() => setMobilePane('workspace')}
-                className="min-h-[40px] px-4 py-1.5 rounded-full bg-butter text-charcoal text-xs font-sans font-semibold shadow-md hover:opacity-95 transition-opacity"
+                onClick={() => setAssistantExpanded(false)}
+                className="min-h-[38px] px-4 py-1.5 rounded-full bg-butter text-charcoal text-xs font-sans font-semibold shadow-md hover:opacity-95 transition-opacity"
               >
                 {mode === 'dabba'
-                  ? 'Open Dabba Workspace →'
-                  : `View ${results.length > 0 ? `${results.length} Options` : 'Cart'} →`}
+                  ? 'View Dabba Workspace →'
+                  : `View ${results.length > 0 ? `${results.length} Options` : 'Menu & Cart'} →`}
               </button>
             </div>
           )}
@@ -2262,23 +2630,17 @@ export default function AssistantPage() {
             </button>
           </div>
         </section>
+        </MorphingAssistantBubble>
 
-        {/* Right: Ranked options, Cart, Demo Order Confirmation */}
+        {/* Right Sticky Column: AI Ranked Options / Cart / Dabba / Live MCP */}
         <section
-          className={`flex-col gap-5 ${mobilePane === 'workspace' ? 'flex' : 'hidden lg:flex'}`}
+          className={`flex flex-col gap-5 ${
+            mode === 'food_order' && !liveMcpMode
+              ? 'lg:col-span-4 lg:sticky lg:top-6'
+              : 'lg:col-span-12'
+          }`}
           aria-live="polite"
         >
-          {orderId !== null && (
-            <div className="bg-cream text-charcoal rounded-2xl p-6 shadow-xl border-2 border-lettuce">
-              <p className="text-xs font-sans font-semibold uppercase tracking-widest text-lettuce mb-1">
-                {t.demoOrderPlaced}
-              </p>
-              <h2 className="font-serif text-3xl font-bold mb-2">{t.orderLabel} #{orderId}</h2>
-              <p className="text-sm font-sans text-charcoal/75">
-                {t.noRealOrderNote}
-              </p>
-            </div>
-          )}
 
           {/* Ranked search results (Dabba vs Live MCP vs Simulated) */}
           {mode === 'dabba' ? (
@@ -2737,16 +3099,7 @@ export default function AssistantPage() {
                 );
               })}
             </div>
-          ) : (
-            <div className="bg-chocolate/30 border border-cream/15 rounded-2xl p-8 text-center">
-              <p className="text-xs font-sans uppercase tracking-widest text-cream/60 mb-2">
-                {t.simulatedResultsTitle}
-              </p>
-              <p className="text-sm font-sans text-cream/80">
-                {t.simulatedResultsHint}
-              </p>
-            </div>
-          )}
+          ) : null}
 
           {/* Quick Yes/Keep or Address-Confirm action buttons when pending_question is active */}
           {(pendingQuestionType === 'replace_cart' || pendingQuestionType === 'confirm_address') && (
@@ -2830,7 +3183,7 @@ export default function AssistantPage() {
                         <button
                           type="button"
                           aria-label={`Decrease ${c.dish_name} quantity`}
-                          onClick={() => void submitMessage(`remove one ${c.dish_name}`)}
+                          onClick={() => void handleMenuCartAction('dec', c.listing_id)}
                           className="w-8 h-8 rounded-full border border-charcoal/25 text-charcoal font-bold flex items-center justify-center hover:bg-charcoal/10"
                         >
                           −
@@ -2840,7 +3193,7 @@ export default function AssistantPage() {
                           type="button"
                           aria-label={`Increase ${c.dish_name} quantity`}
                           disabled={c.quantity >= 10}
-                          onClick={() => void submitMessage(`add one more ${c.dish_name}`)}
+                          onClick={() => void handleMenuCartAction('inc', c.listing_id)}
                           className="w-8 h-8 rounded-full border border-charcoal/25 text-charcoal font-bold flex items-center justify-center hover:bg-charcoal/10 disabled:opacity-40"
                         >
                           +
@@ -2868,9 +3221,12 @@ export default function AssistantPage() {
                 </div>
                 <button
                   type="button"
+                  data-agent-target="cart-checkout-btn"
                   disabled={cart.length === 0}
                   onClick={() => setCheckoutModalOpen(true)}
-                  className="w-full min-h-[44px] bg-lettuce text-cream font-sans text-xs font-semibold uppercase tracking-widest py-3 rounded-full hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity"
+                  className={`w-full min-h-[44px] bg-lettuce text-cream font-sans text-xs font-semibold uppercase tracking-widest py-3 rounded-full hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-all ${
+                    activeTargetId === 'cart-checkout-btn' ? 'ring-4 ring-butter scale-[1.02]' : ''
+                  }`}
                 >
                   {t.placeBtn}
                 </button>
@@ -3022,10 +3378,17 @@ export default function AssistantPage() {
         </div>
       )}
 
+      <GhostCursorLayer cursor={ghostCursor} />
+
       <SpotlightTour
         steps={t.tourSteps}
         currentStep={tourStep}
-        onStepChange={setTourStep}
+        onStepChange={(step) => {
+          setTourStep(step);
+          if (step === 0 || step === 2 || step === 3) {
+            setAssistantExpanded(true);
+          }
+        }}
         onClose={closeTour}
       />
 

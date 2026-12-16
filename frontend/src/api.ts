@@ -6,6 +6,8 @@ import type {
   DabbaSquad,
   DabbaSubscription,
   HealthResponse,
+  MenuCartActionResponse,
+  MenuCatalogResponse,
   SessionResponse,
   SwiggyMcpAddressesResponse,
   SwiggyMcpCartResponse,
@@ -433,4 +435,41 @@ export function updateAuthPreferences(
 
 export function logoutAuth(): Promise<{ logged_out: boolean }> {
   return requestJson('/auth/logout', { method: 'POST' });
+}
+
+// ── Swiggy-Style Storefront Catalog & Direct Cart ─────────────────────────────
+
+export function fetchMenuCatalog(params?: {
+  diet?: 'veg' | 'non_veg';
+  cuisine?: string;
+  max_budget?: number;
+  q?: string;
+  lat?: number;
+  lng?: number;
+}): Promise<MenuCatalogResponse> {
+  const sp = new URLSearchParams();
+  if (params?.diet) sp.set('diet', params.diet);
+  if (params?.cuisine && params.cuisine !== 'All') sp.set('cuisine', params.cuisine);
+  if (params?.max_budget && params.max_budget > 0) {
+    sp.set('max_budget', String(params.max_budget));
+  }
+  if (params?.q?.trim()) sp.set('q', params.q.trim());
+  if (params?.lat !== undefined && params?.lng !== undefined) {
+    sp.set('lat', String(params.lat));
+    sp.set('lng', String(params.lng));
+  }
+  const qs = sp.toString();
+  return requestJson(`/menu${qs ? `?${qs}` : ''}`);
+}
+
+export function postMenuCartAction(params: {
+  session_id: string;
+  action: 'add' | 'inc' | 'dec' | 'remove' | 'replace' | 'clear';
+  listing_id?: number;
+  quantity?: number;
+}): Promise<MenuCartActionResponse> {
+  return requestJson('/menu/cart', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
 }

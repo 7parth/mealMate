@@ -28,6 +28,7 @@ _ALLOWED_PREF_KEYS = {
     "savedAddresses",
     "spiceLevel",
     "favoriteCuisines",
+    "showActionFlow",
 }
 
 
