@@ -1,7 +1,14 @@
 import type {
   AppLanguage,
   ChatResponse,
+  DabbaDropPoint,
+  DabbaPlan,
+  DabbaSquad,
+  DabbaSubscription,
   HealthResponse,
+  MenuCartActionResponse,
+  MenuCatalogResponse,
+  RecommendationResponse,
   SessionResponse,
   SwiggyMcpAddressesResponse,
   SwiggyMcpCartResponse,
@@ -12,6 +19,7 @@ const API_BASE = import.meta.env.VITE_API_URL || '/api';
 
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
+    credentials: 'include',
     ...init,
     headers: {
       'Content-Type': 'application/json',
@@ -32,6 +40,20 @@ export function getHealth(): Promise<HealthResponse> {
 export function createSession(language: AppLanguage): Promise<SessionResponse> {
   return requestJson<SessionResponse>('/sessions', {
     method: 'POST',
+    body: JSON.stringify({ language }),
+  });
+}
+
+export function getSession(sessionId: string): Promise<SessionResponse> {
+  return requestJson<SessionResponse>(`/sessions/${encodeURIComponent(sessionId)}`);
+}
+
+export function updateSessionLanguage(
+  sessionId: string,
+  language: AppLanguage
+): Promise<{ session_id: string; language: string }> {
+  return requestJson(`/sessions/${encodeURIComponent(sessionId)}/language`, {
+    method: 'PATCH',
     body: JSON.stringify({ language }),
   });
 }
@@ -176,4 +198,361 @@ export function getSwiggyMcpCart(addressId: string): Promise<SwiggyMcpCartRespon
 
 export function flushSwiggyMcpCart(): Promise<unknown> {
   return requestJson('/swiggy-mcp/cart/flush', { method: 'POST' });
+}
+
+// ── Campus Dabba endpoints (demo-only) ────────────────────────────────────────
+
+export function getDabbaAvailability(): Promise<{ demo: boolean; live_mcp: boolean }> {
+  return requestJson('/dabba/availability');
+}
+
+export function getDabbaPlans(campusZone?: string): Promise<{ plans: DabbaPlan[] }> {
+  const qs = campusZone ? `?campus_zone=${encodeURIComponent(campusZone)}` : '';
+  return requestJson(`/dabba/plans${qs}`);
+}
+
+export function subscribeDabba(params: {
+  session_id: string;
+  plan_id: string;
+  drop_point_id: string;
+}): Promise<{
+  subscription_id: string;
+  plan: DabbaPlan;
+  drop_point: DabbaDropPoint;
+  meals_remaining: number;
+  total_paise: number;
+  all_inclusive: boolean;
+  included_components?: DabbaPlan['included_components'];
+}> {
+  return requestJson('/dabba/subscribe', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+}
+
+export function getDabbaSubscription(
+  sessionId: string
+): Promise<{ subscription: DabbaSubscription | null }> {
+  return requestJson(`/dabba/subscription?session_id=${encodeURIComponent(sessionId)}`);
+}
+
+export function pauseDabbaSubscription(
+  sessionId: string
+): Promise<{ subscription_id: string; status: string; meals_remaining: number }> {
+  return requestJson('/dabba/subscription/pause', {
+    method: 'POST',
+    body: JSON.stringify({ session_id: sessionId }),
+  });
+}
+
+export function getDabbaCredits(
+  sessionId: string
+): Promise<{ session_id: string; balance_paise: number; meals_remaining: number }> {
+  return requestJson(`/dabba/credits?session_id=${encodeURIComponent(sessionId)}`);
+}
+
+export function topupDabbaCredits(
+  sessionId: string,
+  amountPaise: number
+): Promise<{ session_id: string; balance_paise: number; meals_remaining: number }> {
+  return requestJson('/dabba/credits/topup', {
+    method: 'POST',
+    body: JSON.stringify({ session_id: sessionId, amount_paise: amountPaise }),
+  });
+}
+
+export function getDabbaMenu(
+  planId: string,
+  weekStart?: string,
+  sessionId?: string
+): Promise<{
+  plan_id: string;
+  week_start: string;
+  menu: Record<string, string[]>;
+  tallies: Record<string, number>;
+  user_votes?: string[];
+}> {
+  const params = new URLSearchParams({ plan_id: planId });
+  if (weekStart) params.set('week_start', weekStart);
+  if (sessionId) params.set('session_id', sessionId);
+  return requestJson(`/dabba/menu?${params.toString()}`);
+}
+
+export function voteDabbaMenu(params: {
+  session_id: string;
+  plan_id: string;
+  item_key: string;
+  week_start?: string;
+}): Promise<{
+  plan_id: string;
+  week_start: string;
+  item_key: string;
+  action?: 'voted' | 'unvoted';
+  tallies: Record<string, number>;
+  user_votes?: string[];
+}> {
+  return requestJson('/dabba/vote', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+}
+
+export function getDabbaDropPoints(
+  campusZone?: string
+): Promise<{ drop_points: DabbaDropPoint[] }> {
+  const qs = campusZone ? `?campus_zone=${encodeURIComponent(campusZone)}` : '';
+  return requestJson(`/dabba/drop-points${qs}`);
+}
+
+export function selectDabbaDropPoint(
+  sessionId: string,
+  dropPointId: string
+): Promise<{ session_id: string; drop_point: DabbaDropPoint }> {
+  return requestJson('/dabba/drop-point/select', {
+    method: 'POST',
+    body: JSON.stringify({ session_id: sessionId, drop_point_id: dropPointId }),
+  });
+}
+
+export function createDabbaSquad(
+  sessionId: string,
+  dropPointId: string
+): Promise<DabbaSquad> {
+  return requestJson('/dabba/squad/create', {
+    method: 'POST',
+    body: JSON.stringify({ session_id: sessionId, drop_point_id: dropPointId }),
+  });
+}
+
+export function joinDabbaSquad(sessionId: string, inviteCode: string): Promise<DabbaSquad> {
+  return requestJson('/dabba/squad/join', {
+    method: 'POST',
+    body: JSON.stringify({ session_id: sessionId, invite_code: inviteCode }),
+  });
+}
+
+export function getDabbaSquad(sessionId: string): Promise<{ squad: DabbaSquad | null }> {
+  return requestJson(`/dabba/squad?session_id=${encodeURIComponent(sessionId)}`);
+}
+
+// ── Phone Identity ────────────────────────────────────────────────────────────
+
+export interface IdentityClaimResponse {
+  user_id: string;
+  session_id: string;
+  phone: string;
+  display_name: string | null;
+  migrated_from: string[];
+}
+
+export function claimIdentity(
+  sessionId: string,
+  phone: string,
+  displayName?: string
+): Promise<IdentityClaimResponse> {
+  return requestJson('/identity/claim', {
+    method: 'POST',
+    body: JSON.stringify({
+      session_id: sessionId,
+      phone,
+      ...(displayName?.trim() ? { display_name: displayName.trim() } : {}),
+    }),
+  });
+}
+
+export function getIdentityMe(sessionId: string): Promise<{
+  user: { id: string; phone: string; display_name: string | null };
+  subscription: Record<string, unknown> | null;
+  credits: { balance_paise: number; meals_remaining: number } | null;
+}> {
+  return requestJson(`/identity/me?session_id=${encodeURIComponent(sessionId)}`);
+}
+
+// ── Phone OTP Authentication ──────────────────────────────────────────────────
+
+export interface OtpRequestResponse {
+  challenge_id: string;
+  phone: string;
+  expires_in_seconds: number;
+  delivery_mode: 'demo' | 'sms';
+  demo_otp?: string;
+}
+
+export interface AuthVerifyResponse {
+  access_token: string;
+  token_type: string;
+  user: { id: string; phone: string; display_name: string | null };
+  session_id: string;
+  migrated_from: string[];
+  preferences: Record<string, unknown>;
+}
+
+export function requestOtp(phone: string): Promise<OtpRequestResponse> {
+  return requestJson('/auth/otp/request', {
+    method: 'POST',
+    body: JSON.stringify({ phone }),
+  });
+}
+
+export function verifyOtp(params: {
+  challenge_id: string;
+  phone: string;
+  code: string;
+  session_id: string;
+  display_name?: string;
+}): Promise<AuthVerifyResponse> {
+  return requestJson('/auth/otp/verify', {
+    method: 'POST',
+    body: JSON.stringify({
+      challenge_id: params.challenge_id,
+      phone: params.phone,
+      code: params.code,
+      session_id: params.session_id,
+      ...(params.display_name?.trim() ? { display_name: params.display_name.trim() } : {}),
+    }),
+  });
+}
+
+export function getAuthMe(token?: string | null): Promise<{
+  user: { id: string; phone: string; display_name: string | null };
+  preferences: Record<string, unknown>;
+  last_login_at: string | null;
+}> {
+  return requestJson('/auth/me', {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+}
+
+export function updateAuthPreferences(
+  preferences: Record<string, unknown>,
+  token?: string | null
+): Promise<{ user_id: string; preferences: Record<string, unknown> }> {
+  return requestJson('/auth/preferences', {
+    method: 'PATCH',
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: JSON.stringify({ preferences }),
+  });
+}
+
+export function logoutAuth(): Promise<{ logged_out: boolean }> {
+  return requestJson('/auth/logout', { method: 'POST' });
+}
+
+// ── Swiggy-Style Storefront Catalog & Direct Cart ─────────────────────────────
+
+export function fetchMenuCatalog(
+  params?: {
+    diet?: 'veg' | 'non_veg';
+    cuisine?: string;
+    max_budget?: number;
+    q?: string;
+    session_id?: string;
+    jain?: boolean;
+    no_onion_garlic?: boolean;
+    max_spice?: string;
+    favorite_cuisines?: string[];
+    lat?: number;
+    lng?: number;
+  },
+  token?: string | null
+): Promise<MenuCatalogResponse> {
+  const sp = new URLSearchParams();
+  if (params?.diet) sp.set('diet', params.diet);
+  if (params?.cuisine && params.cuisine !== 'All') sp.set('cuisine', params.cuisine);
+  if (params?.max_budget && params.max_budget > 0) {
+    sp.set('max_budget', String(params.max_budget));
+  }
+  if (params?.q?.trim()) sp.set('q', params.q.trim());
+  if (params?.session_id) sp.set('session_id', params.session_id);
+  if (params?.jain) sp.set('jain', 'true');
+  if (params?.no_onion_garlic) sp.set('no_onion_garlic', 'true');
+  if (params?.max_spice) sp.set('max_spice', params.max_spice);
+  if (params?.favorite_cuisines?.length) {
+    sp.set('favorite_cuisines', params.favorite_cuisines.join(','));
+  }
+  if (params?.lat !== undefined && params?.lng !== undefined) {
+    sp.set('lat', String(params.lat));
+    sp.set('lng', String(params.lng));
+  }
+  const qs = sp.toString();
+  return requestJson(`/menu${qs ? `?${qs}` : ''}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+}
+
+export function fetchRecommendations(
+  params?: {
+    session_id?: string;
+    craving?: string;
+    veg_only?: boolean;
+    jain?: boolean;
+    no_onion_garlic?: boolean;
+    max_budget?: number;
+    spice_level?: string;
+    favorite_cuisines?: string[];
+    lat?: number;
+    lng?: number;
+    limit?: number;
+  },
+  token?: string | null
+): Promise<RecommendationResponse> {
+  const sp = new URLSearchParams();
+  if (params?.session_id) sp.set('session_id', params.session_id);
+  if (params?.craving) sp.set('craving', params.craving);
+  if (params?.veg_only !== undefined) sp.set('veg_only', String(params.veg_only));
+  if (params?.jain !== undefined) sp.set('jain', String(params.jain));
+  if (params?.no_onion_garlic !== undefined) {
+    sp.set('no_onion_garlic', String(params.no_onion_garlic));
+  }
+  if (params?.max_budget && params.max_budget > 0) {
+    sp.set('max_budget', String(params.max_budget));
+  }
+  if (params?.spice_level) sp.set('spice_level', params.spice_level);
+  if (params?.favorite_cuisines?.length) {
+    sp.set('favorite_cuisines', params.favorite_cuisines.join(','));
+  }
+  if (params?.lat !== undefined && params?.lng !== undefined) {
+    sp.set('lat', String(params.lat));
+    sp.set('lng', String(params.lng));
+  }
+  if (params?.limit) sp.set('limit', String(params.limit));
+  const qs = sp.toString();
+  return requestJson(`/recommendations${qs ? `?${qs}` : ''}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+}
+
+export function logFoodEvent(
+  params: {
+    session_id: string;
+    event_type: 'view_breakdown' | 'add_to_cart' | 'order_confirmed' | 'search_click' | 'dismiss';
+    listing_id: number;
+    dish_name?: string;
+    cuisine?: string;
+    diet_type?: string;
+    price_paise?: number;
+  },
+  token?: string | null
+): Promise<{ recorded: boolean; meal_slot: string }> {
+  return requestJson('/recommendations/event', {
+    method: 'POST',
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: JSON.stringify(params),
+  });
+}
+
+export function postMenuCartAction(
+  params: {
+    session_id: string;
+    action: 'add' | 'inc' | 'dec' | 'remove' | 'replace' | 'clear';
+    listing_id?: number;
+    quantity?: number;
+  },
+  token?: string | null
+): Promise<MenuCartActionResponse> {
+  return requestJson('/menu/cart', {
+    method: 'POST',
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: JSON.stringify(params),
+  });
 }

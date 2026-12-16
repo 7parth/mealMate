@@ -65,6 +65,9 @@ class IntentResult:
     vague_suggestion: Optional[str] = None   # disambiguation prompt for vague queries
     remove_dish: Optional[str] = None        # dish to remove ("forget the roti")
     delta_quantity: Optional[int] = None     # relative qty change (+1 for "one more", -1 for "remove one")
+    invite_code: Optional[str] = None        # 6-char Dabba squad invite code
+    drop_point_label: Optional[str] = None   # matched Dabba drop_points.label
+    vote_item_key: Optional[str] = None      # Dabba weekly menu item key to vote for
 
     # Group order: pre-parsed list of members (LLM only)
     group_members: list[dict] = field(default_factory=list)
@@ -282,6 +285,7 @@ _KNOWN_DISHES = [
     "classic veg burger", "chicken burger", "french fries",
     "chicken wings", "milkshake",
     "hyderabadi dum biryani", "veg biryani", "mutton biryani", "raita", "haleem",
+    "chicken fry", "chicken fried rice", "paneer crispy", "dal khichdi",
 ]
 
 # Devanagari → English dish name aliases (Hindi + Marathi)
@@ -353,6 +357,7 @@ def _extract_dish(text: str) -> Optional[str]:
         "tea": "filter coffee",
         "chai": "filter coffee",
         "fries": "french fries",
+        "chicken": "chicken",
     }
     for word, canonical in _SHORT_ALIASES.items():
         if re.search(rf"\b{word}\b", t):
@@ -1090,3 +1095,167 @@ def verbalize_search_reply(
     except Exception:
         pass
     return fallback_text
+
+
+def extract_invite_code(text: str) -> Optional[str]:
+    """Extract an exact 6-character alphanumeric Dabba squad invite code, or None."""
+    if not text:
+        return None
+    m_after = re.search(r"(?:code|squad|group|कोड)\s*[:#-]?\s*([A-Za-z0-9]+)", text, re.IGNORECASE)
+    if m_after:
+        tok = m_after.group(1).strip()
+        return tok.upper() if len(tok) == 6 and tok.isalnum() else None
+    for tok in re.findall(r"\b[A-Za-z0-9]{6}\b", text):
+        if any(ch.isdigit() for ch in tok):
+            return tok.upper()
+    return None
+
+
+def match_drop_point(text: str, drop_points: list[dict]) -> Optional[dict]:
+    """Fuzzy-match a campus drop point by label in the user's zone (rejects free text)."""
+    if not text or not drop_points:
+        return None
+    q = _normalize_digits(text).strip().lower()
+    # 1. Exact or substring label match
+    for dp in drop_points:
+        lbl = (dp.get("label") or "").strip().lower()
+        if lbl and (lbl == q or lbl in q):
+            return dp
+    # 2. Fuzzy match on label tokens
+    best_dp = None
+    best_score = 0.0
+    for dp in drop_points:
+        lbl = (dp.get("label") or "").strip().lower()
+        if not lbl:
+            continue
+        score = fuzz.partial_ratio(lbl, q)
+        if score >= 80 and score > best_score:
+            best_score = score
+            best_dp = dp
+    return best_dp
+
+
+def extract_vote_item(text: str) -> Optional[str]:
+    """Extract a normalized menu item key from a vote_menu utterance."""
+    if not text:
+        return None
+    aliases = [
+        ("rajma chawal", "rajma_chawal"),
+        ("rajma", "rajma_chawal"),
+        ("राजमा", "rajma_chawal"),
+        ("paneer bhurji", "paneer_bhurji"),
+        ("पनीर भुर्जी", "paneer_bhurji"),
+        ("chole bhature", "chole_bhature"),
+        ("छोले भटूरे", "chole_bhature"),
+        ("dal makhani", "dal_makhani"),
+        ("दाल मखनी", "dal_makhani"),
+        ("aloo paratha", "aloo_paratha"),
+        ("आलू पराठा", "aloo_paratha"),
+        ("kadai paneer", "kadai_paneer"),
+        ("कढ़ाई पनीर", "kadai_paneer"),
+        ("palak paneer", "palak_paneer"),
+        ("पालक पनीर", "palak_paneer"),
+        ("veg pulao", "veg_pulao"),
+        ("पुलाव", "veg_pulao"),
+        ("dal rice", "dal_rice"),
+        ("दाल भात", "dal_rice"),
+    ]
+    low = text.lower()
+    for phrase, key in aliases:
+        if phrase in low or phrase in text:
+            return key
+    return None
+
+
+def extract_slots(
+    user_query: str,
+    intent: str,
+    context: ConversationContext,
+) -> IntentResult:
+    """Extract and validate slots for a known intent discovered by SemanticRouter.
+
+    Uses Groq/LLM for slot extraction when configured (intent is already fixed),
+    and enforces deterministic lexicon safety checks for quantities (1-10),
+    known addresses, ordinals (1st-5th), and confirmations/cancellations.
+    """
+    t = (user_query or "").strip()
+    qty = _extract_quantity(t)
+    if qty is not None:
+        qty = max(1, min(10, qty))
+    addr = _extract_address(t, current_address=getattr(context, "current_address", None))
+    ord_idx = _extract_result_index(t)
+    is_veg = _flag(t, _VEG_PATTERNS) or any(_has_devanagari_word(t, w) for w in _VEG_DEVANAGARI)
+    is_nonveg = _flag(t, _NONVEG_PATTERNS) or any(_has_devanagari_word(t, w) for w in _NONVEG_DEVANAGARI)
+    veg: Optional[bool] = True if (is_veg and not is_nonveg) else (False if is_nonveg else None)
+    spice = None
+    budget = _extract_budget(t)
+    dish = _extract_dish(t)
+
+    result = IntentResult(
+        intent=intent,
+        dish_name=dish,
+        quantity=qty,
+        delta_quantity=qty if intent in ("add_more", "remove_one") else None,
+        remove_dish=dish if intent in ("remove_item", "remove_one") else None,
+        address=addr,
+        result_index=ord_idx,
+        prefer_veg=veg,
+        max_spice=spice,
+        budget_rupees=budget,
+        invite_code=extract_invite_code(t) if intent == "join_squad" else None,
+        vote_item_key=extract_vote_item(t) if intent == "vote_menu" else None,
+        is_confirmation=(intent == "confirm_order" or _is_confirm(t)),
+        is_cancellation=(intent == "cancel" or _is_cancel(t)),
+        allergy_mentioned=_flag(t, _ALLERGY_PATTERNS),
+        confidence=1.0,
+        detected_language=_detect_language(t),
+        debug_note="semantic_router+deterministic_slots",
+    )
+
+    provider = _resolve_llm_provider()
+    if provider == "groq" and settings.groq_api_key and intent in ("search", "add_to_cart", "remove_item", "add_more"):
+        try:
+            import httpx
+
+            ctx_note = _build_llm_context_note(context)
+            slot_prompt = (
+                f"The user intent is ALREADY known to be '{intent}'. "
+                "Extract ONLY JSON slots: dish_name (English or null), quantity (int 1-10 or null), "
+                "budget_rupees (number or null), prefer_veg (bool or null), remove_dish (English or null). "
+                "Never guess dish_name if not mentioned."
+            )
+            resp = httpx.post(
+                "https://api.groq.com/openai/v1/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {settings.groq_api_key}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "model": settings.groq_model,
+                    "messages": [
+                        {"role": "system", "content": slot_prompt},
+                        {"role": "user", "content": f"{ctx_note}\nUser: {t}"},
+                    ],
+                    "response_format": {"type": "json_object"},
+                    "temperature": 0.0,
+                    "max_tokens": 200,
+                },
+                timeout=8.0,
+            )
+            resp.raise_for_status()
+            data = json.loads(resp.json()["choices"][0]["message"]["content"] or "{}")
+            if not result.dish_name and data.get("dish_name"):
+                result.dish_name = data["dish_name"]
+            if result.quantity is None and isinstance(data.get("quantity"), int):
+                result.quantity = max(1, min(10, data["quantity"]))
+            if result.budget_rupees is None and data.get("budget_rupees") is not None:
+                result.budget_rupees = data["budget_rupees"]
+            if result.prefer_veg is None and data.get("prefer_veg") is not None:
+                result.prefer_veg = data["prefer_veg"]
+            if not result.remove_dish and data.get("remove_dish"):
+                result.remove_dish = data["remove_dish"]
+            result.debug_note = "semantic_router+groq_slots"
+        except Exception:
+            pass
+
+    return result

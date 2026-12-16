@@ -101,6 +101,109 @@ export interface UIStrings {
   noReal: string;
   footerDisclaimer: string;
   tourSteps: TourStepText[];
+  dabba: {
+    title: string;
+    orderFood: string;
+    comingSoonSwiggy: string;
+    demoAvailable: string;
+    verifiedKitchen: string;
+    plan: {
+      weekly: string;
+      monthly: string;
+      select: string;
+    };
+    price: {
+      allInclusive: string;
+      whatsIncluded: string;
+      whatsIncludedNote: string;
+    };
+    credits: {
+      balance: string;
+      topUp: string;
+    };
+    menu: {
+      title: string;
+      vote: string;
+      votesSuffix: string;
+    };
+    squad: {
+      title: string;
+      join: string;
+      create: string;
+      placeholder: string;
+      members: string;
+    };
+    dropPoint: {
+      select: string;
+    };
+    subscription: {
+      active: string;
+      mealsLeft: string;
+      pauseResume: string;
+      nextDelivery: string;
+    };
+    checkout: {
+      reassurance: string;
+      confirmSubscribe: string;
+    };
+    suggestions: string[];
+  };
+  identity: {
+    title: string;
+    subtitle: string;
+    phoneLabel: string;
+    phonePlaceholder: string;
+    displayNameLabel: string;
+    demoNote: string;
+    submit: string;
+    created: string;
+    welcomeBack: string;
+    signOut: string;
+    signIn: string;
+    sendOtp: string;
+    otpLabel: string;
+    otpPlaceholder: string;
+    verifyOtp: string;
+    resendOtp: string;
+    changeNumber: string;
+    demoOtpHint: string;
+  };
+  menuStore: {
+    pickedForYou: string;
+    browseMenu: string;
+    searchPlaceholder: string;
+    allCuisines: string;
+    allDiets: string;
+    vegOnlyFilter: string;
+    nonVegFilter: string;
+    allBudgets: string;
+    under150: string;
+    under200: string;
+    under300: string;
+    addBtn: string;
+    emptyFilter: string;
+    replacePrompt: string;
+    replaceConfirm: string;
+    replaceCancel: string;
+    tastePrefsLabel: string;
+    spiceAny: string;
+    spiceMild: string;
+    spiceMedium: string;
+    spiceHot: string;
+    jainTag: string;
+    proteinSuffix: string;
+  };
+  aiBubble: {
+    askAi: string;
+    openAssistant: string;
+    dockCorner: string;
+    flowToggleLabel: string;
+    flowOn: string;
+    flowOff: string;
+    flowOnHint: string;
+    flowOffHint: string;
+    dockedDone: string;
+  };
 }
 
 export const UI_STRINGS: Record<AppLanguage, UIStrings> = {
@@ -226,6 +329,114 @@ export const UI_STRINGS: Record<AppLanguage, UIStrings> = {
         body: 'Browse simulated Pune options with full fee breakdowns, or connect Swiggy OAuth for live search & cart preview. Checkout stays simulated.',
       },
     ],
+    dabba: {
+      title: 'Campus Dabba',
+      orderFood: 'Order Food',
+      comingSoonSwiggy: 'Coming soon to Swiggy — demo available',
+      demoAvailable: 'Demo available',
+      verifiedKitchen: 'Verified Kitchen',
+      plan: {
+        weekly: 'Weekly Plan',
+        monthly: 'Monthly Plan',
+        select: 'SELECT PLAN',
+      },
+      price: {
+        allInclusive: 'All-inclusive ✓',
+        whatsIncluded: "What's included?",
+        whatsIncludedNote: 'baked in, not added on.',
+      },
+      credits: {
+        balance: 'Credits balance',
+        topUp: '+ Top up ₹110',
+      },
+      menu: {
+        title: 'This Week Menu & Votes',
+        vote: 'Vote',
+        votesSuffix: 'votes',
+      },
+      squad: {
+        title: 'Dabba Squad',
+        join: 'Join Squad',
+        create: 'Create Squad',
+        placeholder: '6-char code (e.g. ABC123)',
+        members: 'members',
+      },
+      dropPoint: {
+        select: 'Select Campus Drop Point',
+      },
+      subscription: {
+        active: 'Active Dabba Subscription',
+        mealsLeft: 'meals remaining',
+        pauseResume: 'Pause / Resume',
+        nextDelivery: 'Drop window',
+      },
+      checkout: {
+        reassurance: 'All-inclusive ✓ · No platform fee · No GST surprise',
+        confirmSubscribe: 'CONFIRM DEMO SUBSCRIPTION',
+      },
+      suggestions: [
+        'Weekly dabba subscribe karo',
+        'Is hafte ka menu',
+        'Kitne credits bache',
+        'Drop at Hostel Gate 2',
+      ],
+    },
+    identity: {
+      title: 'Link your mobile number',
+      subtitle: 'Keep your Campus Dabba credits & subscription across devices.',
+      phoneLabel: 'Mobile Number',
+      phonePlaceholder: '+91 98765 43210',
+      displayNameLabel: 'Name (optional)',
+      demoNote: 'No OTP for demo — in production this sends an SMS code.',
+      submit: 'Continue to Campus Dabba',
+      created: 'Account created! Your Dabba credits are linked.',
+      welcomeBack: 'Welcome back, {name}! {n} credits restored.',
+      signOut: 'Sign out',
+      signIn: 'Sign in',
+      sendOtp: 'Send OTP',
+      otpLabel: 'Enter 6-digit OTP',
+      otpPlaceholder: '6-digit code',
+      verifyOtp: 'Verify & Sign in',
+      resendOtp: 'Resend OTP',
+      changeNumber: 'Change number',
+      demoOtpHint: 'Demo OTP (no SMS key set): {otp}',
+    },
+    menuStore: {
+      pickedForYou: 'Picked for you',
+      browseMenu: 'Swiggy Menu (Simulated)',
+      searchPlaceholder: 'Search dishes, restaurants, cuisines...',
+      allCuisines: 'All Cuisines',
+      allDiets: 'All',
+      vegOnlyFilter: 'Veg',
+      nonVegFilter: 'Non-Veg',
+      allBudgets: 'Any Price',
+      under150: 'Under ₹150',
+      under200: 'Under ₹200',
+      under300: 'Under ₹300',
+      addBtn: '+ ADD',
+      emptyFilter: 'No dishes match those filters. Try clearing one.',
+      replacePrompt: 'Cart has items from {current}. Replace with {item} from {next}?',
+      replaceConfirm: 'Replace Cart',
+      replaceCancel: 'Keep Current',
+      tastePrefsLabel: 'Spice Cap',
+      spiceAny: 'Any Spice',
+      spiceMild: 'Mild',
+      spiceMedium: 'Medium',
+      spiceHot: 'Hot',
+      jainTag: 'Jain',
+      proteinSuffix: 'g protein',
+    },
+    aiBubble: {
+      askAi: 'Ask AI',
+      openAssistant: 'Open AI Assistant',
+      dockCorner: 'Minimize',
+      flowToggleLabel: 'AI Action Flow',
+      flowOn: 'Show Flow',
+      flowOff: 'Direct Add',
+      flowOnHint: 'Watch AI glide & click on screen',
+      flowOffHint: 'Instant direct updates',
+      dockedDone: 'Action complete',
+    },
   },
   'hi-IN': {
     welcome: 'आप क्या खाना चाहेंगे?',
@@ -349,6 +560,114 @@ export const UI_STRINGS: Record<AppLanguage, UIStrings> = {
         body: 'पूरे शुल्क विवरण के साथ सिमुलेटेड विकल्प देखें, या लाइव खोज के लिए स्विगी OAuth कनेक्ट करें।',
       },
     ],
+    dabba: {
+      title: 'कैंपस डब्बा',
+      orderFood: 'खाना ऑर्डर करें',
+      comingSoonSwiggy: 'स्विगी पर जल्द आ रहा है — डेमो उपलब्ध',
+      demoAvailable: 'डेमो उपलब्ध',
+      verifiedKitchen: 'सत्यापित किचन',
+      plan: {
+        weekly: 'साप्ताहिक प्लान',
+        monthly: 'मासिक प्लान',
+        select: 'प्लान चुनें',
+      },
+      price: {
+        allInclusive: 'ऑल-इनक्लूसिव ✓',
+        whatsIncluded: 'इसमें क्या शामिल है?',
+        whatsIncludedNote: 'मूल्य में शामिल, अलग से नहीं।',
+      },
+      credits: {
+        balance: 'क्रेडिट बैलेंस',
+        topUp: '+ ₹110 जोड़ें',
+      },
+      menu: {
+        title: 'इस हफ्ते का मेनू और वोट',
+        vote: 'वोट दें',
+        votesSuffix: 'वोट',
+      },
+      squad: {
+        title: 'डब्बा स्क्वाड',
+        join: 'स्क्वाड जॉइन करें',
+        create: 'स्क्वाड बनाएं',
+        placeholder: '6-अक्षर कोड (जैसे ABC123)',
+        members: 'सदस्य',
+      },
+      dropPoint: {
+        select: 'कैंपस ड्रॉप पॉइंट चुनें',
+      },
+      subscription: {
+        active: 'सक्रिय डब्बा सब्सक्रिप्शन',
+        mealsLeft: 'मील शेष',
+        pauseResume: 'पॉज़ / चालू करें',
+        nextDelivery: 'ड्रॉप समय',
+      },
+      checkout: {
+        reassurance: 'ऑल-इनक्लूसिव ✓ · कोई प्लेटफॉर्म शुल्क नहीं · कोई अतिरिक्त GST नहीं',
+        confirmSubscribe: 'डेमो सब्सक्रिप्शन कन्फर्म करें',
+      },
+      suggestions: [
+        'Weekly dabba subscribe karo',
+        'Is hafte ka menu',
+        'Kitne credits bache',
+        'हॉस्टल गेट 2 पर ड्रॉप करो',
+      ],
+    },
+    identity: {
+      title: 'अपना मोबाइल नंबर जोड़ें',
+      subtitle: 'कैंपस डब्बा क्रेडिट और सब्सक्रिप्शन किसी भी डिवाइस पर सुरक्षित रखें।',
+      phoneLabel: 'मोबाइल नंबर',
+      phonePlaceholder: '+91 98765 43210',
+      displayNameLabel: 'नाम (वैकल्पिक)',
+      demoNote: 'डेमो के लिए OTP नहीं — प्रोडक्शन में SMS कोड भेजा जाता है।',
+      submit: 'कैंपस डब्बा पर जाएं',
+      created: 'खाता बन गया! आपके डब्बा क्रेडिट जुड़ गए हैं।',
+      welcomeBack: 'वापस स्वागत है, {name}! {n} क्रेडिट वापस मिल गए।',
+      signOut: 'साइन आउट',
+      signIn: 'साइन इन',
+      sendOtp: 'OTP भेजें',
+      otpLabel: '6 अंकों का OTP दर्ज करें',
+      otpPlaceholder: '6-अंक कोड',
+      verifyOtp: 'सत्यापित करें और साइन इन करें',
+      resendOtp: 'OTP फिर भेजें',
+      changeNumber: 'नंबर बदलें',
+      demoOtpHint: 'डेमो OTP (SMS कुंजी नहीं): {otp}',
+    },
+    menuStore: {
+      pickedForYou: 'आपके लिए खास',
+      browseMenu: 'Swiggy मेनू (सिमुलेटेड)',
+      searchPlaceholder: 'डिश, रेस्टोरेंट या व्यंजन खोजें...',
+      allCuisines: 'सभी व्यंजन',
+      allDiets: 'सभी',
+      vegOnlyFilter: 'वेज',
+      nonVegFilter: 'नॉन-वेज',
+      allBudgets: 'कोई भी कीमत',
+      under150: '₹150 से कम',
+      under200: '₹200 से कम',
+      under300: '₹300 से कम',
+      addBtn: '+ जोड़ें',
+      emptyFilter: 'इन फ़िल्टर से कोई डिश नहीं मिली। फ़िल्टर हटाकर देखें।',
+      replacePrompt: 'कार्ट में {current} के आइटम हैं। क्या {next} से {item} बदलें?',
+      replaceConfirm: 'कार्ट बदलें',
+      replaceCancel: 'पुराना रखें',
+      tastePrefsLabel: 'तीखापन',
+      spiceAny: 'कोई भी',
+      spiceMild: 'हल्का',
+      spiceMedium: 'मध्यम',
+      spiceHot: 'तीखा',
+      jainTag: 'जैन',
+      proteinSuffix: 'g प्रोटीन',
+    },
+    aiBubble: {
+      askAi: 'AI से पूछें',
+      openAssistant: 'AI सहायक खोलें',
+      dockCorner: 'छोटा करें',
+      flowToggleLabel: 'AI एक्शन फ़्लो',
+      flowOn: 'फ़्लो दिखाएं',
+      flowOff: 'सीधे जोड़ें',
+      flowOnHint: 'AI को स्क्रीन पर क्लिक करते देखें',
+      flowOffHint: 'तुरंत सीधा अपडेट',
+      dockedDone: 'काम पूरा हुआ',
+    },
   },
   'mr-IN': {
     welcome: 'तुम्हाला काय खायचे आहे?',
@@ -472,5 +791,113 @@ export const UI_STRINGS: Record<AppLanguage, UIStrings> = {
         body: 'पूर्ण शुल्कासह सिमुलेटेड पर्याय पहा, किंवा लाइव्ह शोधासाठी स्विगी OAuth कनेक्ट करा.',
       },
     ],
+    dabba: {
+      title: 'कॅम्पस डबा',
+      orderFood: 'जेवण ऑर्डर करा',
+      comingSoonSwiggy: 'स्विगीवर लवकरच येत आहे — डेमो उपलब्ध',
+      demoAvailable: 'डेमो उपलब्ध',
+      verifiedKitchen: 'प्रमाणित किचन',
+      plan: {
+        weekly: 'साप्ताहिक प्लॅन',
+        monthly: 'मासिक प्लॅन',
+        select: 'प्लॅन निवडा',
+      },
+      price: {
+        allInclusive: 'ऑल-इनक्लुझिव्ह ✓',
+        whatsIncluded: 'यामध्ये काय समाविष्ट आहे?',
+        whatsIncludedNote: 'किमतीत समाविष्ट, वेगळे शुल्क नाही.',
+      },
+      credits: {
+        balance: 'क्रेडिट बॅलन्स',
+        topUp: '+ ₹110 जोडा',
+      },
+      menu: {
+        title: 'या आठवड्याचा मेनू आणि मते',
+        vote: 'मत द्या',
+        votesSuffix: 'मते',
+      },
+      squad: {
+        title: 'डबा स्क्वाड',
+        join: 'स्क्वाड जॉईन करा',
+        create: 'स्क्वाड तयार करा',
+        placeholder: '6-अक्षरी कोड (उदा. ABC123)',
+        members: 'सदस्य',
+      },
+      dropPoint: {
+        select: 'कॅम्पस ड्रॉप पॉईंट निवडा',
+      },
+      subscription: {
+        active: 'सक्रिय डबा सबस्क्रिप्शन',
+        mealsLeft: 'जेवण शिल्लक',
+        pauseResume: 'थांबवा / सुरू करा',
+        nextDelivery: 'ड्रॉप वेळ',
+      },
+      checkout: {
+        reassurance: 'ऑल-इनक्लुझिव्ह ✓ · कोणतेही प्लॅटफॉर्म शुल्क नाही · अतिरिक्त GST नाही',
+        confirmSubscribe: 'डेमो सबस्क्रिप्शन कन्फर्म करा',
+      },
+      suggestions: [
+        'मला साप्ताहिक डबा हवा आहे',
+        'या आठवड्याचा मेनू दाखवा',
+        'किती क्रेडिट शिल्लक आहेत',
+        'हॉस्टेल गेट २ वर टाका',
+      ],
+    },
+    identity: {
+      title: 'तुमचा मोबाईल नंबर जोडा',
+      subtitle: 'तुमचे कॅम्पस डबा क्रेडिट आणि सबस्क्रिप्शन कोणत्याही डिव्हाइसवर ठेवा.',
+      phoneLabel: 'मोबाईल नंबर',
+      phonePlaceholder: '+91 98765 43210',
+      displayNameLabel: 'नाव (पर्यायी)',
+      demoNote: 'डेमोसाठी OTP नाही — प्रत्यक्ष वापरात SMS कोड पाठवला जातो.',
+      submit: 'कॅम्पस डबा सुरू करा',
+      created: 'खाते तयार झाले! तुमचे डबा क्रेडिट जोडले आहेत.',
+      welcomeBack: 'पुन्हा स्वागत आहे, {name}! {n} क्रेडिट परत मिळाले.',
+      signOut: 'साइन आउट',
+      signIn: 'साइन इन',
+      sendOtp: 'OTP पाठवा',
+      otpLabel: '6 अंकी OTP टाका',
+      otpPlaceholder: '6-अंकी कोड',
+      verifyOtp: 'पडताळा आणि साइन इन करा',
+      resendOtp: 'OTP पुन्हा पाठवा',
+      changeNumber: 'नंबर बदला',
+      demoOtpHint: 'डेमो OTP (SMS की नाही): {otp}',
+    },
+    menuStore: {
+      pickedForYou: 'तुमच्यासाठी खास',
+      browseMenu: 'Swiggy मेनू (सिम्युलेटेड)',
+      searchPlaceholder: 'डिश, रेस्टॉरंट किंवा प्रकार शोधा...',
+      allCuisines: 'सर्व प्रकार',
+      allDiets: 'सर्व',
+      vegOnlyFilter: 'व्हेज',
+      nonVegFilter: 'नॉन-व्हेज',
+      allBudgets: 'कोणतीही किंमत',
+      under150: '₹150 पेक्षा कमी',
+      under200: '₹200 पेक्षा कमी',
+      under300: '₹300 पेक्षा कमी',
+      addBtn: '+ जोडा',
+      emptyFilter: 'या फिल्टरनुसार कोणतीही डिश सापडली नाही.',
+      replacePrompt: 'कार्टमध्ये {current} चे आयटम आहेत. {next} मधून {item} बदलायचे का?',
+      replaceConfirm: 'कार्ट बदला',
+      replaceCancel: 'सध्याचे ठेवा',
+      tastePrefsLabel: 'तिखटपणा',
+      spiceAny: 'कोणतेही',
+      spiceMild: 'कमी तिखट',
+      spiceMedium: 'मध्यम',
+      spiceHot: 'तिखट',
+      jainTag: 'जैन',
+      proteinSuffix: 'g प्रथिने',
+    },
+    aiBubble: {
+      askAi: 'AI ला विचारा',
+      openAssistant: 'AI सहाय्यक उघडा',
+      dockCorner: 'लहान करा',
+      flowToggleLabel: 'AI अॅक्शन फ्लो',
+      flowOn: 'फ्लो दाखवा',
+      flowOff: 'थेट जोडा',
+      flowOnHint: 'AI स्क्रीनवर क्लिक करताना पहा',
+      flowOffHint: 'त्वरित थेट अपडेट',
+      dockedDone: 'कृती पूर्ण झाली',
+    },
   },
 };

@@ -12,6 +12,7 @@ export default {
         butter: '#E9B949',
         tomato: '#B8412D',
         lettuce: '#637D45',
+        'lettuce-ink': '#455A2E',
       },
       fontFamily: {
         serif: ['"Playfair Display"', 'Georgia', 'serif'],

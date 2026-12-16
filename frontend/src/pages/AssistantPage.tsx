@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   ChevronDown,
   ChevronUp,
+  Eye,
   HelpCircle,
   Loader2,
   MapPin,
@@ -13,6 +14,7 @@ import {
   Square,
   Volume2,
   VolumeX,
+  Zap,
 } from 'lucide-react';
 import SpotlightTour from '../components/SpotlightTour';
 import { UI_STRINGS } from '../i18n';
@@ -26,23 +28,71 @@ import {
 } from '../utils/liveMcpHelper';
 import {
   addSwiggyMcpCartItem,
+  createDabbaSquad,
   createSession,
+  fetchMenuCatalog,
   flushSwiggyMcpCart,
+  getDabbaAvailability,
+  getDabbaCredits,
+  getDabbaDropPoints,
+  getDabbaMenu,
+  getDabbaPlans,
+  getDabbaSquad,
+  getAuthMe,
+  getDabbaSubscription,
   getHealth,
+  getSession,
   getSwiggyMcpAddresses,
   getSwiggyMcpCart,
   getSwiggyMcpStatus,
+  joinDabbaSquad,
+  logFoodEvent,
   logoutSwiggyMcp,
   matchSwiggyMcpAddress,
+  pauseDabbaSubscription,
+  postMenuCartAction,
   searchSwiggyMcpMenu,
+  selectDabbaDropPoint,
   selectSwiggyMcpAddress,
   sendChatTurn,
   speakWithSarvam,
   startSwiggyMcpAuth,
+  subscribeDabba,
+  topupDabbaCredits,
+  updateAuthPreferences,
+  updateSessionLanguage,
+  voteDabbaMenu,
 } from '../api';
+import DabbaModeToggle from '../components/dabba/DabbaModeToggle';
+import DabbaPlanCards from '../components/dabba/DabbaPlanCards';
+import DabbaCheckoutSheet from '../components/dabba/DabbaCheckoutSheet';
+import DabbaMenuWeek from '../components/dabba/DabbaMenuWeek';
+import DabbaCreditsWidget from '../components/dabba/DabbaCreditsWidget';
+import DabbaDropPointPicker from '../components/dabba/DabbaDropPointPicker';
+import DabbaSquadPanel from '../components/dabba/DabbaSquadPanel';
+import DabbaSubscriptionCard from '../components/dabba/DabbaSubscriptionCard';
+import IdentityModal from '../components/dabba/IdentityModal';
+import UserBadge from '../components/UserBadge';
+import StorefrontMenuGrid from '../components/menu/StorefrontMenuGrid';
+import GhostCursorLayer, {
+  findAgentTarget,
+  prefersReducedMotion,
+  pulseTargetElement,
+  sleep,
+  type ChoreographyAction,
+  type GhostCursorState,
+} from '../components/assistant/GhostCursorLayer';
+import MorphingAssistantBubble from '../components/assistant/MorphingAssistantBubble';
 import type {
+  AgentActionStep,
   AppLanguage,
+  CatalogMenuItem,
   ChatMessage,
+  DabbaDropPoint,
+  DabbaPlan,
+  DabbaSquad,
+  DabbaSubscription,
+  MenuCartConflict,
   SearchResultItem,
   SwiggyMcpAddress,
   SwiggyMcpCartResponse,
@@ -163,10 +213,22 @@ export default function AssistantPage() {
     toggleJain,
     noOnionGarlic,
     toggleNoOnionGarlic,
+    defaultBudget,
+    spiceLevel,
+    setSpiceLevel,
+    favoriteCuisines,
+    toggleFavoriteCuisine,
     usualAddress,
     setUsualAddress,
     savedAddresses,
     addSavedAddress,
+    showActionFlow,
+    toggleShowActionFlow,
+    user,
+    mode,
+    setMode,
+    dabbaState,
+    setDabbaState,
   } = usePrefsStore();
   const [confirmedAddress, setConfirmedAddress] = useState<string | null>(null);
   const [showMyAddresses, setShowMyAddresses] = useState(false);
@@ -342,6 +404,136 @@ export default function AssistantPage() {
   const [liveResults, setLiveResults] = useState<SwiggyMcpMenuItem[]>([]);
   const [liveCart, setLiveCart] = useState<SwiggyMcpCartResponse['data'] | null>(null);
 
+  // Campus Dabba state (mode === 'dabba')
+  const [dabbaLiveMcpSupported, setDabbaLiveMcpSupported] = useState(false);
+  const [dabbaPlans, setDabbaPlans] = useState<DabbaPlan[]>([]);
+  const [dabbaDropPoints, setDabbaDropPoints] = useState<DabbaDropPoint[]>([]);
+  const [dabbaSubscription, setDabbaSubscription] = useState<DabbaSubscription | null>(null);
+  const [dabbaSquad, setDabbaSquad] = useState<DabbaSquad | null>(null);
+  const [dabbaMenu, setDabbaMenu] = useState<Record<string, string[]>>({});
+  const [dabbaTallies, setDabbaTallies] = useState<Record<string, number>>({});
+  const [dabbaUserVotes, setDabbaUserVotes] = useState<string[]>([]);
+  const [dabbaCheckoutOpen, setDabbaCheckoutOpen] = useState(false);
+  const [dabbaBusy, setDabbaBusy] = useState(false);
+  const [dabbaLoading, setDabbaLoading] = useState(false);
+  const [dabbaLoadError, setDabbaLoadError] = useState<string | null>(null);
+  const [dabbaTab, setDabbaTab] = useState<'plans' | 'menu' | 'logistics'>('plans');
+  const [identityModalOpen, setIdentityModalOpen] = useState(false);
+  const pendingDabbaActionRef = useRef<(() => void) | null>(null);
+  const [identityToast, setIdentityToast] = useState<string | null>(null);
+
+  // Swiggy-style browseable menu storefront + morphing AI bubble + action flow
+  const [assistantExpanded, setAssistantExpanded] = useState(false);
+  const [catalogItems, setCatalogItems] = useState<CatalogMenuItem[]>([]);
+  const [pickedForYou, setPickedForYou] = useState<CatalogMenuItem[]>([]);
+  const [mealSlot, setMealSlot] = useState<string | undefined>(undefined);
+  const [catalogCuisines, setCatalogCuisines] = useState<string[]>([]);
+  const [catalogLoading, setCatalogLoading] = useState(false);
+  const [menuSearchQuery, setMenuSearchQuery] = useState('');
+  const [menuDietFilter, setMenuDietFilter] = useState<'all' | 'veg' | 'non_veg'>(() =>
+    vegOnly ? 'veg' : 'all'
+  );
+  const [menuCuisineFilter, setMenuCuisineFilter] = useState('All');
+  const [menuMaxBudgetFilter, setMenuMaxBudgetFilter] = useState<number | null>(
+    defaultBudget ?? null
+  );
+  const [cartConflict, setCartConflict] = useState<MenuCartConflict | null>(null);
+  const [flowSteps, setFlowSteps] = useState<AgentActionStep[]>([]);
+  const [activeTargetId, setActiveTargetId] = useState<string | null>(null);
+  const [ghostCursor, setGhostCursor] = useState<GhostCursorState>({
+    visible: false,
+    x: 0,
+    y: 0,
+    clicking: false,
+    label: '',
+  });
+  const flowRunIdRef = useRef(0);
+
+  const requireIdentity = useCallback((action: () => void) => {
+    if (usePrefsStore.getState().user !== null) {
+      action();
+      return;
+    }
+    pendingDabbaActionRef.current = action;
+    setIdentityModalOpen(true);
+  }, []);
+
+  const loadDabbaData = useCallback(
+    async (sid: string | null) => {
+      setDabbaLoading(true);
+      setDabbaLoadError(null);
+      try {
+        const [plansRes, dpRes] = await Promise.all([
+          getDabbaPlans(),
+          getDabbaDropPoints(),
+        ]);
+        setDabbaPlans(plansRes.plans);
+        setDabbaDropPoints(dpRes.drop_points);
+
+        const currentDabba = usePrefsStore.getState().dabbaState;
+        const defaultPlanId =
+          currentDabba.selectedPlanId || plansRes.plans[0]?.id || null;
+        if (defaultPlanId) {
+          const menuRes = await getDabbaMenu(
+            defaultPlanId,
+            undefined,
+            sid ?? undefined
+          );
+          setDabbaMenu(menuRes.menu);
+          setDabbaTallies(menuRes.tallies);
+          setDabbaUserVotes(menuRes.user_votes ?? []);
+        }
+
+        if (sid) {
+          const [subRes, credRes, sqRes] = await Promise.all([
+            getDabbaSubscription(sid),
+            getDabbaCredits(sid),
+            getDabbaSquad(sid),
+          ]);
+          setDabbaSubscription(subRes.subscription);
+          setDabbaSquad(sqRes.squad);
+          const latestDabba = usePrefsStore.getState().dabbaState;
+          setDabbaState({
+            creditsBalancePaise: credRes.balance_paise,
+            mealsRemaining: credRes.meals_remaining,
+            subscriptionId: subRes.subscription?.subscription_id ?? null,
+            dropPointId:
+              latestDabba.dropPointId ??
+              subRes.subscription?.drop_point_id ??
+              dpRes.drop_points[0]?.id ??
+              null,
+            squadId: sqRes.squad?.squad_id ?? null,
+          });
+        }
+      } catch (err) {
+        setDabbaLoadError(
+          err instanceof Error ? err.message : 'Could not load Campus Dabba plans.'
+        );
+      } finally {
+        setDabbaLoading(false);
+      }
+    },
+    [setDabbaState]
+  );
+
+  useEffect(() => {
+    getDabbaAvailability()
+      .then((a) => setDabbaLiveMcpSupported(Boolean(a.live_mcp)))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (mode === 'dabba' && user === null) {
+      setMode('food_order');
+    }
+  }, [mode, user, setMode]);
+
+  useEffect(() => {
+    if (mode === 'dabba' && user !== null) {
+      void loadDabbaData(sessionId);
+    }
+  }, [mode, user, sessionId, loadDabbaData]);
+
   // Check Live Swiggy MCP status & listen for OAuth popup completion
   useEffect(() => {
     getSwiggyMcpStatus()
@@ -369,7 +561,26 @@ export default function AssistantPage() {
       .catch(() => {});
   }, [liveMcpMode, mcpConnected, selectedAddressId]);
 
-  // Initialize health check + session on mount or language change
+  const welcomeMessage = useCallback((langCode: AppLanguage) => {
+    const hint = getTimeGreetingHint(langCode);
+    const base = UI_STRINGS[langCode]?.welcome ?? UI_STRINGS['en-IN'].welcome;
+    return hint ? `${base}\n${hint}` : base;
+  }, []);
+
+  const bootstrapNewSession = useCallback(
+    async (langCode: AppLanguage) => {
+      const session = await createSession(langCode);
+      setSessionId(session.session_id);
+      usePrefsStore.getState().setSessionId(session.session_id);
+      setMessages([{ role: 'assistant', text: welcomeMessage(langCode) }]);
+      clearCartState();
+      setOrderId(null);
+      return session.session_id;
+    },
+    [clearCartState, welcomeMessage]
+  );
+
+  // Initialize health check + validate persisted session on mount (runs once)
   useEffect(() => {
     let cancelled = false;
     alwaysOnMicRef.current = false;
@@ -380,7 +591,7 @@ export default function AssistantPage() {
     chatAbortRef.current?.abort();
     updateVoiceState('idle');
 
-    async function init() {
+    async function bootstrap() {
       setErrorMsg(null);
       try {
         const health = await getHealth();
@@ -394,19 +605,49 @@ export default function AssistantPage() {
           setLlmProvider('offline');
         }
       }
+
+      const persistedAuth = usePrefsStore.getState();
+      if (persistedAuth.authToken || persistedAuth.user) {
+        try {
+          const me = await getAuthMe(persistedAuth.authToken);
+          if (!cancelled) {
+            const store = usePrefsStore.getState();
+            store.setUser({
+              id: me.user.id,
+              phone: me.user.phone,
+              displayName: me.user.display_name,
+            });
+            if (me.preferences && typeof me.preferences === 'object') {
+              store.hydratePreferences(me.preferences);
+            }
+          }
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : '';
+          if (msg.startsWith('API 401:')) {
+            usePrefsStore.getState().clearUser();
+          }
+        }
+      }
+
+      const persisted = usePrefsStore.getState().sessionId;
+      if (persisted) {
+        try {
+          const s = await getSession(persisted);
+          if (!cancelled) {
+            setSessionId(persisted);
+            usePrefsStore.getState().setSessionId(persisted);
+            const sLang = (s.language === 'hi-IN' || s.language === 'mr-IN' ? s.language : 'en-IN') as AppLanguage;
+            setMessages([{ role: 'assistant', text: welcomeMessage(sLang) }]);
+          }
+          return;
+        } catch {
+          // 404 = session genuinely gone; fall through to create new
+        }
+      }
+
       try {
-        const session = await createSession(language);
         if (!cancelled) {
-          setSessionId(session.session_id);
-          const hint = getTimeGreetingHint(language);
-          setMessages([
-            {
-              role: 'assistant',
-              text: hint ? `${UI_STRINGS[language].welcome}\n${hint}` : UI_STRINGS[language].welcome,
-            },
-          ]);
-          clearCartState();
-          setOrderId(null);
+          await bootstrapNewSession(language);
         }
       } catch (err) {
         if (!cancelled) {
@@ -418,11 +659,237 @@ export default function AssistantPage() {
         }
       }
     }
-    void init();
+    void bootstrap();
     return () => {
       cancelled = true;
     };
-  }, [language, stopTTS, stopRecognition, updateVoiceState]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Language change: PATCH existing session without recreating it or resetting cart
+  const didMountLangRef = useRef(false);
+  useEffect(() => {
+    if (!didMountLangRef.current) {
+      didMountLangRef.current = true;
+      return;
+    }
+    alwaysOnMicRef.current = false;
+    setAlwaysOnMic(false);
+    stopTTS();
+    stopRecognition();
+    stopVadMonitor();
+    chatAbortRef.current?.abort();
+    updateVoiceState('idle');
+
+    const sid = usePrefsStore.getState().sessionId;
+    if (!sid) return;
+    updateSessionLanguage(sid, language).catch(() => {
+      // if PATCH fails, session stays valid with old language
+    });
+    setMessages((prev) =>
+      prev.length <= 1
+        ? [{ role: 'assistant', text: welcomeMessage(language) }]
+        : prev
+    );
+  }, [language, stopTTS, stopRecognition, stopVadMonitor, updateVoiceState, welcomeMessage]);
+
+  // Sync preference changes to backend when user is authenticated
+  const didMountPrefsRef = useRef(false);
+  useEffect(() => {
+    if (!didMountPrefsRef.current) {
+      didMountPrefsRef.current = true;
+      return;
+    }
+    if (!user) return;
+    const token = usePrefsStore.getState().authToken;
+    updateAuthPreferences(
+      {
+        vegOnly,
+        jain,
+        noOnionGarlic,
+        defaultBudget,
+        spiceLevel,
+        favoriteCuisines,
+        usualAddress,
+        savedAddresses,
+        showActionFlow,
+      },
+      token
+    ).catch(() => {});
+  }, [user, vegOnly, jain, noOnionGarlic, defaultBudget, spiceLevel, favoriteCuisines, usualAddress, savedAddresses, showActionFlow]);
+
+  // Load browseable Swiggy menu catalog + dynamic personalized Picked for you rail
+  const cartRefreshKey = `${cart.map((c) => `${c.listing_id}:${c.quantity}`).join(',')}|${orderId ?? ''}`;
+  useEffect(() => {
+    if (mode !== 'food_order' || liveMcpMode) return;
+    let cancelled = false;
+    setCatalogLoading(true);
+    const token = usePrefsStore.getState().authToken;
+    fetchMenuCatalog(
+      {
+        diet: menuDietFilter === 'all' ? undefined : menuDietFilter,
+        cuisine: menuCuisineFilter,
+        max_budget: menuMaxBudgetFilter ?? undefined,
+        q: menuSearchQuery,
+        session_id: sessionId ?? undefined,
+        jain,
+        no_onion_garlic: noOnionGarlic,
+        max_spice: spiceLevel ?? undefined,
+        favorite_cuisines: favoriteCuisines,
+        lat: userCoords?.lat,
+        lng: userCoords?.lng,
+      },
+      token
+    )
+      .then((res) => {
+        if (cancelled) return;
+        setCatalogItems(res.items);
+        setPickedForYou(res.picked_for_you);
+        setMealSlot(res.meal_slot);
+        setCatalogCuisines(res.cuisines);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setCatalogLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    mode,
+    liveMcpMode,
+    sessionId,
+    user,
+    vegOnly,
+    jain,
+    noOnionGarlic,
+    spiceLevel,
+    favoriteCuisines,
+    menuDietFilter,
+    menuCuisineFilter,
+    menuMaxBudgetFilter,
+    menuSearchQuery,
+    userCoords,
+    cartRefreshKey,
+  ]);
+
+  const runChoreography = useCallback(async (actions: ChoreographyAction[]) => {
+    const runId = ++flowRunIdRef.current;
+    const initial: AgentActionStep[] = actions.map((a) => ({
+      id: a.id,
+      label: a.label,
+      targetSelector: a.targetId,
+      status: 'pending',
+    }));
+    setFlowSteps(initial);
+
+    const animateFlow =
+      usePrefsStore.getState().showActionFlow && !prefersReducedMotion();
+
+    if (!animateFlow) {
+      for (const action of actions) {
+        await action.onCommit?.();
+      }
+      if (flowRunIdRef.current !== runId) return;
+      setFlowSteps(initial.map((s) => ({ ...s, status: 'done' })));
+      window.setTimeout(() => {
+        if (flowRunIdRef.current === runId) setFlowSteps([]);
+      }, 2600);
+      return;
+    }
+
+    // Start ghost cursor near corner AI dock
+    setGhostCursor({
+      visible: true,
+      x: Math.max(24, window.innerWidth - 130),
+      y: Math.max(24, window.innerHeight - 90),
+      clicking: false,
+      label: actions[0]?.label ?? '',
+    });
+    await sleep(160);
+
+    for (let i = 0; i < actions.length; i++) {
+      if (flowRunIdRef.current !== runId) return;
+      const step = actions[i];
+      setFlowSteps((prev) =>
+        prev.map((s, idx) => ({
+          ...s,
+          status: idx < i ? 'done' : idx === i ? 'active' : 'pending',
+        }))
+      );
+
+      const targetMatch = findAgentTarget(step.targetId, step.fallbackTargetId);
+      if (targetMatch) {
+        targetMatch.el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        await sleep(200);
+        if (flowRunIdRef.current !== runId) return;
+        const rect = targetMatch.el.getBoundingClientRect();
+        setGhostCursor({
+          visible: true,
+          x: rect.left + rect.width * 0.5,
+          y: rect.top + rect.height * 0.5,
+          clicking: false,
+          label: step.label,
+        });
+        await sleep(430);
+        if (flowRunIdRef.current !== runId) return;
+        setActiveTargetId(targetMatch.resolvedId);
+        setGhostCursor((prev) => ({ ...prev, clicking: true }));
+        pulseTargetElement(targetMatch.el);
+        await step.onCommit?.();
+        await sleep(280);
+        if (flowRunIdRef.current !== runId) return;
+        setGhostCursor((prev) => ({ ...prev, clicking: false }));
+      } else {
+        setGhostCursor((prev) => ({ ...prev, label: step.label }));
+        await step.onCommit?.();
+        await sleep(step.dwellMs ?? 240);
+      }
+
+      setFlowSteps((prev) =>
+        prev.map((s, idx) => ({ ...s, status: idx <= i ? 'done' : 'pending' }))
+      );
+    }
+
+    setActiveTargetId(null);
+    setGhostCursor((prev) => ({ ...prev, visible: false, clicking: false }));
+    window.setTimeout(() => {
+      if (flowRunIdRef.current === runId) setFlowSteps([]);
+    }, 3800);
+  }, []);
+
+  const handleMenuCartAction = useCallback(
+    async (
+      action: 'add' | 'inc' | 'dec' | 'remove' | 'replace' | 'clear',
+      listingId?: number
+    ) => {
+      let sid = sessionId;
+      if (!sid) {
+        const s = await createSession(language);
+        sid = s.session_id;
+        setSessionId(sid);
+        usePrefsStore.getState().setSessionId(sid);
+      }
+      try {
+        const res = await postMenuCartAction(
+          {
+            session_id: sid,
+            action,
+            listing_id: listingId,
+            quantity: 1,
+          },
+          usePrefsStore.getState().authToken
+        );
+        setCartState(res.cart, undefined, false);
+        setCartConflict(res.conflict);
+        setPendingQuestionType(res.pending_question_type);
+        setOrderId(null);
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : 'Unable to update cart');
+      }
+    },
+    [language, sessionId, setCartState]
+  );
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'auto' });
@@ -1237,11 +1704,19 @@ export default function AssistantPage() {
         return;
       }
 
+      if (mode === 'dabba' && usePrefsStore.getState().user === null) {
+        requireIdentity(() => {
+          void submitMessage(trimmed);
+        });
+        return;
+      }
+
       let sid = sessionId;
       if (!sid) {
         const s = await createSession(language);
         sid = s.session_id;
         setSessionId(sid);
+        usePrefsStore.getState().setSessionId(sid);
       }
 
       const res = await sendChatTurn(
@@ -1255,23 +1730,140 @@ export default function AssistantPage() {
       if (controller.signal.aborted) return;
 
       setMessages((prev) => [...prev, { role: 'assistant', text: res.response_text }]);
-      setCartState(
-        res.cart ?? [],
-        res.search_results ?? [],
-        Boolean(res.pending_confirmation)
-      );
+      if (res.mode === 'dabba') {
+        if (usePrefsStore.getState().user !== null) {
+          setMode('dabba');
+        } else {
+          requireIdentity(() => {
+            setMode('dabba');
+            void loadDabbaData(sid);
+          });
+        }
+      } else if (res.mode === 'food_order') {
+        setMode('food_order');
+      }
+      if (res.dabba_state) {
+        setDabbaState({
+          selectedPlanId: res.dabba_state.selected_plan_id ?? null,
+          subscriptionId: res.dabba_state.subscription_id ?? null,
+          creditsBalancePaise: res.dabba_state.credits_balance_paise ?? 0,
+          mealsRemaining: res.dabba_state.meals_remaining ?? 0,
+          dropPointId: res.dabba_state.drop_point_id ?? null,
+          squadId: res.dabba_state.squad_id ?? null,
+        });
+        if (res.mode === 'dabba' && usePrefsStore.getState().user !== null) {
+          void loadDabbaData(sid);
+        }
+      }
+      const prevCartSnapshot = useCartStore.getState().cart;
+      const nextCart = res.cart ?? [];
+      const nextResults = res.search_results ?? [];
       const snapAddr = res.state_snapshot?.current_address;
       if (typeof snapAddr === 'string' && snapAddr.trim()) {
         setConfirmedAddress(snapAddr);
       }
       const pq = res.state_snapshot?.pending_question as { type?: string } | null | undefined;
       setPendingQuestionType(pq?.type ?? null);
-      if (res.pending_confirmation && (res.cart?.length ?? 0) > 0) {
-        setCheckoutModalOpen(true);
-      }
-      if (res.order_placed && res.order_id) {
-        setOrderId(res.order_id);
-        setCheckoutModalOpen(false);
+
+      const addedOrUpdated = nextCart.find((nextItem) => {
+        const prevItem = prevCartSnapshot.find((p) => p.listing_id === nextItem.listing_id);
+        return !prevItem || nextItem.quantity > prevItem.quantity;
+      });
+      const snapPreferVeg = res.state_snapshot?.prefer_veg;
+      const snapBudgetPaise = res.state_snapshot?.budget_paise;
+      const snapDish = res.state_snapshot?.current_dish;
+      const isFoodMode = (res.mode ?? mode) === 'food_order' && !liveMcpMode;
+
+      const commitTurnState = () => {
+        setCartState(nextCart, nextResults, Boolean(res.pending_confirmation));
+        if (res.pending_confirmation && nextCart.length > 0) {
+          setCheckoutModalOpen(true);
+        }
+        if (res.order_placed && res.order_id) {
+          setOrderId(res.order_id);
+          setCheckoutModalOpen(false);
+        }
+      };
+
+      if (isFoodMode && addedOrUpdated && !res.order_placed) {
+        setAssistantExpanded(false);
+        setCartConflict(null);
+        void runChoreography([
+          { id: 'understand', label: 'Understanding request', dwellMs: 180 },
+          {
+            id: 'locate',
+            label: `Finding ${addedOrUpdated.dish_name}`,
+            targetId: `dish-card-${addedOrUpdated.listing_id}`,
+            fallbackTargetId: `picked-card-${addedOrUpdated.listing_id}`,
+            onCommit: () => {
+              setMenuSearchQuery('');
+              setMenuDietFilter('all');
+              setMenuCuisineFilter('All');
+              setMenuMaxBudgetFilter(null);
+            },
+          },
+          {
+            id: 'click-add',
+            label: `Clicking + ADD (${addedOrUpdated.dish_name})`,
+            targetId: `dish-add-${addedOrUpdated.listing_id}`,
+            fallbackTargetId: `picked-add-${addedOrUpdated.listing_id}`,
+            onCommit: commitTurnState,
+          },
+        ]);
+      } else if (isFoodMode && nextResults.length > 0 && !res.pending_confirmation && !res.order_placed) {
+        setAssistantExpanded(false);
+        const topResult = nextResults[0];
+        const matchedCatalog = catalogItems.find(
+          (c) =>
+            c.dish.toLowerCase() === String(topResult?.dish ?? '').toLowerCase() &&
+            c.restaurant.toLowerCase() === String(topResult?.restaurant ?? '').toLowerCase()
+        );
+        const targetFilterId =
+          snapPreferVeg === true
+            ? 'filter-veg'
+            : typeof snapBudgetPaise === 'number' && snapBudgetPaise <= 15000
+            ? 'filter-budget-150'
+            : typeof snapBudgetPaise === 'number' && snapBudgetPaise <= 20000
+            ? 'filter-budget-200'
+            : typeof snapBudgetPaise === 'number' && snapBudgetPaise <= 30000
+            ? 'filter-budget-300'
+            : 'menu-search';
+
+        void runChoreography([
+          { id: 'understand', label: 'Understanding request', dwellMs: 180 },
+          {
+            id: 'filter',
+            label: 'Filtering Swiggy menu',
+            targetId: targetFilterId,
+            onCommit: () => {
+              if (snapPreferVeg === true) setMenuDietFilter('veg');
+              if (typeof snapBudgetPaise === 'number' && snapBudgetPaise > 0) {
+                setMenuMaxBudgetFilter(Math.round(snapBudgetPaise / 100));
+              }
+              if (typeof snapDish === 'string') setMenuSearchQuery(snapDish);
+              commitTurnState();
+            },
+          },
+          {
+            id: 'highlight',
+            label: `Top option: ${topResult?.dish ?? 'Menu'}`,
+            targetId: matchedCatalog ? `dish-card-${matchedCatalog.listing_id}` : undefined,
+            fallbackTargetId: 'menu-search',
+          },
+        ]);
+      } else if (isFoodMode && res.pending_confirmation && nextCart.length > 0) {
+        setAssistantExpanded(false);
+        void runChoreography([
+          { id: 'prep', label: 'Checking cart summary', dwellMs: 180 },
+          {
+            id: 'checkout',
+            label: 'Opening demo checkout',
+            targetId: 'cart-checkout-btn',
+            onCommit: commitTurnState,
+          },
+        ]);
+      } else {
+        commitTurnState();
       }
       spoke = true;
       void speakReply(res.response_text, undefined, res.lang);
@@ -1352,8 +1944,8 @@ export default function AssistantPage() {
     <div className="min-h-screen bg-terracotta text-cream flex flex-col">
       {/* ── Header ─────────────────────────────────────────────────────────── */}
       <header className="border-b border-cream/15">
-        <div className="page-content flex flex-wrap items-center justify-between gap-4 py-4">
-          <div className="flex items-center gap-4">
+        <div className="page-content flex flex-wrap items-center justify-between gap-3 py-3.5">
+          <div className="flex items-center gap-3">
             <a
               href="/"
               onClick={(e) => {
@@ -1365,20 +1957,25 @@ export default function AssistantPage() {
               <span className="font-serif text-2xl font-bold leading-none">Meal</span>
               <span className="font-serif text-2xl font-normal italic leading-none">mate</span>
             </a>
-            <span className="text-[10px] font-sans uppercase tracking-widest px-3 py-1 rounded-full bg-cream/15 text-cream/90">
-              {backendOnline
-                ? llmProvider === 'none'
-                  ? t.offlineMode
-                  : `${t.aiModePrefix}: ${llmProvider}`
-                : t.backendDisconnected}
-            </span>
-            <span
-              className={`text-[10px] font-sans uppercase tracking-widest px-3 py-1 rounded-full font-semibold ${
-                liveMcpMode ? 'bg-butter text-charcoal' : 'bg-cream/15 text-cream/90'
-              }`}
-            >
-              {liveMcpMode ? 'Live Swiggy' : 'Demo'}
-            </span>
+            <DabbaModeToggle
+              mode={mode}
+              liveMcpMode={liveMcpMode}
+              dabbaLiveMcpSupported={dabbaLiveMcpSupported}
+              onChangeMode={(next) => setMode(next)}
+              onRequireIdentity={requireIdentity}
+              t={t}
+            />
+            <UserBadge
+              onSignIn={() => {
+                pendingDabbaActionRef.current = null;
+                setIdentityModalOpen(true);
+              }}
+              onSignedOut={() => {
+                setDabbaCheckoutOpen(false);
+                void bootstrapNewSession(language);
+              }}
+              t={t}
+            />
           </div>
 
           <div className="flex items-center gap-3">
@@ -1407,7 +2004,7 @@ export default function AssistantPage() {
               type="button"
               onClick={handleToggleMute}
               aria-label={muted ? t.unmuteVoice : t.muteVoice}
-              className="w-9 h-9 rounded-full bg-cream/10 hover:bg-cream/20 flex items-center justify-center transition-colors"
+              className="w-11 h-11 rounded-full bg-cream/15 hover:bg-cream/25 flex items-center justify-center transition-colors"
             >
               {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
             </button>
@@ -1416,10 +2013,10 @@ export default function AssistantPage() {
               type="button"
               onClick={() => setSpeechRate(speechRate < 0.9 ? 1.0 : 0.75)}
               aria-label={speechRate < 0.9 ? t.normalSpeed : t.slowerSpeed}
-              className={`px-2.5 h-9 rounded-full text-[11px] font-sans transition-colors ${
+              className={`px-3 h-11 rounded-full text-xs font-sans transition-colors ${
                 speechRate < 0.9
                   ? 'bg-butter text-charcoal font-semibold'
-                  : 'bg-cream/10 hover:bg-cream/20 text-cream/85'
+                  : 'bg-cream/15 hover:bg-cream/25 text-cream'
               }`}
             >
               {speechRate < 0.9 ? '0.75x' : '1x'}
@@ -1429,7 +2026,7 @@ export default function AssistantPage() {
               type="button"
               onClick={handleResetSession}
               aria-label={t.newSession}
-              className="w-9 h-9 rounded-full bg-cream/10 hover:bg-cream/20 flex items-center justify-center transition-colors"
+              className="w-11 h-11 rounded-full bg-cream/15 hover:bg-cream/25 flex items-center justify-center transition-colors"
             >
               <RotateCcw size={16} />
             </button>
@@ -1438,7 +2035,7 @@ export default function AssistantPage() {
               type="button"
               onClick={() => setTourStep((prev) => (prev === null ? 0 : null))}
               aria-label={t.tourAria}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-cream/10 hover:bg-cream/20 text-xs font-sans text-cream/90 transition-colors"
+              className="inline-flex items-center gap-1.5 px-3.5 min-h-[44px] py-2 rounded-full bg-cream/15 hover:bg-cream/25 text-xs font-sans text-cream transition-colors"
             >
               <HelpCircle size={14} />
               <span>{t.tour}</span>
@@ -1447,26 +2044,80 @@ export default function AssistantPage() {
             <button
               type="button"
               onClick={() => navigate('/')}
-              className="flex items-center gap-1.5 text-xs font-sans uppercase tracking-widest text-cream/80 hover:text-cream transition-colors ml-2"
+              className="flex items-center gap-1.5 text-xs font-sans uppercase tracking-widest text-cream/90 hover:text-cream transition-colors ml-2 min-h-[44px]"
             >
               <ArrowLeft size={14} />
               {t.backToMealmate}
             </button>
           </div>
         </div>
+
+        {/* Slim status strip */}
+        <div className="border-t border-cream/10 bg-chocolate/30">
+          <div className="page-content py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-sans uppercase tracking-wider text-cream/90">
+            <div className="flex items-center gap-2">
+              <span className="px-2.5 py-0.5 rounded-full bg-cream/10">
+                {backendOnline
+                  ? llmProvider === 'none'
+                    ? t.offlineMode
+                    : `${t.aiModePrefix}: ${llmProvider}`
+                  : t.backendDisconnected}
+              </span>
+              <span
+                className={`px-2.5 py-0.5 rounded-full font-semibold ${
+                  liveMcpMode ? 'bg-butter text-charcoal' : 'bg-cream/10 text-cream/90'
+                }`}
+              >
+                {liveMcpMode ? 'Live Swiggy' : 'Demo'}
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={showActionFlow}
+                onClick={toggleShowActionFlow}
+                title={showActionFlow ? t.aiBubble.flowOnHint : t.aiBubble.flowOffHint}
+                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-semibold transition-colors ${
+                  showActionFlow
+                    ? 'bg-butter text-charcoal'
+                    : 'bg-cream/10 text-cream/85 hover:bg-cream/20'
+                }`}
+              >
+                {showActionFlow ? <Eye size={11} /> : <Zap size={11} />}
+                <span>
+                  {t.aiBubble.flowToggleLabel}:{' '}
+                  {showActionFlow ? t.aiBubble.flowOn : t.aiBubble.flowOff}
+                </span>
+              </button>
+            </div>
+            <div className="lg:hidden flex items-center bg-cream/10 rounded-full p-0.5">
+              <button
+                type="button"
+                onClick={() => setAssistantExpanded(true)}
+                className="px-3 py-0.5 rounded-full text-[10px] font-semibold bg-butter text-charcoal"
+              >
+                {t.aiBubble.askAi}
+              </button>
+            </div>
+          </div>
+        </div>
       </header>
 
-      {/* ── Main two-column workspace ──────────────────────────────────────── */}
-      <main className="flex-1 page-content py-8 pb-28 md:pb-8 grid lg:grid-cols-2 gap-10 items-start">
-        {/* Left: Conversation + Input */}
-        <section className="flex flex-col gap-5">
-          <div>
-            <p className="text-xs font-sans uppercase tracking-[0.22em] text-cream/65 mb-2">
-              {t.eyebrow}
-            </p>
-            <h1 className="font-serif text-3xl sm:text-4xl font-bold uppercase leading-tight">
-              {t.headline}
-            </h1>
+      {/* ── Main Storefront-First Workspace ─────────────────────────────────── */}
+      <main className="flex-1 page-content py-6 sm:py-8 pb-28 lg:pb-16 grid lg:grid-cols-12 gap-8 items-start">
+        <div
+          className={`flex flex-col gap-5 ${
+            mode === 'food_order' && !liveMcpMode ? 'lg:col-span-8' : 'lg:col-span-12'
+          }`}
+        >
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <p className="text-xs font-sans uppercase tracking-[0.22em] text-cream/65 mb-1">
+                {t.eyebrow}
+              </p>
+              <h1 className="font-serif text-3xl sm:text-4xl font-bold uppercase leading-tight">
+                {t.headline}
+              </h1>
+            </div>
           </div>
 
           {errorMsg && (
@@ -1477,6 +2128,99 @@ export default function AssistantPage() {
               {errorMsg}
             </div>
           )}
+
+          {orderId !== null && (
+            <div className="bg-cream text-charcoal rounded-2xl p-6 shadow-xl border-2 border-lettuce">
+              <p className="text-xs font-sans font-semibold uppercase tracking-widest text-lettuce mb-1">
+                {t.demoOrderPlaced}
+              </p>
+              <h2 className="font-serif text-3xl font-bold mb-2">{t.orderLabel} #{orderId}</h2>
+              <p className="text-sm font-sans text-charcoal/75">
+                {t.noRealOrderNote}
+              </p>
+            </div>
+          )}
+
+          {mode === 'food_order' && !liveMcpMode && (
+            <StorefrontMenuGrid
+              items={catalogItems}
+              pickedForYou={pickedForYou}
+              mealSlot={mealSlot}
+              cuisines={catalogCuisines}
+              loading={catalogLoading}
+              cart={cart}
+              searchQuery={menuSearchQuery}
+              onSearchChange={setMenuSearchQuery}
+              dietFilter={menuDietFilter}
+              onDietChange={(d) => {
+                setMenuDietFilter(d);
+                if ((d === 'veg') !== vegOnly) {
+                  toggleVegOnly();
+                }
+              }}
+              jain={jain}
+              onToggleJain={toggleJain}
+              noOnionGarlic={noOnionGarlic}
+              onToggleNoOnionGarlic={toggleNoOnionGarlic}
+              spiceLevel={spiceLevel}
+              onSpiceChange={setSpiceLevel}
+              favoriteCuisines={favoriteCuisines}
+              onToggleFavoriteCuisine={toggleFavoriteCuisine}
+              cuisineFilter={menuCuisineFilter}
+              onCuisineChange={setMenuCuisineFilter}
+              maxBudgetFilter={menuMaxBudgetFilter}
+              onMaxBudgetChange={setMenuMaxBudgetFilter}
+              onAddItem={(item) => void handleMenuCartAction('add', item.listing_id)}
+              onIncItem={(listingId) => void handleMenuCartAction('inc', listingId)}
+              onDecItem={(listingId) => void handleMenuCartAction('dec', listingId)}
+              onInspectBreakdown={(item) => {
+                if (sessionId) {
+                  void logFoodEvent(
+                    {
+                      session_id: sessionId,
+                      event_type: 'view_breakdown',
+                      listing_id: item.listing_id,
+                      dish_name: item.dish,
+                      cuisine: item.cuisine,
+                      diet_type: item.diet_type,
+                      price_paise: Math.round(item.grand_total * 100),
+                    },
+                    usePrefsStore.getState().authToken
+                  ).catch(() => {});
+                }
+              }}
+              cartConflict={cartConflict}
+              onConfirmReplace={() => {
+                if (cartConflict) {
+                  void handleMenuCartAction('replace', cartConflict.listing_id);
+                }
+              }}
+              onCancelReplace={() => setCartConflict(null)}
+              activeTargetId={activeTargetId}
+              t={t}
+            />
+          )}
+        </div>
+
+        {/* Morphing Center <-> Corner AI Assistant Bubble */}
+        <MorphingAssistantBubble
+          expanded={assistantExpanded}
+          onExpand={() => setAssistantExpanded(true)}
+          onDock={() => setAssistantExpanded(false)}
+          voiceState={voiceState}
+          alwaysOnMic={alwaysOnMic}
+          onMicPress={handleMicPress}
+          onStopControl={handleStopControl}
+          showActionFlow={showActionFlow}
+          onToggleShowActionFlow={toggleShowActionFlow}
+          flowSteps={flowSteps}
+          onDismissFlow={() => setFlowSteps([])}
+          micIcon={micIcon}
+          micClass={micClass}
+          micLabel={micLabel}
+          t={t}
+        >
+        <section className="flex flex-col gap-4">
 
           {/* Voice state bar + visible Stop control */}
           {voiceState !== 'idle' && (
@@ -1562,7 +2306,7 @@ export default function AssistantPage() {
             {voiceState === 'thinking' && (
               <div
                 aria-label="Assistant is typing"
-                className="self-start bg-cream/15 text-cream/80 rounded-2xl px-4 py-2.5 text-xs font-sans flex items-center gap-1.5"
+                className="self-start bg-cream/15 text-cream/90 rounded-2xl px-4 py-2.5 text-xs font-sans flex items-center gap-1.5"
               >
                 <span className="w-1.5 h-1.5 rounded-full bg-cream/70 animate-bounce" />
                 <span className="w-1.5 h-1.5 rounded-full bg-cream/70 animate-bounce [animation-delay:120ms]" />
@@ -1572,13 +2316,28 @@ export default function AssistantPage() {
             )}
           </div>
 
-          {/* Input form */}
+          {/* Mobile flow bridge: dock bubble to view storefront / cart / Dabba */}
+          {(mode === 'dabba' || results.length > 0 || cart.length > 0) && (
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setAssistantExpanded(false)}
+                className="min-h-[38px] px-4 py-1.5 rounded-full bg-butter text-charcoal text-xs font-sans font-semibold shadow-md hover:opacity-95 transition-opacity"
+              >
+                {mode === 'dabba'
+                  ? 'View Dabba Workspace →'
+                  : `View ${results.length > 0 ? `${results.length} Options` : 'Menu & Cart'} →`}
+              </button>
+            </div>
+          )}
+
+          {/* Input form (sticky on mobile) */}
           <form
             onSubmit={(e) => {
               e.preventDefault();
               void submitMessage(inputValue);
             }}
-            className="flex flex-col gap-2"
+            className="flex flex-col gap-2 sticky bottom-2 z-20 bg-terracotta/95 backdrop-blur-sm py-2 rounded-2xl lg:static lg:bg-transparent lg:py-0"
           >
             <div className="flex items-center gap-3">
               <div
@@ -1643,7 +2402,7 @@ export default function AssistantPage() {
 
           {/* Suggestion chips */}
           <div className="flex flex-wrap gap-2" role="list" aria-label={t.suggestionChipsAria}>
-            {t.suggestionChips.map((chip) => (
+            {(mode === 'dabba' ? t.dabba.suggestions : t.suggestionChips).map((chip) => (
               <button
                 key={chip}
                 type="button"
@@ -1941,23 +2700,234 @@ export default function AssistantPage() {
             </button>
           </div>
         </section>
+        </MorphingAssistantBubble>
 
-        {/* Right: Ranked options, Cart, Demo Order Confirmation */}
-        <section className="flex flex-col gap-5" aria-live="polite">
-          {orderId !== null && (
-            <div className="bg-cream text-charcoal rounded-2xl p-6 shadow-xl border-2 border-lettuce">
-              <p className="text-xs font-sans font-semibold uppercase tracking-widest text-lettuce mb-1">
-                {t.demoOrderPlaced}
-              </p>
-              <h2 className="font-serif text-3xl font-bold mb-2">{t.orderLabel} #{orderId}</h2>
-              <p className="text-sm font-sans text-charcoal/75">
-                {t.noRealOrderNote}
-              </p>
+        {/* Right Sticky Column: AI Ranked Options / Cart / Dabba / Live MCP */}
+        <section
+          className={`flex flex-col gap-5 ${
+            mode === 'food_order' && !liveMcpMode
+              ? 'lg:col-span-4 lg:sticky lg:top-6'
+              : 'lg:col-span-12'
+          }`}
+          aria-live="polite"
+        >
+
+          {/* Ranked search results (Dabba vs Live MCP vs Simulated) */}
+          {mode === 'dabba' ? (
+            <div className="flex flex-col gap-4">
+              {dabbaLoadError && (
+                <div
+                  role="alert"
+                  className="bg-chocolate/80 border border-butter/50 text-cream rounded-xl px-4 py-3 text-xs font-sans flex items-center justify-between gap-3"
+                >
+                  <span>{dabbaLoadError}</span>
+                  <button
+                    type="button"
+                    onClick={() => void loadDabbaData(sessionId)}
+                    className="px-3 py-1 rounded-full bg-butter text-charcoal font-semibold flex-shrink-0"
+                  >
+                    Retry
+                  </button>
+                </div>
+              )}
+
+              {dabbaLoading && dabbaPlans.length === 0 ? (
+                <div className="flex flex-col gap-3" aria-busy="true" aria-label="Loading Campus Dabba">
+                  <div className="bg-cream/90 rounded-2xl p-5 h-20 animate-pulse" />
+                  <div className="bg-cream/90 rounded-2xl p-5 h-36 animate-pulse" />
+                  <div className="bg-cream/90 rounded-2xl p-5 h-36 animate-pulse" />
+                </div>
+              ) : null}
+              <DabbaSubscriptionCard
+                subscription={dabbaSubscription}
+                plan={dabbaPlans.find((p) => p.id === dabbaSubscription?.plan_id)}
+                dropPoint={dabbaDropPoints.find(
+                  (d) => d.id === dabbaSubscription?.drop_point_id
+                )}
+                onTogglePause={() => {
+                  requireIdentity(async () => {
+                    if (!sessionId) return;
+                    await pauseDabbaSubscription(sessionId);
+                    await loadDabbaData(sessionId);
+                  });
+                }}
+                t={t}
+              />
+
+              <DabbaCreditsWidget
+                balancePaise={dabbaState.creditsBalancePaise}
+                mealsRemaining={dabbaState.mealsRemaining}
+                loading={dabbaBusy}
+                onTopUp={() => {
+                  requireIdentity(async () => {
+                    if (!sessionId) return;
+                    setDabbaBusy(true);
+                    try {
+                      await topupDabbaCredits(sessionId, 11000);
+                      await loadDabbaData(sessionId);
+                    } finally {
+                      setDabbaBusy(false);
+                    }
+                  });
+                }}
+                t={t}
+              />
+
+              <div className="flex items-center gap-1.5 bg-cream/10 rounded-full p-1 text-xs font-sans">
+                <button
+                  type="button"
+                  onClick={() => setDabbaTab('plans')}
+                  className={`flex-1 py-1.5 px-3 rounded-full transition-colors ${
+                    dabbaTab === 'plans'
+                      ? 'bg-cream text-terracotta font-semibold'
+                      : 'text-cream/85 hover:text-cream'
+                  }`}
+                >
+                  Plans
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDabbaTab('menu')}
+                  className={`flex-1 py-1.5 px-3 rounded-full transition-colors ${
+                    dabbaTab === 'menu'
+                      ? 'bg-cream text-terracotta font-semibold'
+                      : 'text-cream/85 hover:text-cream'
+                  }`}
+                >
+                  Weekly Menu
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDabbaTab('logistics')}
+                  className={`flex-1 py-1.5 px-3 rounded-full transition-colors ${
+                    dabbaTab === 'logistics'
+                      ? 'bg-cream text-terracotta font-semibold'
+                      : 'text-cream/85 hover:text-cream'
+                  }`}
+                >
+                  Drop &amp; Squad
+                </button>
+              </div>
+
+              {dabbaTab === 'plans' &&
+                (dabbaCheckoutOpen &&
+                dabbaPlans.find((p) => p.id === dabbaState.selectedPlanId) ? (
+                  <DabbaCheckoutSheet
+                    plan={
+                      dabbaPlans.find((p) => p.id === dabbaState.selectedPlanId)!
+                    }
+                    dropPoint={
+                      dabbaDropPoints.find(
+                        (d) => d.id === dabbaState.dropPointId
+                      ) ??
+                      dabbaDropPoints[0] ??
+                      null
+                    }
+                    mealsRemaining={dabbaState.mealsRemaining}
+                    submitting={dabbaBusy}
+                    onBack={() => setDabbaCheckoutOpen(false)}
+                    onConfirmSubscribe={() => {
+                      requireIdentity(async () => {
+                        if (!sessionId || !dabbaState.selectedPlanId) return;
+                        const dpId =
+                          dabbaState.dropPointId || dabbaDropPoints[0]?.id;
+                        if (!dpId) return;
+                        setDabbaBusy(true);
+                        try {
+                          await subscribeDabba({
+                            session_id: sessionId,
+                            plan_id: dabbaState.selectedPlanId,
+                            drop_point_id: dpId,
+                          });
+                          setDabbaCheckoutOpen(false);
+                          await loadDabbaData(sessionId);
+                        } finally {
+                          setDabbaBusy(false);
+                        }
+                      });
+                    }}
+                    t={t}
+                  />
+                ) : (
+                  <DabbaPlanCards
+                    plans={dabbaPlans}
+                    selectedPlanId={dabbaState.selectedPlanId}
+                    dropPoints={dabbaDropPoints}
+                    selectedDropPointId={dabbaState.dropPointId}
+                    onSelectPlan={(plan) => {
+                      setDabbaState({ selectedPlanId: plan.id });
+                      setDabbaCheckoutOpen(true);
+                    }}
+                    t={t}
+                  />
+                ))}
+
+              {dabbaTab === 'menu' && (
+                <DabbaMenuWeek
+                  menu={dabbaMenu}
+                  tallies={dabbaTallies}
+                  userVotes={dabbaUserVotes}
+                  onVote={(itemKey) => {
+                    requireIdentity(async () => {
+                      const planId =
+                        dabbaState.selectedPlanId || dabbaPlans[0]?.id;
+                      if (!sessionId || !planId) return;
+                      const voteRes = await voteDabbaMenu({
+                        session_id: sessionId,
+                        plan_id: planId,
+                        item_key: itemKey,
+                      });
+                      setDabbaTallies(voteRes.tallies);
+                      setDabbaUserVotes(voteRes.user_votes ?? []);
+                    });
+                  }}
+                  t={t}
+                />
+              )}
+
+              {dabbaTab === 'logistics' && (
+                <>
+                  <DabbaDropPointPicker
+                    dropPoints={dabbaDropPoints}
+                    selectedDropPointId={dabbaState.dropPointId}
+                    onSelect={(dpId) => {
+                      requireIdentity(async () => {
+                        setDabbaState({ dropPointId: dpId });
+                        if (sessionId) {
+                          await selectDabbaDropPoint(sessionId, dpId);
+                          await loadDabbaData(sessionId);
+                        }
+                      });
+                    }}
+                    t={t}
+                  />
+
+                  <DabbaSquadPanel
+                    squad={dabbaSquad}
+                    onCreateSquad={() => {
+                      requireIdentity(async () => {
+                        const dpId =
+                          dabbaState.dropPointId || dabbaDropPoints[0]?.id;
+                        if (!sessionId || !dpId) return;
+                        const sq = await createDabbaSquad(sessionId, dpId);
+                        setDabbaSquad(sq);
+                        setDabbaState({ squadId: sq.squad_id });
+                      });
+                    }}
+                    onJoinSquad={(inviteCode) => {
+                      requireIdentity(async () => {
+                        if (!sessionId) return;
+                        const sq = await joinDabbaSquad(sessionId, inviteCode);
+                        setDabbaSquad(sq);
+                        setDabbaState({ squadId: sq.squad_id });
+                      });
+                    }}
+                    t={t}
+                  />
+                </>
+              )}
             </div>
-          )}
-
-          {/* Ranked search results (Live MCP vs Simulated) */}
-          {liveMcpMode ? (
+          ) : liveMcpMode ? (
             <>
               {/* Dedicated Live Swiggy Cart Tile */}
               <div className="bg-cream text-charcoal rounded-2xl p-5 shadow-lg border-2 border-butter">
@@ -2199,16 +3169,7 @@ export default function AssistantPage() {
                 );
               })}
             </div>
-          ) : (
-            <div className="bg-chocolate/30 border border-cream/15 rounded-2xl p-8 text-center">
-              <p className="text-xs font-sans uppercase tracking-widest text-cream/60 mb-2">
-                {t.simulatedResultsTitle}
-              </p>
-              <p className="text-sm font-sans text-cream/80">
-                {t.simulatedResultsHint}
-              </p>
-            </div>
-          )}
+          ) : null}
 
           {/* Quick Yes/Keep or Address-Confirm action buttons when pending_question is active */}
           {(pendingQuestionType === 'replace_cart' || pendingQuestionType === 'confirm_address') && (
@@ -2242,7 +3203,7 @@ export default function AssistantPage() {
           )}
 
           {/* Cart + Always-visible PLACE DEMO ORDER */}
-          {!liveMcpMode && (
+          {mode !== 'dabba' && !liveMcpMode && (
             <div className="bg-cream text-charcoal rounded-2xl p-5 shadow-lg">
               <div className="flex items-center justify-between mb-3">
                 <div>
@@ -2292,7 +3253,7 @@ export default function AssistantPage() {
                         <button
                           type="button"
                           aria-label={`Decrease ${c.dish_name} quantity`}
-                          onClick={() => void submitMessage(`remove one ${c.dish_name}`)}
+                          onClick={() => void handleMenuCartAction('dec', c.listing_id)}
                           className="w-8 h-8 rounded-full border border-charcoal/25 text-charcoal font-bold flex items-center justify-center hover:bg-charcoal/10"
                         >
                           −
@@ -2302,7 +3263,7 @@ export default function AssistantPage() {
                           type="button"
                           aria-label={`Increase ${c.dish_name} quantity`}
                           disabled={c.quantity >= 10}
-                          onClick={() => void submitMessage(`add one more ${c.dish_name}`)}
+                          onClick={() => void handleMenuCartAction('inc', c.listing_id)}
                           className="w-8 h-8 rounded-full border border-charcoal/25 text-charcoal font-bold flex items-center justify-center hover:bg-charcoal/10 disabled:opacity-40"
                         >
                           +
@@ -2330,9 +3291,12 @@ export default function AssistantPage() {
                 </div>
                 <button
                   type="button"
+                  data-agent-target="cart-checkout-btn"
                   disabled={cart.length === 0}
                   onClick={() => setCheckoutModalOpen(true)}
-                  className="w-full min-h-[44px] bg-lettuce text-cream font-sans text-xs font-semibold uppercase tracking-widest py-3 rounded-full hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity"
+                  className={`w-full min-h-[44px] bg-lettuce text-cream font-sans text-xs font-semibold uppercase tracking-widest py-3 rounded-full hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-all ${
+                    activeTargetId === 'cart-checkout-btn' ? 'ring-4 ring-butter scale-[1.02]' : ''
+                  }`}
                 >
                   {t.placeBtn}
                 </button>
@@ -2450,10 +3414,51 @@ export default function AssistantPage() {
         </div>
       )}
 
+      <IdentityModal
+        open={identityModalOpen}
+        sessionId={sessionId}
+        onClose={() => {
+          setIdentityModalOpen(false);
+          pendingDabbaActionRef.current = null;
+        }}
+        onClaimed={(toastMsg) => {
+          setIdentityModalOpen(false);
+          setIdentityToast(toastMsg);
+          setTimeout(() => setIdentityToast(null), 5000);
+          const pending = pendingDabbaActionRef.current;
+          pendingDabbaActionRef.current = null;
+          pending?.();
+          if (sessionId) {
+            void loadDabbaData(sessionId);
+          }
+        }}
+        onGenericError={(msg) => {
+          setIdentityToast(msg);
+          setTimeout(() => setIdentityToast(null), 5000);
+        }}
+        t={t}
+      />
+
+      {identityToast && (
+        <div
+          role="status"
+          className="fixed bottom-5 right-5 z-50 bg-charcoal text-cream text-xs font-sans px-4 py-3 rounded-xl shadow-xl border border-butter/40"
+        >
+          {identityToast}
+        </div>
+      )}
+
+      <GhostCursorLayer cursor={ghostCursor} />
+
       <SpotlightTour
         steps={t.tourSteps}
         currentStep={tourStep}
-        onStepChange={setTourStep}
+        onStepChange={(step) => {
+          setTourStep(step);
+          if (step === 0 || step === 2 || step === 3) {
+            setAssistantExpanded(true);
+          }
+        }}
         onClose={closeTour}
       />
 

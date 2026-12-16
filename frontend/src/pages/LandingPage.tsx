@@ -7,7 +7,7 @@ import ScrollDots from '../components/ScrollDots';
 import SectionIndicator from '../components/SectionIndicator';
 import ScrollProgress from '../components/ScrollProgress';
 import BurgerComposition from '../components/burger/BurgerComposition';
-import ComparisonCard from '../components/ComparisonCard';
+import CampusDabbaTeaserCard from '../components/CampusDabbaTeaserCard';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -88,7 +88,7 @@ export default function LandingPage() {
       mm.add('(min-width: 768px) and (prefers-reduced-motion: no-preference)', () => {
         gsap.set('.intelligence-copy, .best-choice-copy, .final-copy', { opacity: 0, y: 28 });
         gsap.set('.ingredient-callouts', { opacity: 0, scale: 0.94 });
-        gsap.set('.comparison-panel', { opacity: 0, y: 24 });
+        gsap.set('.dabba-teaser-panel', { opacity: 0, y: 24 });
 
         const master = gsap.timeline({
           scrollTrigger: {
@@ -151,7 +151,7 @@ export default function LandingPage() {
           .to('.top-bun', { x: 0, y: ASSEMBLED.topBun, rotation: 0, duration: 0.12, ease: 'back.out(1.4)' }, 0.74)
 
           // 0.74 -> 0.82: Comparison panel fades in
-          .to('.comparison-panel', { opacity: 1, y: 0, duration: 0.1, ease: 'none' }, 0.74)
+          .to('.dabba-teaser-panel', { opacity: 1, y: 0, duration: 0.1, ease: 'none' }, 0.74)
 
           // 0.84 -> 0.96: Transition to deep terracotta + Final CTA copy
           .to('.best-choice-copy', { y: -28, opacity: 0, duration: 0.07, ease: 'none' }, 0.84)
@@ -263,7 +263,7 @@ export default function LandingPage() {
                   THE BETTER OPTION.
                 </h2>
                 <p className="font-sans text-sm md:text-base text-charcoal/75 max-w-md leading-relaxed">
-                  MealMate compares the final price across delivery platforms before you decide.
+                  MealMate brings Campus Dabba to your hostel — one price, no fees, at your door.
                 </p>
               </div>
 
@@ -326,8 +326,8 @@ export default function LandingPage() {
               </div>
 
               {/* Comparison panel */}
-              <div className="comparison-panel hidden md:block absolute bottom-4 right-2 lg:right-8 z-20">
-                <ComparisonCard />
+              <div className="dabba-teaser-panel hidden md:block absolute bottom-4 right-2 lg:right-8 z-20">
+                <CampusDabbaTeaserCard />
               </div>
             </div>
 
@@ -347,7 +347,7 @@ export default function LandingPage() {
               </div>
 
               <div className="flex flex-col items-center gap-6">
-                <ComparisonCard className="w-full max-w-xs" />
+                <CampusDabbaTeaserCard className="w-full max-w-xs" />
                 <button
                   type="button"
                   onClick={() => navigate('/assistant')}

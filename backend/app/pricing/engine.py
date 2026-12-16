@@ -369,3 +369,79 @@ def calculate_group_order(members: list[GroupMemberOrder]) -> GroupOrderSummary:
         grand_total_paise=grand_total,
         per_person_fee_share_paise=per_person,
     )
+
+
+@dataclass(frozen=True)
+class DabbaPriceBreakdown:
+    """All-inclusive Campus Dabba (or food_order) total breakdown in integer paise."""
+
+    total_paise: int
+    all_inclusive: bool
+    food_paise: int = 0
+    delivery_paise: int = 0
+    platform_fee_paise: int = 0
+    packaging_paise: int = 0
+    tax_paise: int = 0
+    coupon_paise: int = 0
+    included_components: Optional[dict[str, int]] = None
+
+
+def _plan_attr(plan: object, key: str):
+    if isinstance(plan, dict):
+        return plan.get(key)
+    return getattr(plan, key, None)
+
+
+def compute_total(
+    items: Optional[list] = None,
+    mode: str = "food_order",
+    plan: Optional[object] = None,
+    credits_balance_paise: int = 0,
+) -> DabbaPriceBreakdown:
+    """Compute price-locked Dabba total (all_inclusive=True, zero legacy fee fields) or food_order total."""
+    if mode == "dabba":
+        if plan is None or not _plan_attr(plan, "all_inclusive"):
+            raise ValueError("Dabba mode requires an all_inclusive meal plan")
+        per_meal = int(_plan_attr(plan, "price_per_meal_paise"))
+        meals = int(_plan_attr(plan, "days_per_week") or (len(items) if items else 5))
+        total = per_meal * meals
+        kitchen_share = (total * 72) // 100
+        logistics = (total * 15) // 100
+        packaging = (total * 7) // 100
+        tax = total - (kitchen_share + logistics + packaging)
+        return DabbaPriceBreakdown(
+            total_paise=total,
+            all_inclusive=True,
+            food_paise=0,
+            delivery_paise=0,
+            platform_fee_paise=0,
+            packaging_paise=0,
+            tax_paise=0,
+            coupon_paise=0,
+            included_components={
+                "kitchen_share_paise": kitchen_share,
+                "logistics_paise": logistics,
+                "packaging_paise": packaging,
+                "tax_paise": tax,
+            },
+        )
+
+    item_list = items or []
+    food = sum(int(_plan_attr(it, "items_total_paise") or 0) for it in item_list)
+    delivery = sum(int(_plan_attr(it, "delivery_fee_paise") or 0) for it in item_list)
+    platform_fee = sum(int(_plan_attr(it, "platform_fee_paise") or 0) for it in item_list)
+    packaging = sum(int(_plan_attr(it, "packaging_fee_paise") or 0) for it in item_list)
+    tax = sum(int(_plan_attr(it, "tax_paise") or 0) for it in item_list)
+    coupon = sum(int(_plan_attr(it, "coupon_discount_paise") or 0) for it in item_list)
+    total = max(0, food + delivery + platform_fee + packaging + tax - coupon)
+    return DabbaPriceBreakdown(
+        total_paise=total,
+        all_inclusive=False,
+        food_paise=food,
+        delivery_paise=delivery,
+        platform_fee_paise=platform_fee,
+        packaging_paise=packaging,
+        tax_paise=tax,
+        coupon_paise=coupon,
+        included_components=None,
+    )

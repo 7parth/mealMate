@@ -195,6 +195,16 @@ RESTAURANTS: list[dict] = [
                     "zomato": {"price": 55,  "delivery": 20, "platform": 6, "packaging": 5, "coupon": 0,  "time": 25},
                 },
             },
+            {
+                "name": "Poha",
+                "description": "Light flattened rice tempered with mustard seeds, peanuts and lemon.",
+                "diet_type": DietType.veg,
+                "spice_level": SpiceLevel.mild,
+                "base_price": 60,
+                "listings": {
+                    "swiggy": {"price": 60, "delivery": 15, "platform": 5, "packaging": 5, "coupon": 10, "time": 18},
+                },
+            },
         ],
     },
     {
@@ -257,6 +267,36 @@ RESTAURANTS: list[dict] = [
                 "listings": {
                     "swiggy": {"price": 120, "delivery": 35, "platform": 6, "packaging": 8,  "coupon": 0,  "time": 40},
                     "zomato": {"price": 125, "delivery": 30, "platform": 8, "packaging": 8,  "coupon": 0,  "time": 35},
+                },
+            },
+            {
+                "name": "Chicken Fry",
+                "description": "Spiced crispy pan-fried chicken with curry leaves and pepper.",
+                "diet_type": DietType.non_veg,
+                "spice_level": SpiceLevel.hot,
+                "base_price": 210,
+                "listings": {
+                    "swiggy": {"price": 215, "delivery": 30, "platform": 5, "packaging": 12, "coupon": 25, "time": 35},
+                },
+            },
+            {
+                "name": "Chicken Fried Rice",
+                "description": "Wok-tossed basmati rice with shredded chicken, egg, and soy.",
+                "diet_type": DietType.non_veg,
+                "spice_level": SpiceLevel.medium,
+                "base_price": 185,
+                "listings": {
+                    "swiggy": {"price": 190, "delivery": 30, "platform": 5, "packaging": 10, "coupon": 20, "time": 35},
+                },
+            },
+            {
+                "name": "Paneer Crispy",
+                "description": "Crunchy paneer strips tossed in sweet-spicy chili garlic glaze.",
+                "diet_type": DietType.veg,
+                "spice_level": SpiceLevel.medium,
+                "base_price": 175,
+                "listings": {
+                    "swiggy": {"price": 180, "delivery": 30, "platform": 5, "packaging": 10, "coupon": 20, "time": 35},
                 },
             },
         ],
@@ -387,6 +427,16 @@ RESTAURANTS: list[dict] = [
                     "zomato": {"price": 15,  "delivery": 20, "platform": 6, "packaging": 5, "coupon": 0,  "time": 25},
                 },
             },
+            {
+                "name": "Masala Chai",
+                "description": "Hot spiced Indian tea brewed with ginger and cardamom.",
+                "diet_type": DietType.veg,
+                "spice_level": SpiceLevel.mild,
+                "base_price": 35,
+                "listings": {
+                    "swiggy": {"price": 35, "delivery": 15, "platform": 5, "packaging": 5, "coupon": 0, "time": 16},
+                },
+            },
         ],
     },
     {
@@ -451,6 +501,16 @@ RESTAURANTS: list[dict] = [
                     "zomato": {"price": 85,  "delivery": 25, "platform": 7, "packaging": 8, "coupon": 0,  "time": 40},
                 },
             },
+            {
+                "name": "Dal Khichdi",
+                "description": "Comforting homestyle lentil and rice bowl tempered with ghee.",
+                "diet_type": DietType.veg,
+                "spice_level": SpiceLevel.mild,
+                "base_price": 135,
+                "listings": {
+                    "swiggy": {"price": 135, "delivery": 20, "platform": 5, "packaging": 8, "coupon": 15, "time": 25},
+                },
+            },
         ],
     },
     {
@@ -513,6 +573,16 @@ RESTAURANTS: list[dict] = [
                 "listings": {
                     "swiggy": {"price": 129, "delivery": 45, "platform": 6, "packaging": 8,  "coupon": 0,  "time": 50},
                     "zomato": {"price": 135, "delivery": 40, "platform": 8, "packaging": 8,  "coupon": 0,  "time": 55},
+                },
+            },
+            {
+                "name": "Grilled Chicken Protein Bowl",
+                "description": "Herb-grilled chicken breast with sautéed veggies and brown rice (38g protein).",
+                "diet_type": DietType.non_veg,
+                "spice_level": SpiceLevel.medium,
+                "base_price": 195,
+                "listings": {
+                    "swiggy": {"price": 195, "delivery": 25, "platform": 5, "packaging": 10, "coupon": 20, "time": 28},
                 },
             },
         ],
@@ -617,25 +687,31 @@ RESTAURANT_COORDS: dict[str, tuple[float, float]] = {
 def seed() -> None:
     db = SessionLocal()
     try:
-        # Idempotency: skip if data already present
-        if db.query(Restaurant).count() > 0:
-            print("Seed data already present — skipping.")
-            return
-
         total_dishes = 0
         total_listings = 0
 
+        existing_restaurants = {r.name: r for r in db.query(Restaurant).all()}
+
         for r_data in RESTAURANTS:
-            restaurant = Restaurant(
-                name=r_data["name"],
-                cuisine=r_data["cuisine"],
-                rating_tenths=r_data["rating_tenths"],
-                locality=r_data["locality"],
-            )
-            db.add(restaurant)
-            db.flush()  # get restaurant.id
+            restaurant = existing_restaurants.get(r_data["name"])
+            if restaurant is None:
+                restaurant = Restaurant(
+                    name=r_data["name"],
+                    cuisine=r_data["cuisine"],
+                    rating_tenths=r_data["rating_tenths"],
+                    locality=r_data["locality"],
+                )
+                db.add(restaurant)
+                db.flush()  # get restaurant.id
+
+            existing_dishes = {
+                d.name: d
+                for d in db.query(Dish).filter(Dish.restaurant_id == restaurant.id).all()
+            }
 
             for d_data in r_data["dishes"]:
+                if d_data["name"] in existing_dishes:
+                    continue
                 dish = Dish(
                     restaurant_id=restaurant.id,
                     name=d_data["name"],
@@ -668,11 +744,13 @@ def seed() -> None:
                     total_listings += 1
 
         db.commit()
-        print(
-            f"Seeded {len(RESTAURANTS)} restaurants, "
-            f"{total_dishes} dishes, "
-            f"{total_listings} Swiggy platform listings."
-        )
+        if total_dishes == 0:
+            print("Seed data already up-to-date — skipping.")
+        else:
+            print(
+                f"Seeded {total_dishes} new dishes and "
+                f"{total_listings} Swiggy platform listings."
+            )
 
     except Exception:
         db.rollback()

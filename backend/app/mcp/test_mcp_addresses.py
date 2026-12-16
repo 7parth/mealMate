@@ -169,6 +169,13 @@ def test_free_text_address_is_rejected_in_live_mcp_mode(monkeypatch):
 
 
 def test_demo_mode_keeps_local_hostel_home_office_flow():
+    from app.agent.semantic_router import SemanticRouter
+    from app.agent.test_nlu_accuracy import _InMemoryVectorStore, _StubEmbedder
+
+    store = _InMemoryVectorStore(
+        fixed_neighbors=[{"intent": "confirm_order", "language": "en", "text": "confirm order", "similarity": 0.95}] * 5
+    )
+    router = SemanticRouter(store=store, embedder=_StubEmbedder())
     state = default_state(language="en-IN")
     state["cart"] = [
         {
@@ -180,6 +187,6 @@ def test_demo_mode_keeps_local_hostel_home_office_flow():
             "grand_total_paise": 15000,
         }
     ]
-    s1 = run_turn(state, "confirm order", db=None)  # type: ignore[arg-type]
+    s1 = run_turn(state, "confirm order", db=None, router=router)  # type: ignore[arg-type]
     assert "Deliver to Hostel?" in s1["response_text"]
     assert "(Hostel, Home, Office)" in s1["response_text"]

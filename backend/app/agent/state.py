@@ -7,7 +7,7 @@ rupee-formatted strings only for display.
 
 from __future__ import annotations
 
-from typing import Annotated, Optional
+from typing import Annotated, Literal, Optional
 from typing_extensions import TypedDict
 
 from app.db.models import Platform, SpiceLevel
@@ -83,3 +83,7 @@ class ConversationState(TypedDict):
     order_placed: bool
     order_id: Optional[int]
     last_order_at: Optional[float]
+
+    # Mode branch ("food_order" vs "dabba")
+    mode: Literal["food_order", "dabba"]
+    dabba_state: dict
