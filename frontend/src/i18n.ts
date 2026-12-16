@@ -159,6 +159,14 @@ export interface UIStrings {
     created: string;
     welcomeBack: string;
     signOut: string;
+    signIn: string;
+    sendOtp: string;
+    otpLabel: string;
+    otpPlaceholder: string;
+    verifyOtp: string;
+    resendOtp: string;
+    changeNumber: string;
+    demoOtpHint: string;
   };
 }
 
@@ -348,6 +356,14 @@ export const UI_STRINGS: Record<AppLanguage, UIStrings> = {
       created: 'Account created! Your Dabba credits are linked.',
       welcomeBack: 'Welcome back, {name}! {n} credits restored.',
       signOut: 'Sign out',
+      signIn: 'Sign in',
+      sendOtp: 'Send OTP',
+      otpLabel: 'Enter 6-digit OTP',
+      otpPlaceholder: '6-digit code',
+      verifyOtp: 'Verify & Sign in',
+      resendOtp: 'Resend OTP',
+      changeNumber: 'Change number',
+      demoOtpHint: 'Demo OTP (no SMS key set): {otp}',
     },
   },
   'hi-IN': {
@@ -535,6 +551,14 @@ export const UI_STRINGS: Record<AppLanguage, UIStrings> = {
       created: 'खाता बन गया! आपके डब्बा क्रेडिट जुड़ गए हैं।',
       welcomeBack: 'वापस स्वागत है, {name}! {n} क्रेडिट वापस मिल गए।',
       signOut: 'साइन आउट',
+      signIn: 'साइन इन',
+      sendOtp: 'OTP भेजें',
+      otpLabel: '6 अंकों का OTP दर्ज करें',
+      otpPlaceholder: '6-अंक कोड',
+      verifyOtp: 'सत्यापित करें और साइन इन करें',
+      resendOtp: 'OTP फिर भेजें',
+      changeNumber: 'नंबर बदलें',
+      demoOtpHint: 'डेमो OTP (SMS कुंजी नहीं): {otp}',
     },
   },
   'mr-IN': {
@@ -722,6 +746,14 @@ export const UI_STRINGS: Record<AppLanguage, UIStrings> = {
       created: 'खाते तयार झाले! तुमचे डबा क्रेडिट जोडले आहेत.',
       welcomeBack: 'पुन्हा स्वागत आहे, {name}! {n} क्रेडिट परत मिळाले.',
       signOut: 'साइन आउट',
+      signIn: 'साइन इन',
+      sendOtp: 'OTP पाठवा',
+      otpLabel: '6 अंकी OTP टाका',
+      otpPlaceholder: '6-अंकी कोड',
+      verifyOtp: 'पडताळा आणि साइन इन करा',
+      resendOtp: 'OTP पुन्हा पाठवा',
+      changeNumber: 'नंबर बदला',
+      demoOtpHint: 'डेमो OTP (SMS की नाही): {otp}',
     },
   },
 };

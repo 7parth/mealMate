@@ -32,6 +32,7 @@ const DEFAULT_DABBA_STATE: DabbaState = {
 interface PrefsState {
   language: AppLanguage;
   sessionId: string | null;
+  authToken: string | null;
   user: AuthUser | null;
   usualAddress: string | null;
   savedAddresses: SavedAddress[];
@@ -55,7 +56,9 @@ interface PrefsState {
   toggleMode: () => void;
   setDabbaState: (patch: Partial<DabbaState>) => void;
   setSessionId: (id: string | null) => void;
+  setAuthToken: (token: string | null) => void;
   setUser: (u: AuthUser | null) => void;
+  hydratePreferences: (prefs: Record<string, unknown>) => void;
   clearUser: () => void;
   addFavourite: (fav: FavouriteOrder) => void;
 }
@@ -92,6 +95,7 @@ export const usePrefsStore = create<PrefsState>()(
     (set) => ({
       language: 'en-IN',
       sessionId: null,
+      authToken: null,
       user: null,
       usualAddress: null,
       savedAddresses: [{ label: 'Hostel' }, { label: 'Home' }, { label: 'Office' }],
@@ -145,10 +149,30 @@ export const usePrefsStore = create<PrefsState>()(
           sessionId: id,
           dabbaState: id === null ? { ...DEFAULT_DABBA_STATE } : s.dabbaState,
         })),
+      setAuthToken: (authToken) => set({ authToken }),
       setUser: (user) => set({ user }),
+      hydratePreferences: (prefs) =>
+        set((s) => ({
+          vegOnly: typeof prefs.vegOnly === 'boolean' ? prefs.vegOnly : s.vegOnly,
+          jain: typeof prefs.jain === 'boolean' ? prefs.jain : s.jain,
+          noOnionGarlic:
+            typeof prefs.noOnionGarlic === 'boolean' ? prefs.noOnionGarlic : s.noOnionGarlic,
+          defaultBudget:
+            typeof prefs.defaultBudget === 'number' || prefs.defaultBudget === null
+              ? (prefs.defaultBudget as number | null)
+              : s.defaultBudget,
+          usualAddress:
+            typeof prefs.usualAddress === 'string' || prefs.usualAddress === null
+              ? (prefs.usualAddress as string | null)
+              : s.usualAddress,
+          savedAddresses: Array.isArray(prefs.savedAddresses)
+            ? (prefs.savedAddresses as SavedAddress[])
+            : s.savedAddresses,
+        })),
       clearUser: () =>
         set({
           user: null,
+          authToken: null,
           sessionId: null,
           dabbaState: { ...DEFAULT_DABBA_STATE },
         }),

@@ -16,6 +16,7 @@ const API_BASE = import.meta.env.VITE_API_URL || '/api';
 
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
+    credentials: 'include',
     ...init,
     headers: {
       'Content-Type': 'application/json',
@@ -362,4 +363,74 @@ export function getIdentityMe(sessionId: string): Promise<{
   credits: { balance_paise: number; meals_remaining: number } | null;
 }> {
   return requestJson(`/identity/me?session_id=${encodeURIComponent(sessionId)}`);
+}
+
+// ── Phone OTP Authentication ──────────────────────────────────────────────────
+
+export interface OtpRequestResponse {
+  challenge_id: string;
+  phone: string;
+  expires_in_seconds: number;
+  delivery_mode: 'demo' | 'sms';
+  demo_otp?: string;
+}
+
+export interface AuthVerifyResponse {
+  access_token: string;
+  token_type: string;
+  user: { id: string; phone: string; display_name: string | null };
+  session_id: string;
+  migrated_from: string[];
+  preferences: Record<string, unknown>;
+}
+
+export function requestOtp(phone: string): Promise<OtpRequestResponse> {
+  return requestJson('/auth/otp/request', {
+    method: 'POST',
+    body: JSON.stringify({ phone }),
+  });
+}
+
+export function verifyOtp(params: {
+  challenge_id: string;
+  phone: string;
+  code: string;
+  session_id: string;
+  display_name?: string;
+}): Promise<AuthVerifyResponse> {
+  return requestJson('/auth/otp/verify', {
+    method: 'POST',
+    body: JSON.stringify({
+      challenge_id: params.challenge_id,
+      phone: params.phone,
+      code: params.code,
+      session_id: params.session_id,
+      ...(params.display_name?.trim() ? { display_name: params.display_name.trim() } : {}),
+    }),
+  });
+}
+
+export function getAuthMe(token?: string | null): Promise<{
+  user: { id: string; phone: string; display_name: string | null };
+  preferences: Record<string, unknown>;
+  last_login_at: string | null;
+}> {
+  return requestJson('/auth/me', {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+}
+
+export function updateAuthPreferences(
+  preferences: Record<string, unknown>,
+  token?: string | null
+): Promise<{ user_id: string; preferences: Record<string, unknown> }> {
+  return requestJson('/auth/preferences', {
+    method: 'PATCH',
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: JSON.stringify({ preferences }),
+  });
+}
+
+export function logoutAuth(): Promise<{ logged_out: boolean }> {
+  return requestJson('/auth/logout', { method: 'POST' });
 }

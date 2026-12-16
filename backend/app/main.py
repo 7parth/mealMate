@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
+from app.api.auth import router as auth_router
 from app.api.chat import router as chat_router
 from app.api.dabba import router as dabba_router
 from app.api.orders import router as orders_router
@@ -72,6 +73,7 @@ def _health_payload() -> dict:
 
 
 # Direct routes (used by Vite dev proxy and unit tests)
+app.include_router(auth_router)
 app.include_router(sessions_router)
 app.include_router(chat_router)
 app.include_router(orders_router)
@@ -109,6 +111,7 @@ def identity_me(session_id: str):
 
 # /api-prefixed routes (used when FastAPI serves the built SPA in production Docker)
 api_router = APIRouter(prefix="/api")
+api_router.include_router(auth_router)
 api_router.include_router(sessions_router)
 api_router.include_router(chat_router)
 api_router.include_router(orders_router)

@@ -1,20 +1,33 @@
 import { useState } from 'react';
 import { ChevronDown, LogOut, User } from 'lucide-react';
+import { logoutAuth } from '../api';
 import type { UIStrings } from '../i18n';
 import { usePrefsStore } from '../store/useMealMateStore';
 
 interface UserBadgeProps {
+  onSignIn?: () => void;
   onSignedOut: () => void;
   t: UIStrings;
 }
 
-export default function UserBadge({ onSignedOut, t }: UserBadgeProps) {
+export default function UserBadge({ onSignIn, onSignedOut, t }: UserBadgeProps) {
   const user = usePrefsStore((s) => s.user);
   const clearUser = usePrefsStore((s) => s.clearUser);
-  const setDabbaState = usePrefsStore((s) => s.setDabbaState);
   const [open, setOpen] = useState(false);
 
-  if (!user) return null;
+  if (!user) {
+    if (!onSignIn) return null;
+    return (
+      <button
+        type="button"
+        onClick={onSignIn}
+        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-cream/15 hover:bg-cream/25 text-cream text-xs font-sans font-medium transition-colors"
+      >
+        <User size={12} />
+        <span>{t.identity.signIn}</span>
+      </button>
+    );
+  }
 
   const last4 = user.phone.slice(-4);
   const label = user.displayName ? `${user.displayName} · ${last4}` : `•••${last4}`;
@@ -37,15 +50,8 @@ export default function UserBadge({ onSignedOut, t }: UserBadgeProps) {
             type="button"
             onClick={() => {
               setOpen(false);
+              void logoutAuth().catch(() => {});
               clearUser();
-              setDabbaState({
-                selectedPlanId: null,
-                subscriptionId: null,
-                creditsBalancePaise: 0,
-                mealsRemaining: 0,
-                dropPointId: null,
-                squadId: null,
-              });
               onSignedOut();
             }}
             className="w-full px-3 py-2 text-left text-xs font-sans font-semibold text-terracotta hover:bg-charcoal/5 flex items-center gap-2"

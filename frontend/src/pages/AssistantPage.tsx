@@ -35,6 +35,7 @@ import {
   getDabbaMenu,
   getDabbaPlans,
   getDabbaSquad,
+  getAuthMe,
   getDabbaSubscription,
   getHealth,
   getSession,
@@ -53,6 +54,7 @@ import {
   startSwiggyMcpAuth,
   subscribeDabba,
   topupDabbaCredits,
+  updateAuthPreferences,
   updateSessionLanguage,
   voteDabbaMenu,
 } from '../api';
@@ -193,10 +195,12 @@ export default function AssistantPage() {
     toggleJain,
     noOnionGarlic,
     toggleNoOnionGarlic,
+    defaultBudget,
     usualAddress,
     setUsualAddress,
     savedAddresses,
     addSavedAddress,
+    user,
     mode,
     setMode,
     dabbaState,
@@ -546,6 +550,29 @@ export default function AssistantPage() {
         }
       }
 
+      const persistedAuth = usePrefsStore.getState();
+      if (persistedAuth.authToken || persistedAuth.user) {
+        try {
+          const me = await getAuthMe(persistedAuth.authToken);
+          if (!cancelled) {
+            const store = usePrefsStore.getState();
+            store.setUser({
+              id: me.user.id,
+              phone: me.user.phone,
+              displayName: me.user.display_name,
+            });
+            if (me.preferences && typeof me.preferences === 'object') {
+              store.hydratePreferences(me.preferences);
+            }
+          }
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : '';
+          if (msg.startsWith('API 401:')) {
+            usePrefsStore.getState().clearUser();
+          }
+        }
+      }
+
       const persisted = usePrefsStore.getState().sessionId;
       if (persisted) {
         try {
@@ -609,6 +636,28 @@ export default function AssistantPage() {
         : prev
     );
   }, [language, stopTTS, stopRecognition, stopVadMonitor, updateVoiceState, welcomeMessage]);
+
+  // Sync preference changes to backend when user is authenticated
+  const didMountPrefsRef = useRef(false);
+  useEffect(() => {
+    if (!didMountPrefsRef.current) {
+      didMountPrefsRef.current = true;
+      return;
+    }
+    if (!user) return;
+    const token = usePrefsStore.getState().authToken;
+    updateAuthPreferences(
+      {
+        vegOnly,
+        jain,
+        noOnionGarlic,
+        defaultBudget,
+        usualAddress,
+        savedAddresses,
+      },
+      token
+    ).catch(() => {});
+  }, [user, vegOnly, jain, noOnionGarlic, defaultBudget, usualAddress, savedAddresses]);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'auto' });
@@ -1584,6 +1633,10 @@ export default function AssistantPage() {
               t={t}
             />
             <UserBadge
+              onSignIn={() => {
+                pendingDabbaActionRef.current = null;
+                setIdentityModalOpen(true);
+              }}
               onSignedOut={() => {
                 setDabbaCheckoutOpen(false);
                 void bootstrapNewSession(language);
