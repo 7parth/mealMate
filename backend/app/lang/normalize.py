@@ -23,6 +23,8 @@ VERB_FRAMES: dict[str, str] = {
     r"\bjoin\s+karna\b": "join",
     r"\bdrop\s+karo\b": "drop",
     r"\bbache\b": "remaining",
+    # Common Indian-English ASR homophones for "veg <dish>"
+    r"\b(?:which|wedge|wage|witch)\s+(biryani|pulao|burger|roll|frankie|thali|noodles|fried\s+rice|pizza|wrap|momos|bowl|sandwich)\b": r"veg \1",
 }
 
 

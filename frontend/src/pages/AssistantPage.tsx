@@ -11,7 +11,6 @@ import {
   Mic,
   RotateCcw,
   Send,
-  Square,
   Volume2,
   VolumeX,
   Zap,
@@ -83,6 +82,7 @@ import GhostCursorLayer, {
   type GhostCursorState,
 } from '../components/assistant/GhostCursorLayer';
 import MorphingAssistantBubble from '../components/assistant/MorphingAssistantBubble';
+import VoiceOrb from '../components/assistant/VoiceOrb';
 import type {
   AgentActionStep,
   AppLanguage,
@@ -102,10 +102,6 @@ import type {
 // Explicit single-active voice state machine:
 //   idle -> listening -> thinking -> speaking -> idle
 type VoiceState = 'idle' | 'listening' | 'thinking' | 'speaking';
-
-function hasOptionList(text: string): boolean {
-  return /(?:^|\n)\s*(?:1[.)]|1️⃣)\s+/.test(text);
-}
 
 const LANGUAGES: { code: AppLanguage; label: string }[] = [
   { code: 'en-IN', label: 'English' },
@@ -186,7 +182,6 @@ export default function AssistantPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const inputRef = useRef<HTMLInputElement>(null);
-  const chatLogRef = useRef<HTMLDivElement>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const recognitionRef = useRef<SpeechRecognition | null>(null);
   const silenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -439,6 +434,8 @@ export default function AssistantPage() {
   );
   const [cartConflict, setCartConflict] = useState<MenuCartConflict | null>(null);
   const [flowSteps, setFlowSteps] = useState<AgentActionStep[]>([]);
+  const [cornerMessage, setCornerMessage] = useState<string | null>(null);
+  const [assistantSettingsOpen, setAssistantSettingsOpen] = useState(false);
   const [activeTargetId, setActiveTargetId] = useState<string | null>(null);
   const [ghostCursor, setGhostCursor] = useState<GhostCursorState>({
     visible: false,
@@ -781,6 +778,7 @@ export default function AssistantPage() {
       targetSelector: a.targetId,
       status: 'pending',
     }));
+    setCornerMessage(null);
     setFlowSteps(initial);
 
     const animateFlow =
@@ -894,13 +892,6 @@ export default function AssistantPage() {
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'auto' });
   }, []);
-
-  useEffect(() => {
-    const el = chatLogRef.current;
-    if (el) {
-      el.scrollTop = el.scrollHeight;
-    }
-  }, [messages]);
 
   // 15-second silence handling when hands-free mic is listening with no speech
   useEffect(() => {
@@ -1143,9 +1134,15 @@ export default function AssistantPage() {
       }, delayMs);
     };
 
+    const normalizeAsrHomophones = (input: string): string =>
+      input.replace(
+        /\b(?:which|wedge|wage|witch)\s+(biryani|pulao|burger|roll|frankie|thali|noodles|fried\s+rice|pizza|wrap|momos|bowl|sandwich)\b/gi,
+        'veg $1'
+      );
+
     const commitTranscript = (raw: string) => {
       if (handled) return;
-      const cleaned = raw.trim();
+      const cleaned = normalizeAsrHomophones(raw.trim());
       if (silenceTimerRef.current) {
         clearTimeout(silenceTimerRef.current);
         silenceTimerRef.current = null;
@@ -1414,6 +1411,16 @@ export default function AssistantPage() {
     updateVoiceState('thinking');
     setMessages((prev) => [...prev, { role: 'user', text: trimmed }]);
     setInputValue('');
+
+    if (mode === 'food_order' && !liveMcpMode) {
+      ++flowRunIdRef.current;
+      setAssistantExpanded(false);
+      setCornerMessage(null);
+      setFlowSteps([
+        { id: 'heard', label: `Heard "${trimmed}"`, status: 'done' },
+        { id: 'thinking', label: 'Understanding & checking menu...', status: 'active' },
+      ]);
+    }
 
     let spoke = false;
     try {
@@ -1864,6 +1871,18 @@ export default function AssistantPage() {
         ]);
       } else {
         commitTurnState();
+        if (isFoodMode) {
+          const replyRunId = ++flowRunIdRef.current;
+          setAssistantExpanded(false);
+          setFlowSteps([{ id: 'reply', label: 'MealMate AI', status: 'done' }]);
+          setCornerMessage(res.response_text);
+          window.setTimeout(() => {
+            if (flowRunIdRef.current === replyRunId) {
+              setFlowSteps([]);
+              setCornerMessage(null);
+            }
+          }, 7000);
+        }
       }
       spoke = true;
       void speakReply(res.response_text, undefined, res.lang);
@@ -2213,492 +2232,434 @@ export default function AssistantPage() {
           onStopControl={handleStopControl}
           showActionFlow={showActionFlow}
           onToggleShowActionFlow={toggleShowActionFlow}
+          settingsOpen={assistantSettingsOpen}
+          onToggleSettings={() => setAssistantSettingsOpen((v) => !v)}
           flowSteps={flowSteps}
-          onDismissFlow={() => setFlowSteps([])}
+          cornerMessage={cornerMessage}
+          onDismissFlow={() => {
+            flowRunIdRef.current += 1;
+            setFlowSteps([]);
+            setCornerMessage(null);
+          }}
           micIcon={micIcon}
           micClass={micClass}
           micLabel={micLabel}
           t={t}
         >
-        <section className="flex flex-col gap-4">
+        <section className="flex flex-col gap-3">
+          {!assistantSettingsOpen ? (
+            <>
+              {/* Zero-scroll Voice Orb Stage (ChatGPT Voice / Gemini Live inspired) */}
+              <div className="flex flex-col items-center justify-center gap-3 py-2">
+                <VoiceOrb
+                  voiceState={voiceState}
+                  alwaysOnMic={alwaysOnMic}
+                  onPress={handleMicPress}
+                  onStop={handleStopControl}
+                  ariaLabel={alwaysOnMic ? t.turnOffHandsFree : micLabel}
+                />
 
-          {/* Voice state bar + visible Stop control */}
-          {voiceState !== 'idle' && (
-            <div
-              role="status"
-              className="flex items-center justify-between gap-3 bg-butter/20 border border-butter/40 rounded-xl px-4 py-2.5 text-xs font-sans text-cream"
-            >
-              <div className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-butter animate-pulse" />
-                <span>
-                  {voiceState === 'speaking'
-                    ? alwaysOnMic
-                      ? t.speakingMicOpen
-                      : t.speakingTapToInterrupt
-                    : voiceState === 'thinking'
-                    ? t.thinking
-                    : alwaysOnMic
-                    ? t.listeningHandsFree
-                    : t.listening}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={handleStopControl}
-                aria-label={t.stop}
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-cream text-terracotta font-semibold uppercase tracking-wider text-[10px] hover:bg-butter transition-colors"
-              >
-                <Square size={10} fill="currentColor" />
-                {t.stop}
-              </button>
-            </div>
-          )}
-
-          {/* Conversation log */}
-          <div
-            ref={chatLogRef}
-            aria-live="polite"
-            className="bg-chocolate/35 border border-cream/15 rounded-2xl p-4 h-72 overflow-y-auto flex flex-col gap-3"
-          >
-            {(() => {
-              const latestOptionMsgIdx = messages.reduce(
-                (last, msg, i) =>
-                  msg.role === 'assistant' && hasOptionList(msg.text) ? i : last,
-                -1
-              );
-              return messages.map((m, idx) => {
-                const isStaleOptions =
-                  m.role === 'assistant' &&
-                  hasOptionList(m.text) &&
-                  idx < latestOptionMsgIdx;
-                if (isStaleOptions) {
-                  const firstLine = m.text.split('\n')[0]?.trim() || '';
-                  return (
-                    <div
-                      key={idx}
-                      data-stale-options="true"
-                      className="max-w-[85%] self-start rounded-xl px-3 py-1.5 text-xs font-sans bg-cream/5 text-cream/50 italic truncate"
-                      title={m.text}
-                    >
-                      {t.outdatedOptions} — {firstLine}
-                    </div>
-                  );
-                }
-                return (
-                  <div
-                    key={idx}
-                    className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm font-sans whitespace-pre-line ${
-                      m.role === 'user'
-                        ? 'self-end bg-cream text-charcoal font-medium'
-                        : 'self-start bg-cream/15 text-cream'
-                    }`}
-                  >
-                    {m.text}
-                  </div>
-                );
-              });
-            })()}
-            {interimTranscript && (
-              <div className="self-end bg-cream/65 text-charcoal/80 rounded-2xl px-4 py-2 text-sm font-sans italic max-w-[85%]">
-                {interimTranscript}▌
-              </div>
-            )}
-            {voiceState === 'thinking' && (
-              <div
-                aria-label="Assistant is typing"
-                className="self-start bg-cream/15 text-cream/90 rounded-2xl px-4 py-2.5 text-xs font-sans flex items-center gap-1.5"
-              >
-                <span className="w-1.5 h-1.5 rounded-full bg-cream/70 animate-bounce" />
-                <span className="w-1.5 h-1.5 rounded-full bg-cream/70 animate-bounce [animation-delay:120ms]" />
-                <span className="w-1.5 h-1.5 rounded-full bg-cream/70 animate-bounce [animation-delay:240ms]" />
-                <span className="ml-1 italic">{t.thinking}</span>
-              </div>
-            )}
-          </div>
-
-          {/* Mobile flow bridge: dock bubble to view storefront / cart / Dabba */}
-          {(mode === 'dabba' || results.length > 0 || cart.length > 0) && (
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={() => setAssistantExpanded(false)}
-                className="min-h-[38px] px-4 py-1.5 rounded-full bg-butter text-charcoal text-xs font-sans font-semibold shadow-md hover:opacity-95 transition-opacity"
-              >
-                {mode === 'dabba'
-                  ? 'View Dabba Workspace →'
-                  : `View ${results.length > 0 ? `${results.length} Options` : 'Menu & Cart'} →`}
-              </button>
-            </div>
-          )}
-
-          {/* Input form (sticky on mobile) */}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void submitMessage(inputValue);
-            }}
-            className="flex flex-col gap-2 sticky bottom-2 z-20 bg-terracotta/95 backdrop-blur-sm py-2 rounded-2xl lg:static lg:bg-transparent lg:py-0"
-          >
-            <div className="flex items-center gap-3">
-              <div
-                data-tour="mic"
-                className="relative flex-shrink-0 rounded-full"
-              >
-                {(voiceState === 'listening') && (
-                  <span
-                    className="absolute inset-0 rounded-full bg-cream/35 animate-pulse-ring"
-                    aria-hidden="true"
-                  />
-                )}
-                <button
-                  type="button"
-                  onClick={handleMicPress}
-                  aria-label={alwaysOnMic ? t.turnOffHandsFree : micLabel}
-                  aria-pressed={alwaysOnMic}
-                  className={`relative z-10 w-12 h-12 rounded-full flex items-center justify-center transition-colors ${micClass}`}
+                {/* Single-turn live caption (no scrolling chat wall) */}
+                <div
+                  aria-live="polite"
+                  className="w-full max-w-md min-h-[4.75rem] flex flex-col items-center justify-center text-center gap-1.5 px-2"
                 >
-                  {micIcon}
-                </button>
-              </div>
-              <span
-                aria-label={t.speechLangAria}
-                className="text-[10px] font-sans uppercase tracking-wider px-2 py-1 rounded-full bg-cream/10 text-cream/85 border border-cream/20 flex-shrink-0"
-              >
-                {language}
-              </span>
+                  {(() => {
+                    const lastUser = [...messages].reverse().find((m) => m.role === 'user');
+                    const lastAssistant = [...messages]
+                      .reverse()
+                      .find((m) => m.role === 'assistant');
 
-              <input
-                ref={inputRef}
-                type="text"
-                value={inputValue}
-                onChange={(e) => setInputValue(e.target.value)}
-                placeholder={t.placeholder}
-                aria-label={t.foodRequestAria}
-                className="flex-1 bg-cream/10 border border-cream/30 text-cream placeholder-cream/45 rounded-full px-5 py-3 text-sm font-sans focus:outline-none focus:ring-2 focus:ring-butter"
-              />
-
-              <button
-                type="submit"
-                disabled={voiceState === 'thinking' || !inputValue.trim()}
-                className="bg-cream text-terracotta font-sans text-xs font-semibold uppercase tracking-widest px-5 py-3.5 rounded-full hover:bg-butter disabled:opacity-45 transition-colors flex items-center gap-2 flex-shrink-0"
-              >
-                <span>{t.send}</span>
-                <Send size={14} />
-              </button>
-            </div>
-
-            <div className="text-xs font-sans text-cream/75 italic min-h-4 pl-2">
-              {voiceState === 'listening'
-                ? interimTranscript
-                  ? `${t.hearingPrefix}: "${interimTranscript}"`
-                  : alwaysOnMic
-                  ? t.micHandsFreeHint
-                  : t.micListeningHint
-                : voiceState === 'idle' && alwaysOnMic
-                ? t.handsFreeOpen
-                : ''}
-            </div>
-          </form>
-
-          {/* Suggestion chips */}
-          <div className="flex flex-wrap gap-2" role="list" aria-label={t.suggestionChipsAria}>
-            {(mode === 'dabba' ? t.dabba.suggestions : t.suggestionChips).map((chip) => (
-              <button
-                key={chip}
-                type="button"
-                role="listitem"
-                onClick={() => {
-                  setInputValue(chip);
-                  inputRef.current?.focus();
-                }}
-                className="px-3.5 py-2 rounded-full border border-cream/30 bg-cream/10 text-xs font-sans text-cream/90 hover:bg-cream/20 transition-colors text-left"
-              >
-                {chip}
-              </button>
-            ))}
-          </div>
-
-          {/* Geolocation & Address chips: Demo mode uses local chips; Live Swiggy MCP uses account addresses */}
-          <div
-            data-tour="location"
-            className="flex flex-wrap items-center gap-2 text-xs font-sans rounded-xl p-1"
-          >
-            {liveMcpMode ? (
-              mcpConnected ? (
-                mcpAddresses.length === 0 ? (
-                  <span className="text-xs text-butter">
-                    No saved addresses in your Swiggy account — add one in the Swiggy app.
-                  </span>
-                ) : !selectedAddressId || showMcpAddressPicker ? (
-                  <>
-                    {mcpAddresses.map((addr) => {
-                      const label = addr.addressCategory || addr.addressTag || 'Saved';
-                      const shortLine = addr.addressLine ? `${addr.addressLine.slice(0, 28)}...` : '';
+                    if (voiceState === 'listening') {
                       return (
-                        <button
-                          key={addr.id}
-                          type="button"
-                          title={addr.addressLine}
-                          onClick={() => void handleSelectMcpAddress(addr.id)}
-                          className={`px-3 py-1.5 rounded-full border transition-colors text-left ${
-                            selectedAddressId === addr.id
-                              ? 'border-butter bg-butter text-charcoal font-semibold'
-                              : 'border-cream/25 bg-chocolate/40 text-cream/85 hover:bg-cream/15'
-                          }`}
-                        >
-                          {label}{shortLine ? ` · ${shortLine}` : ''}
-                        </button>
+                        <>
+                          <span className="text-[11px] font-sans uppercase tracking-wider text-butter font-semibold">
+                            {alwaysOnMic ? t.listeningHandsFree : t.listening}
+                          </span>
+                          <p className="text-sm font-sans text-cream/95 line-clamp-2">
+                            {interimTranscript
+                              ? `“${interimTranscript}”`
+                              : alwaysOnMic
+                              ? t.micHandsFreeHint
+                              : t.micListeningHint}
+                          </p>
+                        </>
                       );
-                    })}
-                  </>
+                    }
+
+                    if (voiceState === 'thinking') {
+                      return (
+                        <>
+                          {lastUser && (
+                            <span className="inline-block max-w-full truncate px-3 py-0.5 rounded-full bg-cream/15 text-cream/85 text-[11px] font-sans">
+                              “{lastUser.text}”
+                            </span>
+                          )}
+                          <p className="text-sm font-sans text-butter italic">{t.thinking}</p>
+                        </>
+                      );
+                    }
+
+                    return (
+                      <>
+                        {lastUser && (
+                          <span className="inline-block max-w-full truncate px-3 py-0.5 rounded-full bg-cream/15 text-cream/80 text-[11px] font-sans">
+                            “{lastUser.text}”
+                          </span>
+                        )}
+                        <p className="text-sm font-sans text-cream/95 leading-snug line-clamp-3">
+                          {lastAssistant?.text ?? t.welcome}
+                        </p>
+                      </>
+                    );
+                  })()}
+                </div>
+              </div>
+
+              {/* Compact input dock */}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void submitMessage(inputValue);
+                }}
+                className="flex items-center gap-2 bg-chocolate/40 border border-cream/20 rounded-full px-2.5 py-1.5"
+              >
+                <span
+                  aria-label={t.speechLangAria}
+                  className="text-[10px] font-sans uppercase tracking-wider px-2.5 py-1 rounded-full bg-cream/10 text-cream/85 border border-cream/20 flex-shrink-0"
+                >
+                  {language}
+                </span>
+
+                <input
+                  ref={inputRef}
+                  type="text"
+                  value={inputValue}
+                  onChange={(e) => setInputValue(e.target.value)}
+                  placeholder={t.placeholder}
+                  aria-label={t.foodRequestAria}
+                  className="flex-1 min-w-0 bg-transparent text-cream placeholder-cream/45 px-2 py-2 text-sm font-sans focus:outline-none"
+                />
+
+                <button
+                  type="submit"
+                  disabled={voiceState === 'thinking' || !inputValue.trim()}
+                  className="bg-cream text-terracotta font-sans text-xs font-semibold uppercase tracking-widest px-4 py-2.5 rounded-full hover:bg-butter disabled:opacity-45 transition-colors flex items-center gap-1.5 flex-shrink-0"
+                >
+                  <span>{t.send}</span>
+                  <Send size={13} />
+                </button>
+              </form>
+
+              {/* 3 quick suggestion chips */}
+              <div
+                className="flex flex-wrap items-center justify-center gap-2"
+                role="list"
+                aria-label={t.suggestionChipsAria}
+              >
+                {(mode === 'dabba' ? t.dabba.suggestions : t.suggestionChips)
+                  .slice(0, 3)
+                  .map((chip) => (
+                    <button
+                      key={chip}
+                      type="button"
+                      role="listitem"
+                      onClick={() => {
+                        setInputValue(chip);
+                        inputRef.current?.focus();
+                      }}
+                      className="px-3 py-1.5 rounded-full border border-cream/25 bg-cream/10 text-[11px] font-sans text-cream/90 hover:bg-cream/20 transition-colors"
+                    >
+                      {chip}
+                    </button>
+                  ))}
+              </div>
+            </>
+          ) : (
+            <div className="flex flex-col gap-3">
+              {/* Geolocation & Address chips */}
+              <div
+                data-tour="location"
+                className="flex flex-wrap items-center gap-2 text-xs font-sans rounded-xl p-1"
+              >
+                {liveMcpMode ? (
+                  mcpConnected ? (
+                    mcpAddresses.length === 0 ? (
+                      <span className="text-xs text-butter">
+                        No saved addresses in your Swiggy account — add one in the Swiggy app.
+                      </span>
+                    ) : !selectedAddressId || showMcpAddressPicker ? (
+                      <>
+                        {mcpAddresses.map((addr) => {
+                          const label = addr.addressCategory || addr.addressTag || 'Saved';
+                          const shortLine = addr.addressLine ? `${addr.addressLine.slice(0, 28)}...` : '';
+                          return (
+                            <button
+                              key={addr.id}
+                              type="button"
+                              title={addr.addressLine}
+                              onClick={() => void handleSelectMcpAddress(addr.id)}
+                              className={`px-3 py-1.5 rounded-full border transition-colors text-left ${
+                                selectedAddressId === addr.id
+                                  ? 'border-butter bg-butter text-charcoal font-semibold'
+                                  : 'border-cream/25 bg-chocolate/40 text-cream/85 hover:bg-cream/15'
+                              }`}
+                            >
+                              {label}{shortLine ? ` · ${shortLine}` : ''}
+                            </button>
+                          );
+                        })}
+                      </>
+                    ) : (
+                      <>
+                        {(() => {
+                          const sel = mcpAddresses.find((a) => a.id === selectedAddressId);
+                          const label = sel?.addressCategory || sel?.addressTag || 'Saved';
+                          return (
+                            <span className="px-3 py-1.5 rounded-full border border-butter bg-butter/25 text-cream font-semibold">
+                              {label}{sel?.addressLine ? ` · ${sel.addressLine.slice(0, 28)}...` : ''}
+                            </span>
+                          );
+                        })()}
+                        <button
+                          type="button"
+                          onClick={() => setShowMcpAddressPicker(true)}
+                          className="px-3 py-1.5 rounded-full border border-dashed border-cream/35 text-cream/80 hover:bg-cream/10 transition-colors"
+                        >
+                          Change address
+                        </button>
+                      </>
+                    )
+                  ) : (
+                    <span className="text-xs text-cream/70">Connect Swiggy to load account addresses.</span>
+                  )
                 ) : (
                   <>
-                    {(() => {
-                      const sel = mcpAddresses.find((a) => a.id === selectedAddressId);
-                      const label = sel?.addressCategory || sel?.addressTag || 'Saved';
-                      return (
-                        <span className="px-3 py-1.5 rounded-full border border-butter bg-butter/25 text-cream font-semibold">
-                          {label}{sel?.addressLine ? ` · ${sel.addressLine.slice(0, 28)}...` : ''}
-                        </span>
-                      );
-                    })()}
                     <button
                       type="button"
-                      onClick={() => setShowMcpAddressPicker(true)}
+                      onClick={handleUseMyLocation}
+                      disabled={locationStatus === 'pending'}
+                      className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border transition-colors ${
+                        locationStatus === 'granted'
+                          ? 'bg-lettuce text-cream border-lettuce font-semibold'
+                          : 'border-cream/35 bg-cream/10 text-cream hover:bg-cream/20'
+                      }`}
+                    >
+                      <MapPin size={13} />
+                      {locationStatus === 'pending'
+                        ? t.locating
+                        : locationStatus === 'granted'
+                        ? t.locationActive
+                        : t.useMyLocation}
+                    </button>
+                    {savedAddresses.map((addr) => (
+                      <button
+                        key={addr.label}
+                        type="button"
+                        title={addr.note || addr.label}
+                        onClick={() => {
+                          setUsualAddress(addr.label);
+                          void submitMessage(addr.note ? `${addr.label}: ${addr.note}` : addr.label);
+                        }}
+                        className={`px-3 py-1.5 rounded-full border transition-colors ${
+                          (confirmedAddress ?? usualAddress) === addr.label
+                            ? 'border-butter bg-butter/25 text-cream font-semibold'
+                            : 'border-cream/25 bg-chocolate/40 text-cream/85 hover:bg-cream/15'
+                        }`}
+                      >
+                        {addr.label}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => setShowMyAddresses((v) => !v)}
                       className="px-3 py-1.5 rounded-full border border-dashed border-cream/35 text-cream/80 hover:bg-cream/10 transition-colors"
                     >
-                      Change address
+                      {showMyAddresses ? t.closeAddresses : t.addAddressesBtn}
                     </button>
                   </>
-                )
-              ) : (
-                <span className="text-xs text-cream/70">Connect Swiggy to load account addresses.</span>
-              )
-            ) : (
-              <>
+                )}
+              </div>
+
+              {!liveMcpMode && showMyAddresses && (
+                <div className="bg-chocolate/45 border border-cream/20 rounded-2xl p-3 flex flex-col gap-2 text-xs font-sans">
+                  <p className="text-[10px] uppercase tracking-wider text-cream/70">
+                    {t.myAddressesTitle}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <input
+                      type="text"
+                      value={newAddrLabel}
+                      onChange={(e) => setNewAddrLabel(e.target.value)}
+                      placeholder={t.labelPlaceholder}
+                      className="flex-1 min-w-[110px] bg-cream/10 border border-cream/25 rounded-full px-3 py-1.5 text-cream placeholder-cream/45 focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={newAddrNote}
+                      onChange={(e) => setNewAddrNote(e.target.value)}
+                      placeholder={t.notePlaceholder}
+                      className="flex-1 min-w-[150px] bg-cream/10 border border-cream/25 rounded-full px-3 py-1.5 text-cream placeholder-cream/45 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!newAddrLabel.trim()) return;
+                        addSavedAddress(newAddrLabel, newAddrNote);
+                        setNewAddrLabel('');
+                        setNewAddrNote('');
+                        setShowMyAddresses(false);
+                      }}
+                      className="px-4 py-1.5 rounded-full bg-butter text-charcoal font-semibold hover:opacity-90"
+                    >
+                      {t.save}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Device-only dietary preferences */}
+              <div className="flex flex-wrap items-center gap-2 text-[11px] font-sans">
+                <span className="uppercase tracking-wider text-cream/60">{t.prefsLabel}</span>
                 <button
                   type="button"
-                  onClick={handleUseMyLocation}
-                  disabled={locationStatus === 'pending'}
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border transition-colors ${
-                    locationStatus === 'granted'
+                  onClick={toggleVegOnly}
+                  className={`px-2.5 py-1 rounded-full border transition-colors ${
+                    vegOnly
                       ? 'bg-lettuce text-cream border-lettuce font-semibold'
-                      : 'border-cream/35 bg-cream/10 text-cream hover:bg-cream/20'
+                      : 'border-cream/25 text-cream/80 hover:bg-cream/10'
                   }`}
                 >
-                  <MapPin size={13} />
-                  {locationStatus === 'pending'
-                    ? t.locating
-                    : locationStatus === 'granted'
-                    ? t.locationActive
-                    : t.useMyLocation}
+                  {t.vegOnly}
                 </button>
-                {savedAddresses.map((addr) => (
-                  <button
-                    key={addr.label}
-                    type="button"
-                    title={addr.note || addr.label}
-                    onClick={() => {
-                      setUsualAddress(addr.label);
-                      void submitMessage(addr.note ? `${addr.label}: ${addr.note}` : addr.label);
-                    }}
-                    className={`px-3 py-1.5 rounded-full border transition-colors ${
-                      (confirmedAddress ?? usualAddress) === addr.label
-                        ? 'border-butter bg-butter/25 text-cream font-semibold'
-                        : 'border-cream/25 bg-chocolate/40 text-cream/85 hover:bg-cream/15'
-                    }`}
-                  >
-                    {addr.label}
-                  </button>
-                ))}
                 <button
                   type="button"
-                  onClick={() => setShowMyAddresses((v) => !v)}
-                  className="px-3 py-1.5 rounded-full border border-dashed border-cream/35 text-cream/80 hover:bg-cream/10 transition-colors"
+                  onClick={toggleJain}
+                  className={`px-2.5 py-1 rounded-full border transition-colors ${
+                    jain
+                      ? 'bg-lettuce text-cream border-lettuce font-semibold'
+                      : 'border-cream/25 text-cream/80 hover:bg-cream/10'
+                  }`}
                 >
-                  {showMyAddresses ? t.closeAddresses : t.addAddressesBtn}
+                  {t.jain}
                 </button>
-              </>
-            )}
-          </div>
+                <button
+                  type="button"
+                  onClick={toggleNoOnionGarlic}
+                  className={`px-2.5 py-1 rounded-full border transition-colors ${
+                    noOnionGarlic
+                      ? 'bg-lettuce text-cream border-lettuce font-semibold'
+                      : 'border-cream/25 text-cream/80 hover:bg-cream/10'
+                  }`}
+                >
+                  {t.noOnionGarlic}
+                </button>
+              </div>
 
-          {!liveMcpMode && showMyAddresses && (
-            <div className="bg-chocolate/45 border border-cream/20 rounded-2xl p-3.5 flex flex-col gap-2 text-xs font-sans">
-              <p className="text-[10px] uppercase tracking-wider text-cream/70">
-                {t.myAddressesTitle}
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <input
-                  type="text"
-                  value={newAddrLabel}
-                  onChange={(e) => setNewAddrLabel(e.target.value)}
-                  placeholder={t.labelPlaceholder}
-                  className="flex-1 min-w-[110px] bg-cream/10 border border-cream/25 rounded-full px-3 py-1.5 text-cream placeholder-cream/45 focus:outline-none"
-                />
-                <input
-                  type="text"
-                  value={newAddrNote}
-                  onChange={(e) => setNewAddrNote(e.target.value)}
-                  placeholder={t.notePlaceholder}
-                  className="flex-1 min-w-[150px] bg-cream/10 border border-cream/25 rounded-full px-3 py-1.5 text-cream placeholder-cream/45 focus:outline-none"
-                />
+              {/* Data source mode */}
+              <div
+                data-tour="datasource"
+                className="bg-chocolate/35 border border-cream/15 rounded-2xl p-3 flex flex-col gap-2"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-sans uppercase tracking-wider text-cream/75">
+                    {t.dataSource}
+                  </span>
+                  <div className="flex items-center bg-cream/10 rounded-full p-0.5 text-[11px] font-sans">
+                    <button
+                      type="button"
+                      onClick={() => setLiveMcpMode(false)}
+                      className={`px-3 py-1 rounded-full transition-colors ${
+                        !liveMcpMode
+                          ? 'bg-cream text-terracotta font-semibold'
+                          : 'text-cream/80 hover:text-cream'
+                      }`}
+                    >
+                      {t.simulated}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLiveMcpMode(true)}
+                      className={`px-3 py-1 rounded-full transition-colors ${
+                        liveMcpMode
+                          ? 'bg-butter text-charcoal font-semibold'
+                          : 'text-cream/80 hover:text-cream'
+                      }`}
+                    >
+                      {t.liveSwiggyMcp}
+                    </button>
+                  </div>
+                </div>
+
+                {liveMcpMode && (
+                  <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-cream/10 text-xs font-sans">
+                    {mcpConnected ? (
+                      <>
+                        <span className="text-[10px] uppercase tracking-wider px-2.5 py-1 rounded-full bg-lettuce/90 text-cream font-semibold">
+                          {t.swiggyConnected}
+                        </span>
+                        {mcpAddresses.length > 0 && (
+                          <select
+                            aria-label="Swiggy delivery address"
+                            value={selectedAddressId}
+                            onChange={(e) => {
+                              if (e.target.value) void handleSelectMcpAddress(e.target.value);
+                            }}
+                            className="flex-1 min-w-[180px] bg-cream/10 border border-cream/25 text-cream rounded-full px-3 py-1 text-xs focus:outline-none"
+                          >
+                            {mcpAddresses.map((addr) => (
+                              <option
+                                key={addr.id}
+                                value={addr.id}
+                                className="bg-chocolate text-cream"
+                              >
+                                {addr.addressCategory ? `[${addr.addressCategory}] ` : ''}
+                                {addr.addressLine}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => void handleDisconnectSwiggyMcp()}
+                          className="text-[11px] underline text-cream/75 hover:text-cream"
+                        >
+                          {t.disconnect}
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void handleConnectSwiggyMcp()}
+                        className="bg-butter text-charcoal font-semibold text-xs uppercase tracking-wider px-4 py-1.5 rounded-full hover:opacity-90 transition-opacity"
+                      >
+                        {t.connectSwiggy}
+                      </button>
+                    )}
+                    <span className="w-full text-[10px] text-cream/60">
+                      {t.liveCheckoutNote}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* Demo platform outage toggle */}
+              <div className="flex items-center gap-2 text-[11px] font-sans text-cream/70">
+                <span className="uppercase tracking-wider">{t.demoOutage}</span>
                 <button
                   type="button"
-                  onClick={() => {
-                    if (!newAddrLabel.trim()) return;
-                    addSavedAddress(newAddrLabel, newAddrNote);
-                    setNewAddrLabel('');
-                    setNewAddrNote('');
-                    setShowMyAddresses(false);
-                  }}
-                  className="px-4 py-1.5 rounded-full bg-butter text-charcoal font-semibold hover:opacity-90"
+                  onClick={() => handleToggleDownPlatform('swiggy')}
+                  className={`px-3 py-1 rounded-full border uppercase tracking-wider transition-colors ${
+                    downPlatform === 'swiggy'
+                      ? 'bg-butter text-charcoal border-butter font-semibold'
+                      : 'border-cream/30 text-cream/80 hover:bg-cream/10'
+                  }`}
                 >
-                  {t.save}
+                  {downPlatform === 'swiggy' ? t.swiggyDown : t.swiggyUp}
                 </button>
               </div>
             </div>
           )}
-
-          {/* Device-only dietary preferences (saved in localStorage) */}
-          <div className="flex flex-wrap items-center gap-2 text-[11px] font-sans">
-            <span className="uppercase tracking-wider text-cream/60">{t.prefsLabel}</span>
-            <button
-              type="button"
-              onClick={toggleVegOnly}
-              className={`px-2.5 py-1 rounded-full border transition-colors ${
-                vegOnly
-                  ? 'bg-lettuce text-cream border-lettuce font-semibold'
-                  : 'border-cream/25 text-cream/80 hover:bg-cream/10'
-              }`}
-            >
-              {t.vegOnly}
-            </button>
-            <button
-              type="button"
-              onClick={toggleJain}
-              className={`px-2.5 py-1 rounded-full border transition-colors ${
-                jain
-                  ? 'bg-lettuce text-cream border-lettuce font-semibold'
-                  : 'border-cream/25 text-cream/80 hover:bg-cream/10'
-              }`}
-            >
-              {t.jain}
-            </button>
-            <button
-              type="button"
-              onClick={toggleNoOnionGarlic}
-              className={`px-2.5 py-1 rounded-full border transition-colors ${
-                noOnionGarlic
-                  ? 'bg-lettuce text-cream border-lettuce font-semibold'
-                  : 'border-cream/25 text-cream/80 hover:bg-cream/10'
-              }`}
-            >
-              {t.noOnionGarlic}
-            </button>
-          </div>
-
-          {/* Data source mode: Simulated (default) vs Live Swiggy MCP (search & cart only) */}
-          <div
-            data-tour="datasource"
-            className="bg-chocolate/35 border border-cream/15 rounded-2xl p-3.5 flex flex-col gap-2.5"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11px] font-sans uppercase tracking-wider text-cream/75">
-                {t.dataSource}
-              </span>
-              <div className="flex items-center bg-cream/10 rounded-full p-0.5 text-[11px] font-sans">
-                <button
-                  type="button"
-                  onClick={() => setLiveMcpMode(false)}
-                  className={`px-3 py-1 rounded-full transition-colors ${
-                    !liveMcpMode
-                      ? 'bg-cream text-terracotta font-semibold'
-                      : 'text-cream/80 hover:text-cream'
-                  }`}
-                >
-                  {t.simulated}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLiveMcpMode(true)}
-                  className={`px-3 py-1 rounded-full transition-colors ${
-                    liveMcpMode
-                      ? 'bg-butter text-charcoal font-semibold'
-                      : 'text-cream/80 hover:text-cream'
-                  }`}
-                >
-                  {t.liveSwiggyMcp}
-                </button>
-              </div>
-            </div>
-
-            {liveMcpMode && (
-              <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-cream/10 text-xs font-sans">
-                {mcpConnected ? (
-                  <>
-                    <span className="text-[10px] uppercase tracking-wider px-2.5 py-1 rounded-full bg-lettuce/90 text-cream font-semibold">
-                      {t.swiggyConnected}
-                    </span>
-                    {mcpAddresses.length > 0 && (
-                      <select
-                        aria-label="Swiggy delivery address"
-                        value={selectedAddressId}
-                        onChange={(e) => {
-                          if (e.target.value) void handleSelectMcpAddress(e.target.value);
-                        }}
-                        className="flex-1 min-w-[180px] bg-cream/10 border border-cream/25 text-cream rounded-full px-3 py-1 text-xs focus:outline-none"
-                      >
-                        {mcpAddresses.map((addr) => (
-                          <option
-                            key={addr.id}
-                            value={addr.id}
-                            className="bg-chocolate text-cream"
-                          >
-                            {addr.addressCategory ? `[${addr.addressCategory}] ` : ''}
-                            {addr.addressLine}
-                          </option>
-                        ))}
-                      </select>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => void handleDisconnectSwiggyMcp()}
-                      className="text-[11px] underline text-cream/75 hover:text-cream"
-                    >
-                      {t.disconnect}
-                    </button>
-                  </>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => void handleConnectSwiggyMcp()}
-                    className="bg-butter text-charcoal font-semibold text-xs uppercase tracking-wider px-4 py-1.5 rounded-full hover:opacity-90 transition-opacity"
-                  >
-                    {t.connectSwiggy}
-                  </button>
-                )}
-                <span className="w-full text-[10px] text-cream/60">
-                  {t.liveCheckoutNote}
-                </span>
-              </div>
-            )}
-          </div>
-
-          {/* Demo platform outage toggle */}
-          <div className="flex items-center gap-2 text-[11px] font-sans text-cream/70 pt-1">
-            <span className="uppercase tracking-wider">{t.demoOutage}</span>
-            <button
-              type="button"
-              onClick={() => handleToggleDownPlatform('swiggy')}
-              className={`px-3 py-1 rounded-full border uppercase tracking-wider transition-colors ${
-                downPlatform === 'swiggy'
-                  ? 'bg-butter text-charcoal border-butter font-semibold'
-                  : 'border-cream/30 text-cream/80 hover:bg-cream/10'
-              }`}
-            >
-              {downPlatform === 'swiggy' ? t.swiggyDown : t.swiggyUp}
-            </button>
-          </div>
         </section>
         </MorphingAssistantBubble>
 
