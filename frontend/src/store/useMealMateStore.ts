@@ -182,6 +182,7 @@ export const usePrefsStore = create<PrefsState>()(
           user: null,
           authToken: null,
           sessionId: null,
+          mode: 'food_order',
           dabbaState: { ...DEFAULT_DABBA_STATE },
         }),
       addFavourite: (fav) =>

@@ -517,10 +517,16 @@ export default function AssistantPage() {
   }, []);
 
   useEffect(() => {
-    if (mode === 'dabba') {
+    if (mode === 'dabba' && user === null) {
+      setMode('food_order');
+    }
+  }, [mode, user, setMode]);
+
+  useEffect(() => {
+    if (mode === 'dabba' && user !== null) {
       void loadDabbaData(sessionId);
     }
-  }, [mode, sessionId, loadDabbaData]);
+  }, [mode, user, sessionId, loadDabbaData]);
 
   // Check Live Swiggy MCP status & listen for OAuth popup completion
   useEffect(() => {
@@ -1694,8 +1700,17 @@ export default function AssistantPage() {
       if (controller.signal.aborted) return;
 
       setMessages((prev) => [...prev, { role: 'assistant', text: res.response_text }]);
-      if (res.mode === 'dabba' || res.mode === 'food_order') {
-        setMode(res.mode);
+      if (res.mode === 'dabba') {
+        if (usePrefsStore.getState().user !== null) {
+          setMode('dabba');
+        } else {
+          requireIdentity(() => {
+            setMode('dabba');
+            void loadDabbaData(sid);
+          });
+        }
+      } else if (res.mode === 'food_order') {
+        setMode('food_order');
       }
       if (res.dabba_state) {
         setDabbaState({
@@ -1706,7 +1721,7 @@ export default function AssistantPage() {
           dropPointId: res.dabba_state.drop_point_id ?? null,
           squadId: res.dabba_state.squad_id ?? null,
         });
-        if (res.mode === 'dabba') {
+        if (res.mode === 'dabba' && usePrefsStore.getState().user !== null) {
           void loadDabbaData(sid);
         }
       }
