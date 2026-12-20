@@ -1,9 +1,13 @@
-"""Server-side ASR transcription endpoint with scoped Whisper prompt biasing."""
+"""Server-side ASR transcription & dev-only local audio logging."""
 
 from __future__ import annotations
 
 import json
+import os
+from pathlib import Path
+import time
 from typing import Optional
+import uuid
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
@@ -15,6 +19,13 @@ from app.db.models import ConversationSession
 from app.db.session import get_db
 
 router = APIRouter(prefix="/asr", tags=["asr"])
+
+_RECORDINGS_DIR = Path(__file__).resolve().parents[1] / "agent" / "eval" / "local_recordings"
+
+
+def _dev_log_enabled() -> bool:
+    env = os.getenv("ENV", "development").lower()
+    return os.getenv("DEV_AUDIO_LOG", "1") == "1" and env != "production"
 
 
 class AsrTranscribeResponse(BaseModel):
@@ -82,3 +93,102 @@ async def transcribe_with_bias(
         language=res.language,
         provider=res.provider,
     )
+
+
+class AsrLogLabelUpdate(BaseModel):
+    true_transcript: str
+    speaker_id: Optional[str] = None
+    noise_env: Optional[str] = None
+
+
+@router.post("/log")
+async def log_dev_audio_sample(
+    file: Optional[UploadFile] = File(default=None),
+    alternatives_json: str = Form(default="[]"),
+    confidences_json: str = Form(default="[]"),
+    corrected_text: str = Form(default=""),
+    true_transcript: str = Form(default=""),
+    language: str = Form(default="en-IN"),
+    speaker_id: str = Form(default="anon_1"),
+    noise_env: str = Form(default="quiet"),
+) -> dict:
+    """Dev-only local recording logger (gitignored; zero third-party uploads)."""
+    if not _dev_log_enabled():
+        raise HTTPException(status_code=403, detail="Dev audio logging is disabled in production.")
+
+    _RECORDINGS_DIR.mkdir(parents=True, exist_ok=True)
+    sample_id = f"rec_{int(time.time())}_{uuid.uuid4().hex[:6]}"
+    audio_rel = None
+    if file is not None:
+        audio_bytes = await file.read()
+        if audio_bytes:
+            audio_path = _RECORDINGS_DIR / f"{sample_id}.webm"
+            audio_path.write_bytes(audio_bytes)
+            audio_rel = audio_path.name
+
+    try:
+        alternatives = json.loads(alternatives_json)
+    except Exception:
+        alternatives = []
+    try:
+        confidences = json.loads(confidences_json)
+    except Exception:
+        confidences = []
+
+    record = {
+        "id": sample_id,
+        "timestamp": int(time.time()),
+        "audio_file": audio_rel,
+        "language": language,
+        "speaker_id": speaker_id,
+        "noise_env": noise_env,
+        "alternatives": alternatives,
+        "confidences": confidences,
+        "asr_text": alternatives[0] if alternatives else "",
+        "corrected_text": corrected_text,
+        "true_transcript": true_transcript,
+    }
+    manifest = _RECORDINGS_DIR / "recordings.jsonl"
+    with manifest.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+    return {"saved": True, "id": sample_id, "audio_file": audio_rel}
+
+
+@router.get("/logs")
+def list_dev_audio_samples() -> dict:
+    """List locally logged dev audio samples."""
+    if not _dev_log_enabled():
+        raise HTTPException(status_code=403, detail="Dev audio logging is disabled in production.")
+    manifest = _RECORDINGS_DIR / "recordings.jsonl"
+    if not manifest.exists():
+        return {"count": 0, "items": []}
+    items = [json.loads(line) for line in manifest.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return {"count": len(items), "items": items}
+
+
+@router.patch("/logs/{sample_id}")
+def label_dev_audio_sample(sample_id: str, body: AsrLogLabelUpdate) -> dict:
+    """Update ground-truth transcript and metadata for a logged recording."""
+    if not _dev_log_enabled():
+        raise HTTPException(status_code=403, detail="Dev audio logging is disabled in production.")
+    manifest = _RECORDINGS_DIR / "recordings.jsonl"
+    if not manifest.exists():
+        raise HTTPException(status_code=404, detail="No recordings found")
+    rows = [json.loads(line) for line in manifest.read_text(encoding="utf-8").splitlines() if line.strip()]
+    updated = False
+    for r in rows:
+        if r.get("id") == sample_id:
+            r["true_transcript"] = body.true_transcript
+            if body.speaker_id:
+                r["speaker_id"] = body.speaker_id
+            if body.noise_env:
+                r["noise_env"] = body.noise_env
+            updated = True
+            break
+    if not updated:
+        raise HTTPException(status_code=404, detail="Sample not found")
+    with manifest.open("w", encoding="utf-8") as f:
+        for r in rows:
+            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+    return {"updated": True, "id": sample_id}

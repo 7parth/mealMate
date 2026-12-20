@@ -45,6 +45,7 @@ import {
   getSwiggyMcpCart,
   getSwiggyMcpStatus,
   joinDabbaSquad,
+  logDevAudioSample,
   logFoodEvent,
   logoutSwiggyMcp,
   matchSwiggyMcpAddress,
@@ -437,6 +438,14 @@ export default function AssistantPage() {
   const [flowSteps, setFlowSteps] = useState<AgentActionStep[]>([]);
   const [cornerMessage, setCornerMessage] = useState<string | null>(null);
   const [assistantSettingsOpen, setAssistantSettingsOpen] = useState(false);
+  const [devRecordMode, setDevRecordMode] = useState(false);
+  const [devSpeakerId, setDevSpeakerId] = useState('spk_1');
+  const [devNoiseEnv, setDevNoiseEnv] = useState<'quiet' | 'noisy' | 'speakerphone'>('quiet');
+  const lastAudioCaptureRef = useRef<{
+    blob: Blob | null;
+    alternatives: string[];
+    confidences: number[];
+  } | null>(null);
   const [activeTargetId, setActiveTargetId] = useState<string | null>(null);
   const [ghostCursor, setGhostCursor] = useState<GhostCursorState>({
     visible: false,
@@ -1216,6 +1225,11 @@ export default function AssistantPage() {
       // If Chrome confidence is low (< 0.60), try server Whisper/Indic fallback via MediaRecorder
       const topConf = confidences?.[0];
       const audioBlob = await stopMediaRecorder();
+      lastAudioCaptureRef.current = {
+        blob: audioBlob,
+        alternatives: finalAlts ?? [cleaned],
+        confidences: confidences ?? [],
+      };
       if (audioBlob && topConf !== undefined && topConf > 0 && topConf < 0.6) {
         try {
           const srv = await transcribeServerAsr(audioBlob, sessionId, language);
@@ -1848,6 +1862,20 @@ export default function AssistantPage() {
         }
         return [...next, { role: 'assistant', text: res.response_text }];
       });
+
+      if (import.meta.env.DEV && devRecordMode && lastAudioCaptureRef.current) {
+        const cap = lastAudioCaptureRef.current;
+        lastAudioCaptureRef.current = null;
+        void logDevAudioSample({
+          audioBlob: cap.blob,
+          alternatives: cap.alternatives,
+          confidences: cap.confidences,
+          correctedText: res.corrected_text ?? trimmed,
+          language,
+          speakerId: devSpeakerId,
+          noiseEnv: devNoiseEnv,
+        }).catch(() => {});
+      }
       if (res.mode === 'dabba') {
         if (usePrefsStore.getState().user !== null) {
           setMode('dabba');
@@ -2792,6 +2820,54 @@ export default function AssistantPage() {
                   {downPlatform === 'swiggy' ? t.swiggyDown : t.swiggyUp}
                 </button>
               </div>
+
+              {/* Dev-only opt-in local audio recording & logging */}
+              {import.meta.env.DEV && (
+                <div className="bg-chocolate/40 border border-cream/20 rounded-2xl p-3 flex flex-col gap-2 text-[11px] font-sans">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="uppercase tracking-wider text-cream/80 font-semibold">
+                      Dev: Record & Log Audio
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setDevRecordMode((v) => !v)}
+                      className={`px-3 py-1 rounded-full border uppercase tracking-wider transition-colors ${
+                        devRecordMode
+                          ? 'bg-lettuce text-cream border-lettuce font-semibold'
+                          : 'border-cream/30 text-cream/80 hover:bg-cream/10'
+                      }`}
+                    >
+                      {devRecordMode ? 'Recording ON' : 'OFF'}
+                    </button>
+                  </div>
+                  <p className="text-[10px] text-cream/65 leading-snug">
+                    Consent notice: Saves mic audio, N-best alternatives, and corrected text locally
+                    in gitignored eval storage only. Never uploaded to third parties.
+                  </p>
+                  {devRecordMode && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        type="text"
+                        value={devSpeakerId}
+                        onChange={(e) => setDevSpeakerId(e.target.value)}
+                        placeholder="Speaker ID (e.g. spk_1)"
+                        className="w-28 bg-cream/10 border border-cream/25 rounded-full px-2.5 py-1 text-cream text-[11px]"
+                      />
+                      <select
+                        value={devNoiseEnv}
+                        onChange={(e) =>
+                          setDevNoiseEnv(e.target.value as 'quiet' | 'noisy' | 'speakerphone')
+                        }
+                        className="bg-cream/10 border border-cream/25 rounded-full px-2.5 py-1 text-cream text-[11px]"
+                      >
+                        <option value="quiet" className="bg-chocolate">Quiet</option>
+                        <option value="noisy" className="bg-chocolate">Noisy</option>
+                        <option value="speakerphone" className="bg-chocolate">Speakerphone</option>
+                      </select>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </section>

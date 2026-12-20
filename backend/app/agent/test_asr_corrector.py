@@ -182,3 +182,15 @@ def test_resolve_with_details_returns_edit_metadata_for_ui_bubble():
     assert edits[0]["to"] == "veg biryani"
     assert edits[0]["source"] == "dish"
     assert edits[0]["score"] >= 0.74
+
+
+def test_devanagari_passthrough_leaves_unmatched_spans_unchanged():
+    idx = CatalogPhoneticIndex(SAMPLE_CATALOG)
+
+    # Unmatched Devanagari sentences must pass through untouched
+    assert idx.resolve("मला दोन प्लेट हवे आहेत") == "मला दोन प्लेट हवे आहेत"
+    assert idx.resolve("आज खूप छान दिवस आहे") == "आज खूप छान दिवस आहे"
+    assert idx.resolve("कृपया ऑर्डर कन्फर्म करा") == "कृपया ऑर्डर कन्फर्म करा"
+
+    # Only matched catalog span is rewritten; surrounding Devanagari is preserved
+    assert idx.resolve("मला व्हेज बिर्याणी हवी आहे") == "मला veg biryani हवी आहे"

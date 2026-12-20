@@ -105,6 +105,30 @@ export async function transcribeServerAsr(
   return res.json();
 }
 
+export async function logDevAudioSample(params: {
+  audioBlob: Blob | null;
+  alternatives: string[];
+  confidences: number[];
+  correctedText: string;
+  trueTranscript?: string;
+  language: AppLanguage;
+  speakerId?: string;
+  noiseEnv?: string;
+}): Promise<void> {
+  const form = new FormData();
+  if (params.audioBlob) {
+    form.append('file', params.audioBlob, 'utterance.webm');
+  }
+  form.append('alternatives_json', JSON.stringify(params.alternatives));
+  form.append('confidences_json', JSON.stringify(params.confidences));
+  form.append('corrected_text', params.correctedText);
+  form.append('true_transcript', params.trueTranscript ?? '');
+  form.append('language', params.language);
+  form.append('speaker_id', params.speakerId ?? 'anon_1');
+  form.append('noise_env', params.noiseEnv ?? 'quiet');
+  await fetch(`${API_BASE}/asr/log`, { method: 'POST', body: form });
+}
+
 export async function speakWithSarvam(
   text: string,
   languageCode: AppLanguage,

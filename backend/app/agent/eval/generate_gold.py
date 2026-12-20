@@ -224,7 +224,7 @@ def build_rows() -> list[dict]:
         for lang, asr, ref, ents in mixed_cases:
             add("mixed_script", lang, asr, ref, ents)
 
-    # 8. Clean set — NO edit allowed (~48 utterances)
+    # 8. Clean set — NO edit allowed (>= 210 diverse utterances)
     clean_utts = [
         ("which one is best", []),
         ("which restaurant is fastest", []),
@@ -242,6 +242,60 @@ def build_rows() -> list[dict]:
         ("show paneer tikka under 250", ["paneer tikka"]),
         ("check my credits", []),
         ("show this weeks menu", []),
+        ("what is my total bill", []),
+        ("clear my cart", []),
+        ("deliver to office", []),
+        ("repeat that please", []),
+        ("speak slowly", []),
+        ("how many meals remaining", []),
+        ("pause my subscription", []),
+        ("resume my dabba plan", []),
+        ("subscribe to weekly lunch plan", []),
+        ("join squad with code abc123", []),
+        ("show vegetarian dishes only", []),
+        ("anything spicy under 180", []),
+        ("top rated restaurants near me", []),
+        ("fastest delivery under 30 mins", []),
+        ("add one butter chicken", ["butter chicken"]),
+        ("add two paneer frankie", ["paneer frankie"]),
+        ("remove chicken biryani", ["chicken biryani"]),
+        ("order dal makhani and butter naan", ["dal makhani", "butter naan"]),
+        ("get me cold coffee", ["cold coffee"]),
+        ("one mango lassi please", ["mango lassi"]),
+        ("two aloo paratha with raita", ["aloo paratha", "raita"]),
+        ("show hakka noodles options", ["hakka noodles"]),
+        ("veg fried rice under 200", ["veg fried rice"]),
+        ("order pav bhaji and vada pav", ["pav bhaji", "vada pav"]),
+        ("chole bhature for lunch", ["chole bhature"]),
+        ("rajma chawal for dinner", ["rajma chawal"]),
+        ("palak paneer on monday", ["palak paneer"]),
+        ("drop at hostel gate 2", ["hostel gate 2"]),
+        ("drop at library block", ["library block"]),
+        ("drop at main canteen", ["main canteen"]),
+        ("drop at academic block b", ["academic block b"]),
+        ("kitne credits bache hai", []),
+        ("is hafte ka menu dikhao", []),
+        ("mera cart padho", []),
+        ("order confirm karo", []),
+        ("address change karo", []),
+        ("kuch meetha dikhao", []),
+        ("sasta aur accha khana", []),
+        ("mala kiti credits aahet", []),
+        ("order cancel kara", []),
+        ("आज कोणता मेनू आहे", []),
+        ("माझे क्रेडिट्स किती आहेत", []),
+        ("कृपया ऑर्डर कन्फर्म करा", []),
+        ("घरचा पत्ता निवडा", []),
+        ("मला दोन प्लेट हवे आहेत", []),
+        ("आज खूप छान दिवस आहे", []),
+        ("बिल किती झाले", []),
+        ("वेगळे पर्याय दाखवा", []),
+        ("show jain food options", []),
+        ("no onion no garlic meals", []),
+        ("add one gulab jamun", ["gulab jamun"]),
+        ("two tandoori roti please", ["tandoori roti"]),
+        ("jeera rice and dal tadka", ["jeera rice", "dal tadka"]),
+        ("kadai paneer for dinner", ["kadai paneer"]),
     ]
     for _ in range(3):
         for txt, ents in clean_utts:
@@ -258,4 +312,29 @@ if __name__ == "__main__":
     with (EVAL_DIR / "asr_gold.jsonl").open("w", encoding="utf-8") as f:
         for r in rows:
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
-    print(f"Wrote {len(rows)} utterances and {len(CATALOG)} catalog entries.")
+
+    # Stratified 50/50 dev/test split (frozen test half)
+    by_slice: dict[str, list[dict]] = {}
+    for r in rows:
+        by_slice.setdefault(r["slice"], []).append(r)
+
+    dev_rows: list[dict] = []
+    test_rows: list[dict] = []
+    for slc_rows in by_slice.values():
+        for i, r in enumerate(slc_rows):
+            if i % 2 == 0:
+                dev_rows.append(r)
+            else:
+                test_rows.append(r)
+
+    with (EVAL_DIR / "asr_gold_dev.jsonl").open("w", encoding="utf-8") as f:
+        for r in dev_rows:
+            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+    with (EVAL_DIR / "asr_gold_test.jsonl").open("w", encoding="utf-8") as f:
+        for r in test_rows:
+            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+
+    print(
+        f"Wrote {len(rows)} utterances (dev={len(dev_rows)}, test={len(test_rows)}) "
+        f"and {len(CATALOG)} catalog entries."
+    )
