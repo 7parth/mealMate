@@ -43,3 +43,16 @@ def test_nbest_rescoring_promotes_catalog_hypothesis():
         alternatives=["order pitch biryani", "order veg biryani", "order rich biryani"],
     )
     assert corrected == "order veg biryani"
+
+
+def test_devanagari_and_mixed_script_phonetics():
+    from app.agent.phonetics import phonetic_encode, script_of
+
+    assert script_of("व्हेज बिर्याणी") == "devanagari"
+    assert script_of("व्हेज बिर्याणी under 200") == "mixed"
+    assert phonetic_encode("व्हेज बिर्याणी") != ""
+
+    idx = CatalogPhoneticIndex(SAMPLE_CATALOG)
+    assert idx.resolve("व्हेज बिर्याणी") == "veg biryani"
+    assert idx.resolve("व्हेज बिर्याणी under 200") == "veg biryani under 200"
+    assert idx.resolve("मसाला डोसा") == "masala dosa"

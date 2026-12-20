@@ -24,6 +24,13 @@ from typing import Iterable, Optional
 
 from sqlalchemy.orm import Session
 
+from app.agent.phonetics import (
+    CROSS_SCRIPT_ALIASES,
+    normalize_for_phonetics,
+    phonetic_encode,
+    script_of,
+)
+
 
 # Common English/Hinglish/Marathlish function words that should never be
 # rewritten as a standalone 1-word dish match.
@@ -36,64 +43,6 @@ _FUNCTION_WORDS = frozenset({
     "ko", "se", "me", "mein", "pe", "par", "chahiye", "karo", "karna", "do",
     "de", "aur", "kya", "kitna", "which", "what", "how", "much", "many",
 })
-
-
-def phonetic_encode(text: str) -> str:
-    """Compute an Indian-English acoustic-phonetic skeleton for a word or phrase.
-
-    Models systematic L1-transfer & ASR confusions without word-specific rules:
-      - Labiodental/labial-velar merger: w / wh / v -> v
-      - Aspirated / dental / retroflex stop equivalences: th/dh -> t/d, ph -> f,
-        kh -> k, bh -> b, gh -> g, ch/sh -> c/s
-      - Final voiced/voiceless affricate & sibilant proximity: j/g/z, c/k/q
-      - Vowel reduction & duplicate consonant collapse
-    """
-    s = re.sub(r"[^a-z\s]", "", (text or "").lower()).strip()
-    if not s:
-        return ""
-
-    # Multi-character phonetic normalizations (order matters)
-    replacements = (
-        ("tion", "sn"),
-        ("sion", "sn"),
-        ("dge", "j"),
-        ("tch", "j"),
-        ("wh", "v"),
-        ("ph", "f"),
-        ("th", "t"),
-        ("dh", "d"),
-        ("bh", "b"),
-        ("gh", "g"),
-        ("kh", "k"),
-        ("sh", "s"),
-        ("ch", "j"),
-        ("ck", "k"),
-        ("qu", "k"),
-        ("ee", "i"),
-        ("oo", "u"),
-        ("aa", "a"),
-    )
-    for src, dst in replacements:
-        s = s.replace(src, dst)
-
-    tokens_out: list[str] = []
-    for tok in s.split():
-        if not tok:
-            continue
-        # w/v merger & q/x normalization
-        tok = tok.replace("w", "v").replace("q", "k").replace("x", "ks")
-        tok = tok.replace("z", "s")
-        # Soft g (before e/i/y or word-final, as in "veg") -> j (Double Metaphone rule)
-        tok = re.sub(r"g(?=[eiy]|$)", "j", tok)
-        # Keep leading vowel if word starts with one; drop internal vowels to
-        # focus on the consonant skeleton while preserving syllable anchor.
-        head = tok[0]
-        tail = re.sub(r"[aeiouyh]", "", tok[1:])
-        skel = head + tail
-        # Collapse consecutive identical characters
-        skel = re.sub(r"(.)\1+", r"\1", skel)
-        tokens_out.append(skel)
-    return " ".join(tokens_out)
 
 
 def _sim(a: str, b: str) -> float:
@@ -116,9 +65,13 @@ def _acoustic_similarity(span: str, candidate: str) -> float:
         _sim(p_span, p_cand),
         _sim(p_span.replace(" ", ""), p_cand.replace(" ", "")),
     )
+    norm_span = re.sub(r"[^a-z0-9\s]", " ", normalize_for_phonetics(span))
+    norm_span = re.sub(r"\s+", " ", norm_span).strip()
+    norm_cand = re.sub(r"[^a-z0-9\s]", " ", normalize_for_phonetics(candidate))
+    norm_cand = re.sub(r"\s+", " ", norm_cand).strip()
     char_score = max(
-        _sim(span.lower(), candidate.lower()),
-        _sim(span.lower().replace(" ", ""), candidate.lower().replace(" ", "")),
+        _sim(norm_span, norm_cand),
+        _sim(norm_span.replace(" ", ""), norm_cand.replace(" ", "")),
     )
     return 0.62 * phon_score + 0.38 * char_score
 
@@ -169,7 +122,7 @@ class CatalogPhoneticIndex:
 
     def hypothesis_catalog_score(self, hypothesis: str) -> float:
         """Score an ASR hypothesis by how cleanly it grounds to catalog dishes."""
-        low = re.sub(r"[^a-z0-9\s]", " ", (hypothesis or "").lower())
+        low = re.sub(r"[^a-z0-9\s]", " ", normalize_for_phonetics(hypothesis))
         low = re.sub(r"\s+", " ", low).strip()
         if not low:
             return 0.0
@@ -217,16 +170,17 @@ class CatalogPhoneticIndex:
 
                 raw_span = " ".join(words[i : i + span_len])
                 # Preserve trailing punctuation if any
-                m_punct = re.match(r"^(.*?)([,?.!]*)$", raw_span)
+                m_punct = re.match(r"^(.*?)([,?.!।]*)$", raw_span)
                 core_span = (m_punct.group(1) if m_punct else raw_span).strip()
                 punct = m_punct.group(2) if m_punct else ""
-                low_span = re.sub(r"[^a-z0-9\s]", "", core_span.lower()).strip()
+                low_span = re.sub(r"[^a-z0-9\s]", " ", normalize_for_phonetics(core_span))
+                low_span = re.sub(r"\s+", " ", low_span).strip()
 
                 if not low_span:
                     continue
-                # Already an exact catalog phrase -> keep as-is
+                # Already an exact catalog phrase -> keep as-is (for Latin) or normalize Devanagari to catalog entry
                 if low_span in self.exact_phrases:
-                    matched_replacement = raw_span
+                    matched_replacement = f"{low_span}{punct}" if script_of(core_span) != "latin" else raw_span
                     matched_len = span_len
                     break
 
