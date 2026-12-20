@@ -5,11 +5,12 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import re
 import time
 from typing import Optional
 import uuid
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -20,12 +21,27 @@ from app.db.session import get_db
 
 router = APIRouter(prefix="/asr", tags=["asr"])
 
-_RECORDINGS_DIR = Path(__file__).resolve().parents[1] / "agent" / "eval" / "local_recordings"
+_RECORDINGS_DIR = (Path(__file__).resolve().parents[1] / "agent" / "eval" / "local_recordings").resolve()
+_SAFE_SAMPLE_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+_LOCALHOST_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
 
 
-def _dev_log_enabled() -> bool:
-    env = os.getenv("ENV", "development").lower()
-    return os.getenv("DEV_AUDIO_LOG", "1") == "1" and env != "production"
+def _require_dev_audio_log(request: Request) -> None:
+    """Fail closed: enabled ONLY when ENABLE_DEV_AUDIO_LOG=1 AND client is localhost."""
+    if os.getenv("ENABLE_DEV_AUDIO_LOG", "0") != "1":
+        raise HTTPException(status_code=403, detail="Dev audio logging is disabled.")
+    client_host = request.client.host if request.client else ""
+    if client_host not in _LOCALHOST_HOSTS:
+        raise HTTPException(status_code=403, detail="Dev audio logging is restricted to localhost.")
+
+
+def _safe_recording_path(sample_id: str, ext: str = ".webm") -> Path:
+    if not _SAFE_SAMPLE_ID_RE.match(sample_id or ""):
+        raise HTTPException(status_code=400, detail="Invalid sample_id")
+    candidate = (_RECORDINGS_DIR / f"{sample_id}{ext}").resolve()
+    if not candidate.is_relative_to(_RECORDINGS_DIR):
+        raise HTTPException(status_code=400, detail="Invalid sample_id path")
+    return candidate
 
 
 class AsrTranscribeResponse(BaseModel):
@@ -103,6 +119,7 @@ class AsrLogLabelUpdate(BaseModel):
 
 @router.post("/log")
 async def log_dev_audio_sample(
+    request: Request,
     file: Optional[UploadFile] = File(default=None),
     alternatives_json: str = Form(default="[]"),
     confidences_json: str = Form(default="[]"),
@@ -112,9 +129,8 @@ async def log_dev_audio_sample(
     speaker_id: str = Form(default="anon_1"),
     noise_env: str = Form(default="quiet"),
 ) -> dict:
-    """Dev-only local recording logger (gitignored; zero third-party uploads)."""
-    if not _dev_log_enabled():
-        raise HTTPException(status_code=403, detail="Dev audio logging is disabled in production.")
+    """Dev-only local recording logger (fail-closed; localhost + ENABLE_DEV_AUDIO_LOG=1)."""
+    _require_dev_audio_log(request)
 
     _RECORDINGS_DIR.mkdir(parents=True, exist_ok=True)
     sample_id = f"rec_{int(time.time())}_{uuid.uuid4().hex[:6]}"
@@ -122,7 +138,7 @@ async def log_dev_audio_sample(
     if file is not None:
         audio_bytes = await file.read()
         if audio_bytes:
-            audio_path = _RECORDINGS_DIR / f"{sample_id}.webm"
+            audio_path = _safe_recording_path(sample_id, ".webm")
             audio_path.write_bytes(audio_bytes)
             audio_rel = audio_path.name
 
@@ -156,10 +172,9 @@ async def log_dev_audio_sample(
 
 
 @router.get("/logs")
-def list_dev_audio_samples() -> dict:
+def list_dev_audio_samples(request: Request) -> dict:
     """List locally logged dev audio samples."""
-    if not _dev_log_enabled():
-        raise HTTPException(status_code=403, detail="Dev audio logging is disabled in production.")
+    _require_dev_audio_log(request)
     manifest = _RECORDINGS_DIR / "recordings.jsonl"
     if not manifest.exists():
         return {"count": 0, "items": []}
@@ -168,10 +183,10 @@ def list_dev_audio_samples() -> dict:
 
 
 @router.patch("/logs/{sample_id}")
-def label_dev_audio_sample(sample_id: str, body: AsrLogLabelUpdate) -> dict:
+def label_dev_audio_sample(sample_id: str, body: AsrLogLabelUpdate, request: Request) -> dict:
     """Update ground-truth transcript and metadata for a logged recording."""
-    if not _dev_log_enabled():
-        raise HTTPException(status_code=403, detail="Dev audio logging is disabled in production.")
+    _require_dev_audio_log(request)
+    _safe_recording_path(sample_id, ".webm")
     manifest = _RECORDINGS_DIR / "recordings.jsonl"
     if not manifest.exists():
         raise HTTPException(status_code=404, detail="No recordings found")

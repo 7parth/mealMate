@@ -147,6 +147,11 @@ class SpanCandidate:
     preserve_original: bool = False
 
 
+def _fold_vowel_lengths(s: str) -> str:
+    """Fold Indian-English / Hinglish long-short vowel variants (oo/u, ee/i, aa/a)."""
+    return s.replace("oo", "u").replace("ee", "i").replace("aa", "a")
+
+
 def _acoustic_similarity_precomputed(
     p_span: str,
     p_span_col: str,
@@ -161,9 +166,13 @@ def _acoustic_similarity_precomputed(
         _fast_char_sim(p_span, entry.phonetic),
         _fast_char_sim(p_span_col, entry.phonetic_collapsed),
     )
+    f_span = _fold_vowel_lengths(norm_span)
+    f_span_col = _fold_vowel_lengths(norm_span_col)
+    f_phrase = _fold_vowel_lengths(entry.phrase)
+    f_phrase_col = _fold_vowel_lengths(entry.phrase_collapsed)
     char_score = max(
-        _fast_char_sim(norm_span, entry.phrase),
-        _fast_char_sim(norm_span_col, entry.phrase_collapsed),
+        _fast_char_sim(f_span, f_phrase),
+        _fast_char_sim(f_span_col, f_phrase_col),
     )
     return 0.62 * phon_score + 0.38 * char_score, phon_score, char_score
 
@@ -383,17 +392,16 @@ class CatalogPhoneticIndex:
         candidates: list[CatalogEntry],
         timeout_s: float = 0.8,
     ) -> Optional[str]:
-        """Optional constrained LLM-Select behind USE_LLM_ASR_SELECT=1."""
+        """Optional constrained LLM-Select behind USE_LLM_ASR_SELECT=1 (Gemini or Groq)."""
         if os.getenv("USE_LLM_ASR_SELECT", "0") != "1":
             return None
-        api_key = os.getenv("GROQ_API_KEY", "").strip()
-        if not api_key:
+        gemini_key = (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "").strip()
+        groq_key = os.getenv("GROQ_API_KEY", "").strip()
+        if not gemini_key and not groq_key:
             return None
 
         t0 = time.perf_counter()
         try:
-            from groq import Groq
-
             cand_phrases = [e.phrase for e in candidates[:25]]
             prompt = (
                 "Pick the best ASR hypothesis index (0-based) for food ordering, "
@@ -402,22 +410,44 @@ class CatalogPhoneticIndex:
                 f"catalog_candidates: {json.dumps(cand_phrases)}\n"
                 'Return JSON only: {"index": 0, "replace_from": null, "replace_to": null}'
             )
-            client = Groq(api_key=api_key, timeout=timeout_s)
-            resp = client.chat.completions.create(
-                model="llama-3.1-8b-instant",
-                messages=[{"role": "user", "content": prompt}],
-                temperature=0.0,
-                max_tokens=80,
-                response_format={"type": "json_object"},
-            )
+            raw_json = "{}"
+            total_tokens = None
+
+            if gemini_key:
+                from google import genai
+                from google.genai import types
+
+                client = genai.Client(api_key=gemini_key)
+                resp = client.models.generate_content(
+                    model=os.getenv("GEMINI_ASR_MODEL", "gemini-2.0-flash"),
+                    contents=prompt,
+                    config=types.GenerateContentConfig(
+                        temperature=0.0,
+                        max_output_tokens=80,
+                        response_mime_type="application/json",
+                    ),
+                )
+                raw_json = resp.text or "{}"
+                usage = getattr(resp, "usage_metadata", None)
+                total_tokens = getattr(usage, "total_token_count", None)
+            else:
+                from groq import Groq
+
+                client = Groq(api_key=groq_key, timeout=timeout_s)
+                resp = client.chat.completions.create(
+                    model="llama-3.1-8b-instant",
+                    messages=[{"role": "user", "content": prompt}],
+                    temperature=0.0,
+                    max_tokens=80,
+                    response_format={"type": "json_object"},
+                )
+                raw_json = resp.choices[0].message.content or "{}"
+                usage = getattr(resp, "usage", None)
+                total_tokens = getattr(usage, "total_tokens", None)
+
             latency_ms = (time.perf_counter() - t0) * 1000.0
-            usage = getattr(resp, "usage", None)
-            logger.info(
-                "llm_asr_select latency_ms=%.1f tokens=%s",
-                latency_ms,
-                getattr(usage, "total_tokens", None),
-            )
-            data = json.loads(resp.choices[0].message.content or "{}")
+            logger.info("llm_asr_select latency_ms=%.1f tokens=%s", latency_ms, total_tokens)
+            data = json.loads(raw_json)
             idx = int(data.get("index", 0))
             chosen = hyps[idx] if 0 <= idx < len(hyps) else hyps[0]
 
@@ -556,11 +586,16 @@ class CatalogPhoneticIndex:
                     if all(t in _FUNCTION_WORDS for t in span_tokens):
                         continue
 
+                # Filler-word tolerance: strip ONLY internal/trailing stopwords (never leading!)
                 variants = [low_span]
-                stripped = " ".join(t for t in span_tokens if t not in _FILLER_STOPWORDS)
-                if stripped and stripped != low_span and len(stripped.split()) >= 1:
-                    variants.append(stripped)
+                if len(span_tokens) >= 2 and span_tokens[0] not in _FILLER_STOPWORDS:
+                    stripped = " ".join(
+                        [span_tokens[0]] + [t for t in span_tokens[1:] if t not in _FILLER_STOPWORDS]
+                    )
+                    if stripped != low_span and len(stripped.split()) >= 1:
+                        variants.append(stripped)
 
+                is_non_latin = script_of(core_span) != "latin"
                 retrieved = self.retrieve_candidates(low_span)
                 if not retrieved and len(variants) > 1:
                     retrieved = self.retrieve_candidates(variants[1])
@@ -568,6 +603,7 @@ class CatalogPhoneticIndex:
                 best_entry: Optional[CatalogEntry] = None
                 best_sim = 0.0
                 best_phon = 0.0
+                best_v_tok_count = len(span_tokens)
                 used_filler_strip = False
                 for v_idx, v in enumerate(variants):
                     v_tok_count = len(v.split())
@@ -575,7 +611,13 @@ class CatalogPhoneticIndex:
                     p_v_col = p_v.replace(" ", "")
                     v_col = v.replace(" ", "")
                     for entry in retrieved[:40]:
+                        # Prevent 1-token span from expanding into a 2+ token dish (e.g. "masala" -> "masala chai")
+                        if v_tok_count == 1 and entry.token_count >= 2:
+                            continue
                         if abs(entry.token_count - v_tok_count) > 1:
+                            continue
+                        # Stronger match guard for Devanagari spans
+                        if is_non_latin and entry.token_count != v_tok_count:
                             continue
                         sim, phon_sim, _ = _acoustic_similarity_precomputed(
                             p_v, p_v_col, v, v_col, entry
@@ -584,15 +626,24 @@ class CatalogPhoneticIndex:
                             best_sim = sim
                             best_phon = phon_sim
                             best_entry = entry
+                            best_v_tok_count = v_tok_count
                             used_filler_strip = v_idx > 0
 
                 if best_entry is not None and self._passes_layered_gate(
                     low_span, best_entry, best_sim, best_phon
                 ):
+                    if is_non_latin and best_sim < 0.85:
+                        continue
                     if core_span.lower() == best_entry.phrase:
                         continue
                     filler_bonus = 0.03 if used_filler_strip else 0.0
-                    dp_w = best_sim + filler_bonus - self.config.per_token_cost * max(0, span_len - 1)
+                    mismatch_penalty = 0.08 * abs(best_entry.token_count - best_v_tok_count)
+                    dp_w = (
+                        best_sim
+                        + filler_bonus
+                        - mismatch_penalty
+                        - self.config.per_token_cost * max(0, span_len - 1)
+                    )
                     candidates.append(
                         SpanCandidate(
                             start=i,

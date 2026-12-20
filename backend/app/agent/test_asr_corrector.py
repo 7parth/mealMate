@@ -194,3 +194,16 @@ def test_devanagari_passthrough_leaves_unmatched_spans_unchanged():
 
     # Only matched catalog span is rewritten; surrounding Devanagari is preserved
     assert idx.resolve("मला व्हेज बिर्याणी हवी आहे") == "मला veg biryani हवी आहे"
+
+
+def test_dev_failure_regressions_fixed():
+    idx = CatalogPhoneticIndex(
+        SAMPLE_CATALOG + ["Paneer Butter Masala", "Aloo Gobhi", "Masala Chai", "Butter Naan"]
+    )
+
+    # 1. No 1-token prefix collision ("masala" -> "masala chai", "butter" -> "butter naan")
+    assert idx.resolve("search panir butter masala") == "search paneer butter masala"
+    # 2. No leading-stopword swallowing ("is alu gobi" keeps "is")
+    assert idx.resolve("is alu gobi in todays menu") == "is aloo gobhi in todays menu"
+    # 3. Devanagari multi-word span grounds cleanly to the exact 3-word dish (not fragmented)
+    assert idx.resolve("पनीर बटर मसाला दाखवा") == "paneer butter masala दाखवा"

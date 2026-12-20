@@ -192,10 +192,72 @@ class SarvamAsrProvider(AsrProvider):
         )
 
 
+class LocalWhisperAsrProvider(AsrProvider):
+    """Local Whisper ASR via faster-whisper (optional, lazy-loaded)."""
+
+    name = "local_whisper"
+    _model = None
+
+    def __init__(self, model_size: Optional[str] = None) -> None:
+        self._model_size = model_size or os.getenv("LOCAL_WHISPER_MODEL", "small")
+
+    def _get_model(self):
+        if LocalWhisperAsrProvider._model is None:
+            from faster_whisper import WhisperModel  # type: ignore
+
+            LocalWhisperAsrProvider._model = WhisperModel(
+                self._model_size, device="cpu", compute_type="int8"
+            )
+        return LocalWhisperAsrProvider._model
+
+    def transcribe(
+        self,
+        audio_bytes: bytes,
+        filename: str = "audio.webm",
+        language: Optional[str] = None,
+        bias_prompt: Optional[str] = None,
+    ) -> AsrResult:
+        import tempfile
+
+        model = self._get_model()
+        lang_short = (language or "en-IN").split("-")[0].lower()
+        if lang_short not in ("en", "hi", "mr"):
+            lang_short = "en"
+
+        suffix = os.path.splitext(filename or "audio.webm")[1] or ".webm"
+        with tempfile.NamedTemporaryFile(suffix=suffix, delete=True) as tmp:
+            tmp.write(audio_bytes)
+            tmp.flush()
+            segments, _ = model.transcribe(
+                tmp.name,
+                language=lang_short,
+                initial_prompt=bias_prompt,
+                beam_size=5,
+            )
+            txt = " ".join(seg.text.strip() for seg in segments if seg.text).strip()
+
+        return AsrResult(
+            transcript=txt,
+            alternatives=[txt] if txt else [],
+            language=language or "en-IN",
+            provider=self.name,
+        )
+
+
 def resolve_asr_provider() -> Optional[AsrProvider]:
     """Pick the configured server-side ASR provider without crashing if keyless."""
+    pref = os.getenv("ASR_PROVIDER", "").strip().lower()
+    if pref == "local_whisper":
+        return LocalWhisperAsrProvider()
     if os.getenv("GROQ_API_KEY", "").strip():
         return GroqWhisperAsrProvider()
     if os.getenv("SARVAM_API_KEY", "").strip():
         return SarvamAsrProvider()
+    try:
+        import importlib.util
+
+        if importlib.util.find_spec("faster_whisper") is not None:
+            return LocalWhisperAsrProvider()
+    except Exception:
+        pass
     return None
