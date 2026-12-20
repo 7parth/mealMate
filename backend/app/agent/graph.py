@@ -373,6 +373,7 @@ def run_turn(
     dabba_repo=None,
     alternatives: Optional[list[str]] = None,
     alt_confidences: Optional[list[float]] = None,
+    skip_asr_correction: bool = False,
 ) -> ConversationState:
     """
     Process one user turn and return the updated ConversationState.
@@ -384,32 +385,38 @@ def run_turn(
     user_coords: (lat, lng) from browser geolocation. Used only for distance
     ranking in node_search; never persisted in state or orders.
     """
-    from app.agent.asr_corrector import correct_asr_utterance
+    from app.agent.asr_corrector import correct_asr_utterance_with_details
 
-    asr_ctx = {
-        "mode": state.get("mode", "food_order"),
-        "dabba_repo": dabba_repo,
-        "active_restaurant_id": (
-            str(state["cart"][0]["listing_id"])
-            if state.get("cart")
-            else None
-        ),
-        "dialogue_state": {
-            "cart_open": bool(state.get("cart")),
-            "pending_confirmation": bool(state.get("pending_confirmation")),
+    original_text = user_message
+    asr_edits: list[dict] = []
+    if not skip_asr_correction:
+        asr_ctx = {
             "mode": state.get("mode", "food_order"),
-        },
-    }
-    user_message = correct_asr_utterance(
-        user_message,
-        db=db,
-        alternatives=alternatives,
-        context=asr_ctx,
-        alt_confidences=alt_confidences,
-    )
+            "dabba_repo": dabba_repo,
+            "active_restaurant_id": (
+                str(state["cart"][0]["listing_id"])
+                if state.get("cart")
+                else None
+            ),
+            "dialogue_state": {
+                "cart_open": bool(state.get("cart")),
+                "pending_confirmation": bool(state.get("pending_confirmation")),
+                "mode": state.get("mode", "food_order"),
+            },
+        }
+        user_message, asr_edits = correct_asr_utterance_with_details(
+            user_message,
+            db=db,
+            alternatives=alternatives,
+            context=asr_ctx,
+            alt_confidences=alt_confidences,
+        )
 
     # Append user message to history
     state = dict(state)   # shallow copy so we don't mutate the caller's dict
+    state["asr_original_text"] = original_text
+    state["asr_corrected_text"] = user_message
+    state["asr_edits"] = asr_edits
     state["messages"] = list(state["messages"]) + [
         {"role": "user", "content": user_message}
     ]

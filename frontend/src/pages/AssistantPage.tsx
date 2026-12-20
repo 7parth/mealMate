@@ -1484,7 +1484,8 @@ export default function AssistantPage() {
   async function submitMessage(
     text: string,
     alternatives?: string[],
-    altConfidences?: number[]
+    altConfidences?: number[],
+    skipAsrCorrection = false
   ) {
     const trimmed = text.trim();
     if (!trimmed) return;
@@ -1821,11 +1822,32 @@ export default function AssistantPage() {
         controller.signal,
         language,
         alternatives,
-        altConfidences
+        altConfidences,
+        skipAsrCorrection
       );
       if (controller.signal.aborted) return;
 
-      setMessages((prev) => [...prev, { role: 'assistant', text: res.response_text }]);
+      setMessages((prev) => {
+        const next = [...prev];
+        if (
+          res.corrected_text &&
+          res.original_text &&
+          res.corrected_text !== res.original_text
+        ) {
+          for (let i = next.length - 1; i >= 0; i--) {
+            if (next[i].role === 'user') {
+              next[i] = {
+                ...next[i],
+                text: res.corrected_text,
+                originalText: res.original_text,
+                edits: res.edits ?? [],
+              };
+              break;
+            }
+          }
+        }
+        return [...next, { role: 'assistant', text: res.response_text }];
+      });
       if (res.mode === 'dabba') {
         if (usePrefsStore.getState().user !== null) {
           setMode('dabba');
@@ -2392,9 +2414,32 @@ export default function AssistantPage() {
                     return (
                       <>
                         {lastUser && (
-                          <span className="inline-block max-w-full truncate px-3 py-0.5 rounded-full bg-cream/15 text-cream/80 text-[11px] font-sans">
-                            “{lastUser.text}”
-                          </span>
+                          <div className="flex flex-col items-center gap-1 max-w-full">
+                            <span className="inline-block max-w-full truncate px-3 py-0.5 rounded-full bg-cream/15 text-cream/80 text-[11px] font-sans">
+                              “{lastUser.text}”
+                            </span>
+                            {lastUser.originalText && lastUser.originalText !== lastUser.text && (
+                              <div className="inline-flex items-center gap-1.5 text-[10px] font-sans text-cream/65">
+                                <span className="truncate max-w-[200px]">
+                                  heard: “{lastUser.originalText}”
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void submitMessage(
+                                      lastUser.originalText!,
+                                      undefined,
+                                      undefined,
+                                      true
+                                    )
+                                  }
+                                  className="underline text-butter hover:text-cream transition-colors"
+                                >
+                                  Undo
+                                </button>
+                              </div>
+                            )}
+                          </div>
                         )}
                         <p className="text-sm font-sans text-cream/95 leading-snug line-clamp-3">
                           {lastAssistant?.text ?? t.welcome}

@@ -504,11 +504,11 @@ class CatalogPhoneticIndex:
         chosen.reverse()
         return chosen
 
-    def correct_text(self, text: str) -> str:
-        """Ground noisy ASR spans in `text` via retriever + DP global alignment."""
+    def correct_text_with_details(self, text: str) -> tuple[str, list[dict]]:
+        """Ground noisy ASR spans in `text` and return (corrected, edits)."""
         raw = (text or "").strip()
         if not raw or not self.entries:
-            return raw
+            return raw, []
 
         words = raw.split()
         n = len(words)
@@ -529,8 +529,6 @@ class CatalogPhoneticIndex:
                 if not low_span:
                     continue
 
-                # Exact catalog match: anchor with high weight so DP preserves it
-                # (for Devanagari, replace with canonical catalog entry; for Latin, preserve original)
                 if low_span in self.exact_phrases:
                     is_non_latin = script_of(core_span) != "latin"
                     entry = next((e for e in self.entries if e.phrase == low_span), None)
@@ -555,11 +553,9 @@ class CatalogPhoneticIndex:
                     non_func = sum(1 for t in span_tokens if t not in _FUNCTION_WORDS)
                     if not has_anchor and non_func < span_len:
                         continue
-                    # Do not rewrite if every token is a conversational function word
                     if all(t in _FUNCTION_WORDS for t in span_tokens):
                         continue
 
-                # Filler-word tolerance: also score span with internal stopwords dropped
                 variants = [low_span]
                 stripped = " ".join(t for t in span_tokens if t not in _FILLER_STOPWORDS)
                 if stripped and stripped != low_span and len(stripped.split()) >= 1:
@@ -593,7 +589,6 @@ class CatalogPhoneticIndex:
                 if best_entry is not None and self._passes_layered_gate(
                     low_span, best_entry, best_sim, best_phon
                 ):
-                    # Discard case-only changes
                     if core_span.lower() == best_entry.phrase:
                         continue
                     filler_bonus = 0.03 if used_filler_strip else 0.0
@@ -611,9 +606,10 @@ class CatalogPhoneticIndex:
 
         chosen = self.select_non_overlapping_dp(candidates)
         if not chosen:
-            return raw
+            return raw, []
 
         out: list[str] = []
+        edits: list[dict] = []
         cursor = 0
         for c in chosen:
             while cursor < c.start:
@@ -624,26 +620,39 @@ class CatalogPhoneticIndex:
             else:
                 raw_span = " ".join(words[c.start : c.end])
                 m_punct = re.match(r"^(.*?)([,?.!।]*)$", raw_span)
+                core_span = (m_punct.group(1) if m_punct else raw_span).strip()
                 punct = m_punct.group(2) if m_punct else ""
                 out.append(f"{c.entry.phrase}{punct}")
+                if core_span.lower() != c.entry.phrase:
+                    edits.append({
+                        "from": core_span,
+                        "to": c.entry.phrase,
+                        "source": c.entry.source,
+                        "score": round(float(c.score), 3),
+                    })
             cursor = c.end
         while cursor < n:
             out.append(words[cursor])
             cursor += 1
 
-        return " ".join(out)
+        return " ".join(out), edits
 
-    def resolve(
+    def correct_text(self, text: str) -> str:
+        """Ground noisy ASR spans in `text` via retriever + DP global alignment."""
+        corrected, _ = self.correct_text_with_details(text)
+        return corrected
+
+    def resolve_with_details(
         self,
         transcript: str,
         alternatives: Optional[list[str]] = None,
         alt_confidences: Optional[list[float]] = None,
         dialogue_state: Optional[dict[str, Any]] = None,
-    ) -> str:
-        """Two-stage ASR correction: feature-scored N-best selection then DP phonetic grounding."""
+    ) -> tuple[str, list[dict]]:
+        """Two-stage ASR correction returning (corrected_text, edits)."""
         primary = (transcript or "").strip()
         if not primary:
-            return primary
+            return primary, []
 
         hyps = [primary]
         confs: list[Optional[float]] = [
@@ -661,6 +670,7 @@ class CatalogPhoneticIndex:
                     )
                     confs.append(c)
 
+        nbest_edit: Optional[dict] = None
         if len(hyps) == 1:
             chosen = primary
         else:
@@ -675,7 +685,6 @@ class CatalogPhoneticIndex:
             scored.sort(key=lambda x: x[0], reverse=True)
             chosen = scored[0][1]
 
-            # Optional constrained LLM-Select ONLY when top-2 are close or confidence is low
             top_conf = confs[0]
             margin_close = len(scored) >= 2 and abs(scored[0][0] - scored[1][0]) < 0.35
             low_conf = top_conf is not None and top_conf < 0.65
@@ -686,7 +695,33 @@ class CatalogPhoneticIndex:
                 if llm_choice:
                     chosen = llm_choice
 
-        return self.correct_text(chosen)
+            if chosen.lower() != primary.lower():
+                nbest_edit = {
+                    "from": primary,
+                    "to": chosen,
+                    "source": "nbest_rescore",
+                    "score": round(float(scored[0][0]), 3),
+                }
+
+        corrected, span_edits = self.correct_text_with_details(chosen)
+        edits = ([nbest_edit] if nbest_edit else []) + span_edits
+        return corrected, edits
+
+    def resolve(
+        self,
+        transcript: str,
+        alternatives: Optional[list[str]] = None,
+        alt_confidences: Optional[list[float]] = None,
+        dialogue_state: Optional[dict[str, Any]] = None,
+    ) -> str:
+        """Two-stage ASR correction: feature-scored N-best selection then DP phonetic grounding."""
+        corrected, _ = self.resolve_with_details(
+            transcript,
+            alternatives=alternatives,
+            alt_confidences=alt_confidences,
+            dialogue_state=dialogue_state,
+        )
+        return corrected
 
 
 _INDEX_CACHE: dict[tuple[tuple[str, str], ...], CatalogPhoneticIndex] = {}
@@ -735,6 +770,26 @@ def warm_catalog_caches(db: Optional[Session]) -> None:
     get_catalog_index(db, context={"mode": "dabba"})
 
 
+def correct_asr_utterance_with_details(
+    transcript: str,
+    db: Optional[Session] = None,
+    alternatives: Optional[list[str]] = None,
+    context: Optional[dict[str, Any]] = None,
+    providers: Optional[list[CatalogProvider]] = None,
+    alt_confidences: Optional[list[float]] = None,
+) -> tuple[str, list[dict]]:
+    """Correct an ASR utterance and return (corrected_text, edits)."""
+    idx = get_catalog_index(db, providers=providers, context=context)
+    if idx is None:
+        return transcript, []
+    return idx.resolve_with_details(
+        transcript,
+        alternatives=alternatives,
+        alt_confidences=alt_confidences,
+        dialogue_state=(context or {}).get("dialogue_state"),
+    )
+
+
 def correct_asr_utterance(
     transcript: str,
     db: Optional[Session] = None,
@@ -744,12 +799,12 @@ def correct_asr_utterance(
     alt_confidences: Optional[list[float]] = None,
 ) -> str:
     """Correct an ASR utterance using N-best rescoring + catalog phonetic grounding."""
-    idx = get_catalog_index(db, providers=providers, context=context)
-    if idx is None:
-        return transcript
-    return idx.resolve(
+    corrected, _ = correct_asr_utterance_with_details(
         transcript,
+        db=db,
         alternatives=alternatives,
+        context=context,
+        providers=providers,
         alt_confidences=alt_confidences,
-        dialogue_state=(context or {}).get("dialogue_state"),
     )
+    return corrected

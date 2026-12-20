@@ -171,3 +171,14 @@ def test_whisper_bias_prompt_respects_224_token_cap_and_relevance_order():
     # Spoken-style sentence, most relevant items placed LAST
     assert prompt.startswith("I want to order food such as ")
     assert prompt.endswith("Veg Biryani and Biryani Express.")
+
+
+def test_resolve_with_details_returns_edit_metadata_for_ui_bubble():
+    idx = CatalogPhoneticIndex(SAMPLE_CATALOG)
+    corrected, edits = idx.resolve_with_details("which biryani under 200")
+    assert corrected == "veg biryani under 200"
+    assert len(edits) == 1
+    assert edits[0]["from"].lower() == "which biryani"
+    assert edits[0]["to"] == "veg biryani"
+    assert edits[0]["source"] == "dish"
+    assert edits[0]["score"] >= 0.74

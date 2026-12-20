@@ -67,6 +67,7 @@ export function sendChatTurn(
   language?: AppLanguage,
   alternatives?: string[],
   altConfidences?: number[],
+  skipAsrCorrection?: boolean,
 ): Promise<ChatResponse> {
   return requestJson<ChatResponse>('/chat', {
     method: 'POST',
@@ -76,6 +77,7 @@ export function sendChatTurn(
       message,
       ...(alternatives && alternatives.length > 0 ? { alternatives } : {}),
       ...(altConfidences && altConfidences.length > 0 ? { alt_confidences: altConfidences } : {}),
+      ...(skipAsrCorrection ? { skip_asr_correction: true } : {}),
       ...(language ? { language } : {}),
       ...(simulatePlatformDown ? { simulate_platform_down: simulatePlatformDown } : {}),
       // Coordinates are sent in memory for distance ranking only; never stored server-side
