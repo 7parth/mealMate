@@ -19,12 +19,18 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from difflib import SequenceMatcher
-from functools import lru_cache
 import re
-from typing import Iterable, Optional
+from typing import Any, Iterable, Optional, Union
 
 from sqlalchemy.orm import Session
 
+from app.agent.catalog_providers import (
+    DEFAULT_DABBA_PROVIDER,
+    DEFAULT_LOCAL_DISH_PROVIDER,
+    DEFAULT_SWIGGY_MCP_PROVIDER,
+    CatalogProvider,
+    ProviderItem,
+)
 from app.agent.phonetics import (
     normalize_for_phonetics,
     phonetic_encode,
@@ -148,7 +154,7 @@ class CatalogPhoneticIndex:
 
     def __init__(
         self,
-        dish_names: Iterable[str],
+        dish_names: Iterable[Union[str, ProviderItem]],
         config: Optional[RetrievalConfig] = None,
     ) -> None:
         self.config = config or RetrievalConfig()
@@ -163,7 +169,18 @@ class CatalogPhoneticIndex:
         self._delete_buckets: dict[str, set[int]] = {}
 
         for raw in dish_names:
-            cleaned = re.sub(r"\s+", " ", (raw or "").strip())
+            if isinstance(raw, ProviderItem):
+                raw_surface = raw.surface
+                source = raw.source
+                scope_id = raw.scope_id
+                popularity = raw.popularity
+            else:
+                raw_surface = raw
+                source = "dish"
+                scope_id = ""
+                popularity = 1.0
+
+            cleaned = re.sub(r"\s+", " ", (raw_surface or "").strip())
             if not cleaned:
                 continue
             low = cleaned.lower()
@@ -182,6 +199,9 @@ class CatalogPhoneticIndex:
                 phonetic=phon,
                 phonetic_collapsed=phon_col,
                 phrase_collapsed=low.replace(" ", ""),
+                source=source,
+                scope_id=scope_id,
+                popularity=popularity,
             )
             entries.append(entry)
 
@@ -208,7 +228,11 @@ class CatalogPhoneticIndex:
         self.exact_phrases: frozenset[str] = frozenset(seen)
         self.catalog_tokens: frozenset[str] = frozenset(tokens)
 
-    def retrieve_candidates(self, query_span: str) -> list[CatalogEntry]:
+    def retrieve_candidates(
+        self,
+        query_span: str,
+        active_scope_id: Optional[str] = None,
+    ) -> list[CatalogEntry]:
         """~O(1) candidate retrieval via phonetic buckets + SymSpell deletes, ranked to top K."""
         if not self.entries:
             return []
@@ -261,6 +285,7 @@ class CatalogPhoneticIndex:
                 cfg.w_exact_token * exact_hits
                 + cfg.w_fuzzy * fuzzy
                 + cfg.w_phonetic_prefix * prefix_hit
+                + (0.15 if active_scope_id and entry.scope_id == active_scope_id else 0.0)
             )
             scored.append((r_score, entry))
 
@@ -510,34 +535,61 @@ class CatalogPhoneticIndex:
         return self.correct_text(chosen)
 
 
-@lru_cache(maxsize=8)
-def _cached_index(dish_tuple: tuple[str, ...]) -> CatalogPhoneticIndex:
-    return CatalogPhoneticIndex(dish_tuple)
+_INDEX_CACHE: dict[tuple[tuple[str, str], ...], CatalogPhoneticIndex] = {}
 
 
-def get_catalog_index(db: Optional[Session]) -> Optional[CatalogPhoneticIndex]:
-    """Load and cache the phonetic index from the active Dish table."""
-    if db is None:
+def select_providers(context: Optional[dict[str, Any]] = None) -> list[CatalogProvider]:
+    """Select active catalog providers based on conversation mode and context."""
+    ctx = context or {}
+    mode = ctx.get("mode", "food_order")
+    if mode == "dabba":
+        return [DEFAULT_DABBA_PROVIDER, DEFAULT_LOCAL_DISH_PROVIDER]
+    providers: list[CatalogProvider] = [DEFAULT_LOCAL_DISH_PROVIDER]
+    if ctx.get("live_menu_items") or ctx.get("active_restaurant_id"):
+        providers.append(DEFAULT_SWIGGY_MCP_PROVIDER)
+    return providers
+
+
+def get_catalog_index(
+    db: Optional[Session],
+    providers: Optional[list[CatalogProvider]] = None,
+    context: Optional[dict[str, Any]] = None,
+) -> Optional[CatalogPhoneticIndex]:
+    """Load and cache the phonetic index ONCE per (provider, version) in memory."""
+    active_providers = providers or select_providers(context)
+    version_key = tuple((p.name, p.get_version(db, context)) for p in active_providers)
+    cached = _INDEX_CACHE.get(version_key)
+    if cached is not None:
+        return cached
+
+    items: list[ProviderItem] = []
+    for p in active_providers:
+        items.extend(p.fetch_items(db, context))
+    if not items:
         return None
-    try:
-        from app.db.models import Dish
 
-        rows = db.query(Dish.name).filter(Dish.is_available.is_(True)).distinct().all()
-        names = tuple(sorted({r[0] for r in rows if r and r[0]}))
-        if not names:
-            return None
-        return _cached_index(names)
-    except Exception:
-        return None
+    idx = CatalogPhoneticIndex(items)
+    if len(_INDEX_CACHE) >= 16:
+        _INDEX_CACHE.clear()
+    _INDEX_CACHE[version_key] = idx
+    return idx
+
+
+def warm_catalog_caches(db: Optional[Session]) -> None:
+    """Warm default catalog indexes at startup."""
+    get_catalog_index(db, context={"mode": "food_order"})
+    get_catalog_index(db, context={"mode": "dabba"})
 
 
 def correct_asr_utterance(
     transcript: str,
     db: Optional[Session] = None,
     alternatives: Optional[list[str]] = None,
+    context: Optional[dict[str, Any]] = None,
+    providers: Optional[list[CatalogProvider]] = None,
 ) -> str:
     """Correct an ASR utterance using N-best rescoring + catalog phonetic grounding."""
-    idx = get_catalog_index(db)
+    idx = get_catalog_index(db, providers=providers, context=context)
     if idx is None:
         return transcript
     return idx.resolve(transcript, alternatives=alternatives)

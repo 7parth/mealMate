@@ -107,3 +107,32 @@ def test_latency_under_15ms_p95_for_5000_entry_catalog():
     latencies.sort()
     p95 = latencies[int(0.95 * len(latencies))]
     assert p95 < 15.0, f"p95 latency {p95:.2f}ms exceeded 15ms budget"
+
+
+def test_catalog_provider_cache_reuse_zero_extra_db_queries():
+    from app.agent.asr_corrector import _INDEX_CACHE, correct_asr_utterance
+    from app.agent.catalog_providers import CatalogProvider, ProviderItem
+
+    class _CountingProvider(CatalogProvider):
+        name = "counting_test"
+
+        def __init__(self) -> None:
+            self.fetch_calls = 0
+
+        def get_version(self, db, context=None) -> str:
+            return "v_fixed_1"
+
+        def fetch_items(self, db, context=None) -> list[ProviderItem]:
+            self.fetch_calls += 1
+            return [
+                ProviderItem(surface="Veg Biryani", source="dish"),
+                ProviderItem(surface="Hostel Gate 2", source="drop_point"),
+            ]
+
+    _INDEX_CACHE.clear()
+    provider = _CountingProvider()
+    assert correct_asr_utterance("which biryani", providers=[provider]) == "veg biryani"
+    assert correct_asr_utterance("hostel get 2", providers=[provider]) == "hostel gate 2"
+    assert correct_asr_utterance("which biryani", providers=[provider]) == "veg biryani"
+    # fetch_items must only be called ONCE for the same version across multiple turns
+    assert provider.fetch_calls == 1

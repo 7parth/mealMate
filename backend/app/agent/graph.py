@@ -383,12 +383,20 @@ def run_turn(
     user_coords: (lat, lng) from browser geolocation. Used only for distance
     ranking in node_search; never persisted in state or orders.
     """
-    if state.get("mode", "food_order") == "food_order":
-        from app.agent.asr_corrector import correct_asr_utterance
+    from app.agent.asr_corrector import correct_asr_utterance
 
-        user_message = correct_asr_utterance(
-            user_message, db=db, alternatives=alternatives
-        )
+    asr_ctx = {
+        "mode": state.get("mode", "food_order"),
+        "dabba_repo": dabba_repo,
+        "active_restaurant_id": (
+            str(state["cart"][0]["listing_id"])
+            if state.get("cart")
+            else None
+        ),
+    }
+    user_message = correct_asr_utterance(
+        user_message, db=db, alternatives=alternatives, context=asr_ctx
+    )
 
     # Append user message to history
     state = dict(state)   # shallow copy so we don't mutate the caller's dict
