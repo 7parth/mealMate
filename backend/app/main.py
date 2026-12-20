@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
+from app.api.asr import router as asr_router
 from app.api.auth import router as auth_router
 from app.api.chat import router as chat_router
 from app.api.dabba import router as dabba_router
@@ -84,6 +85,7 @@ app.include_router(swiggy_mcp_router)
 app.include_router(dabba_router)
 app.include_router(menu_router)
 app.include_router(recommender_router)
+app.include_router(asr_router)
 
 
 @app.get("/health")
@@ -124,6 +126,7 @@ api_router.include_router(swiggy_mcp_router)
 api_router.include_router(dabba_router)
 api_router.include_router(menu_router)
 api_router.include_router(recommender_router)
+api_router.include_router(asr_router)
 
 
 @api_router.post("/identity/claim", include_in_schema=True)

@@ -66,6 +66,7 @@ export function sendChatTurn(
   signal?: AbortSignal,
   language?: AppLanguage,
   alternatives?: string[],
+  altConfidences?: number[],
 ): Promise<ChatResponse> {
   return requestJson<ChatResponse>('/chat', {
     method: 'POST',
@@ -74,12 +75,32 @@ export function sendChatTurn(
       session_id: sessionId,
       message,
       ...(alternatives && alternatives.length > 0 ? { alternatives } : {}),
+      ...(altConfidences && altConfidences.length > 0 ? { alt_confidences: altConfidences } : {}),
       ...(language ? { language } : {}),
       ...(simulatePlatformDown ? { simulate_platform_down: simulatePlatformDown } : {}),
       // Coordinates are sent in memory for distance ranking only; never stored server-side
       ...(coords ? { lat: coords.lat, lng: coords.lng } : {}),
     }),
   });
+}
+
+export async function transcribeServerAsr(
+  audioBlob: Blob,
+  sessionId?: string | null,
+  language?: AppLanguage,
+): Promise<{ transcript: string; alternatives: string[]; language: string; provider: string }> {
+  const form = new FormData();
+  form.append('file', audioBlob, 'utterance.webm');
+  if (sessionId) form.append('session_id', sessionId);
+  if (language) form.append('language', language);
+  const res = await fetch(`${API_BASE}/asr/transcribe`, {
+    method: 'POST',
+    body: form,
+  });
+  if (!res.ok) {
+    throw new Error(`Server ASR failed (${res.status})`);
+  }
+  return res.json();
 }
 
 export async function speakWithSarvam(

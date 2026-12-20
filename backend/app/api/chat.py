@@ -22,6 +22,7 @@ class ChatRequest(BaseModel):
     session_id: Optional[str] = None
     message: str
     alternatives: Optional[list[str]] = None
+    alt_confidences: Optional[list[float]] = None
     language: Optional[str] = None
     # Demo knobs
     simulate_platform_down: Optional[str] = None   # "swiggy"
@@ -135,6 +136,7 @@ def chat_turn(
         db,
         user_coords=coords,
         alternatives=body.alternatives,
+        alt_confidences=body.alt_confidences,
     )
 
     # Persist updated state (no coordinates stored)

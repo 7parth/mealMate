@@ -156,3 +156,18 @@ def test_nbest_dialogue_prior_resolves_add_vs_had_tie():
         dialogue_state={"cart_open": True},
     )
     assert res_rev == "add veg biryani"
+
+
+def test_whisper_bias_prompt_respects_224_token_cap_and_relevance_order():
+    from app.agent.asr_provider import WHISPER_PROMPT_MAX_TOKENS, _estimate_tokens, build_whisper_bias_prompt
+
+    many_dishes = [f"Special Dish {i}" for i in range(120)]
+    prompt = build_whisper_bias_prompt(
+        catalog_names=many_dishes,
+        active_restaurant="Biryani Express",
+        cart_items=["Veg Biryani"],
+    )
+    assert _estimate_tokens(prompt) <= WHISPER_PROMPT_MAX_TOKENS
+    # Spoken-style sentence, most relevant items placed LAST
+    assert prompt.startswith("I want to order food such as ")
+    assert prompt.endswith("Veg Biryani and Biryani Express.")

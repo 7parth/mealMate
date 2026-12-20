@@ -372,6 +372,7 @@ def run_turn(
     router=None,
     dabba_repo=None,
     alternatives: Optional[list[str]] = None,
+    alt_confidences: Optional[list[float]] = None,
 ) -> ConversationState:
     """
     Process one user turn and return the updated ConversationState.
@@ -400,7 +401,11 @@ def run_turn(
         },
     }
     user_message = correct_asr_utterance(
-        user_message, db=db, alternatives=alternatives, context=asr_ctx
+        user_message,
+        db=db,
+        alternatives=alternatives,
+        context=asr_ctx,
+        alt_confidences=alt_confidences,
     )
 
     # Append user message to history

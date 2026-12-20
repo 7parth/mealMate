@@ -58,6 +58,7 @@ import {
   startSwiggyMcpAuth,
   subscribeDabba,
   topupDabbaCredits,
+  transcribeServerAsr,
   updateAuthPreferences,
   updateSessionLanguage,
   voteDabbaMenu,
@@ -1135,14 +1136,66 @@ export default function AssistantPage() {
       }, delayMs);
     };
 
-    const commitTranscript = (raw: string, alternatives?: string[]) => {
+    const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+    const recordedChunksRef = useRef<BlobPart[]>([]);
+    if (typeof MediaRecorder !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
+      navigator.mediaDevices
+        .getUserMedia({ audio: true })
+        .then((stream) => {
+          if (handled) {
+            stream.getTracks().forEach((t) => t.stop());
+            return;
+          }
+          const mr = new MediaRecorder(stream);
+          mediaRecorderRef.current = mr;
+          mr.ondataavailable = (ev) => {
+            if (ev.data && ev.data.size > 0) recordedChunksRef.current.push(ev.data);
+          };
+          mr.start();
+        })
+        .catch(() => {
+          /* MediaRecorder optional; SpeechRecognition continues */
+        });
+    }
+
+    const stopMediaRecorder = (): Promise<Blob | null> =>
+      new Promise((resolve) => {
+        const mr = mediaRecorderRef.current;
+        if (!mr || mr.state === 'inactive') {
+          resolve(null);
+          return;
+        }
+        mr.onstop = () => {
+          const blob =
+            recordedChunksRef.current.length > 0
+              ? new Blob(recordedChunksRef.current, { type: mr.mimeType || 'audio/webm' })
+              : null;
+          mr.stream.getTracks().forEach((t) => t.stop());
+          mediaRecorderRef.current = null;
+          recordedChunksRef.current = [];
+          resolve(blob);
+        };
+        try {
+          mr.stop();
+        } catch {
+          resolve(null);
+        }
+      });
+
+    const commitTranscript = async (
+      raw: string,
+      alternatives?: string[],
+      confidences?: number[]
+    ) => {
       if (handled) return;
-      const cleaned = raw.trim();
+      let cleaned = raw.trim();
+      let finalAlts = alternatives;
       if (silenceTimerRef.current) {
         clearTimeout(silenceTimerRef.current);
         silenceTimerRef.current = null;
       }
       if (cleaned.length < 2) {
+        await stopMediaRecorder();
         setInterimTranscript('');
         if (alwaysOnMicRef.current && voiceStateRef.current === 'listening') {
           scheduleRestart(120);
@@ -1159,7 +1212,23 @@ export default function AssistantPage() {
       recognitionRef.current = null;
       setInterimTranscript('');
       setInputValue('');
-      void submitMessage(cleaned, alternatives);
+
+      // If Chrome confidence is low (< 0.60), try server Whisper/Indic fallback via MediaRecorder
+      const topConf = confidences?.[0];
+      const audioBlob = await stopMediaRecorder();
+      if (audioBlob && topConf !== undefined && topConf > 0 && topConf < 0.6) {
+        try {
+          const srv = await transcribeServerAsr(audioBlob, sessionId, language);
+          if (srv.transcript.trim()) {
+            cleaned = srv.transcript.trim();
+            finalAlts = srv.alternatives.length > 0 ? srv.alternatives : [cleaned, ...(alternatives ?? [])];
+          }
+        } catch {
+          /* Keyless / offline fallback: continue with Web Speech transcript */
+        }
+      }
+
+      void submitMessage(cleaned, finalAlts, confidences);
       // Keep mic open for voice barge-in during thinking/speaking
       scheduleRestart(250);
     };
@@ -1172,6 +1241,7 @@ export default function AssistantPage() {
       const interim = Array.from(e.results).map((res) => res[0].transcript).join('');
       const lastRes = e.results[e.results.length - 1];
       const nBestAlts: string[] = [];
+      const nBestConfs: number[] = [];
       if (lastRes) {
         const prefix = Array.from(e.results)
           .slice(0, -1)
@@ -1184,6 +1254,7 @@ export default function AssistantPage() {
           const combined = prefix ? `${prefix} ${altText}` : altText;
           if (!nBestAlts.includes(combined)) {
             nBestAlts.push(combined);
+            nBestConfs.push(typeof lastRes[k]?.confidence === 'number' ? lastRes[k].confidence : 0);
           }
         }
       }
@@ -1203,9 +1274,9 @@ export default function AssistantPage() {
       if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
       const isFinal = e.results[e.results.length - 1]?.isFinal;
       if (isFinal) {
-        commitTranscript(interim, nBestAlts);
+        void commitTranscript(interim, nBestAlts, nBestConfs);
       } else {
-        silenceTimerRef.current = setTimeout(() => commitTranscript(interim, nBestAlts), 1200);
+        silenceTimerRef.current = setTimeout(() => void commitTranscript(interim, nBestAlts, nBestConfs), 1200);
       }
     };
 
@@ -1410,7 +1481,11 @@ export default function AssistantPage() {
     }
   }
 
-  async function submitMessage(text: string, alternatives?: string[]) {
+  async function submitMessage(
+    text: string,
+    alternatives?: string[],
+    altConfidences?: number[]
+  ) {
     const trimmed = text.trim();
     if (!trimmed) return;
 
@@ -1745,7 +1820,8 @@ export default function AssistantPage() {
         userCoords,
         controller.signal,
         language,
-        alternatives
+        alternatives,
+        altConfidences
       );
       if (controller.signal.aborted) return;
 
