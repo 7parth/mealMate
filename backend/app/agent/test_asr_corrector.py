@@ -56,3 +56,54 @@ def test_devanagari_and_mixed_script_phonetics():
     assert idx.resolve("व्हेज बिर्याणी") == "veg biryani"
     assert idx.resolve("व्हेज बिर्याणी under 200") == "veg biryani under 200"
     assert idx.resolve("मसाला डोसा") == "masala dosa"
+
+
+def test_dp_span_selection_prefers_higher_scoring_overlap():
+    from app.agent.asr_corrector import CatalogEntry, SpanCandidate
+
+    e1 = CatalogEntry(
+        phrase="foo bar", display="Foo Bar", token_count=2,
+        tokens=("foo", "bar"), phonetic="f br", phonetic_collapsed="fbr",
+    )
+    e2 = CatalogEntry(
+        phrase="bar baz", display="Bar Baz", token_count=2,
+        tokens=("bar", "baz"), phonetic="br bs", phonetic_collapsed="brbs",
+    )
+    cands = [
+        SpanCandidate(start=0, end=2, entry=e1, score=0.79, dp_weight=0.77),
+        SpanCandidate(start=1, end=3, entry=e2, score=0.95, dp_weight=0.93),
+    ]
+    chosen = CatalogPhoneticIndex.select_non_overlapping_dp(cands)
+    assert len(chosen) == 1
+    assert chosen[0].entry.phrase == "bar baz"
+
+
+def test_filler_split_masala_those_are():
+    idx = CatalogPhoneticIndex(SAMPLE_CATALOG)
+    assert idx.resolve("masala those are") == "masala dosa"
+
+
+def test_latency_under_15ms_p95_for_5000_entry_catalog():
+    import time
+
+    big_catalog = list(SAMPLE_CATALOG) + [f"Special Dish {i} Curry" for i in range(5000)]
+    idx = CatalogPhoneticIndex(big_catalog)
+    # Warm up
+    idx.resolve("which biryani under 200")
+
+    queries = [
+        "which biryani under 200",
+        "masala those are",
+        "panini tikka please",
+        "show me options under 200",
+        "व्हेज बिर्याणी under 200",
+    ]
+    latencies = []
+    for _ in range(10):
+        for q in queries:
+            t0 = time.perf_counter()
+            idx.resolve(q)
+            latencies.append((time.perf_counter() - t0) * 1000.0)
+    latencies.sort()
+    p95 = latencies[int(0.95 * len(latencies))]
+    assert p95 < 15.0, f"p95 latency {p95:.2f}ms exceeded 15ms budget"

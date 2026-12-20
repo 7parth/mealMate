@@ -1,17 +1,18 @@
-"""Catalog-grounded N-best + Phonetic ASR Error Correction.
+"""Catalog-grounded N-best + Phonetic ASR Error Correction (Phases 1 & 2).
 
-Implements the two-stage ASR post-processing architecture for voice ordering:
+Architecture:
   1. N-Best Rescoring: Evaluates Web Speech API / Whisper N-best hypotheses
-     against the active restaurant Dish catalog and promotes hypotheses with
-     higher catalog phrase coverage.
-  2. Phonetic Catalog Grounding: Encodes catalog dish names using an
-     Indian-English acoustic-phonetic representation (handling w/v merger,
-     aspirated stops, sibilant/affricate confusions, and vowel reduction) and
-     matches sliding 1-to-3-word spans from the transcript against the live
-     catalog index using combined phonetic + orthographic similarity.
-
-Zero hardcoded dish or homophone word lists are used; all corrections are
-dynamically grounded in the database Dish catalog.
+     against the active catalog.
+  2. ~O(1) Candidate Retriever: Phonetic-key bucket map + SymSpell-style delete
+     index over phonetic keys + length-difference guard, keeping top K=200
+     scored by:
+       1.0 * exact_token_hits + 1.2 * fuzzy_similarity + 0.6 * phonetic_key_prefix_hit
+  3. Global Span Alignment (Weighted Interval Scheduling DP): Enumerates all
+     valid (span, entry, score) candidates and selects the non-overlapping set
+     maximizing total score minus a small per-token edit cost.
+  4. Layered Acceptance Gate + Closed-Vocabulary Rule: Loose 0.50 floor,
+     length/phonetic-aware acceptance, filler-word stripping, and strict
+     closed-vocabulary output (case-only edits discarded).
 """
 
 from __future__ import annotations
@@ -25,15 +26,12 @@ from typing import Iterable, Optional
 from sqlalchemy.orm import Session
 
 from app.agent.phonetics import (
-    CROSS_SCRIPT_ALIASES,
     normalize_for_phonetics,
     phonetic_encode,
     script_of,
 )
 
 
-# Common English/Hinglish/Marathlish function words that should never be
-# rewritten as a standalone 1-word dish match.
 _FUNCTION_WORDS = frozenset({
     "a", "an", "the", "is", "are", "am", "was", "were", "be", "to", "of",
     "in", "on", "at", "for", "from", "with", "by", "and", "or", "not", "no",
@@ -42,7 +40,22 @@ _FUNCTION_WORDS = frozenset({
     "one", "two", "three", "four", "five", "hai", "hain", "ka", "ki", "ke",
     "ko", "se", "me", "mein", "pe", "par", "chahiye", "karo", "karna", "do",
     "de", "aur", "kya", "kitna", "which", "what", "how", "much", "many",
+    "cancel", "confirm", "restaurant", "fastest", "best", "options", "my",
+    "cart", "undo", "last", "item", "double", "quantity", "deliver", "home",
+    "hostel", "check", "credits", "menu", "weeks", "week", "this", "today",
 })
+
+_FILLER_STOPWORDS = frozenset({"the", "a", "an", "is", "are", "of", "to", "ka", "ki", "ke"})
+
+
+@dataclass(frozen=True)
+class RetrievalConfig:
+    top_k: int = 200
+    w_exact_token: float = 1.0
+    w_fuzzy: float = 1.2
+    w_phonetic_prefix: float = 0.6
+    per_token_cost: float = 0.02
+    loose_floor: float = 0.50
 
 
 def _sim(a: str, b: str) -> float:
@@ -53,27 +66,36 @@ def _sim(a: str, b: str) -> float:
     return SequenceMatcher(None, a, b).ratio()
 
 
-def _acoustic_similarity(span: str, candidate: str) -> float:
-    """Weighted phonetic + orthographic similarity between two phrases."""
-    p_span = phonetic_encode(span)
-    p_cand = phonetic_encode(candidate)
-    if not p_span or not p_cand:
+def _fast_char_sim(a: str, b: str) -> float:
+    if not a or not b:
         return 0.0
-    # Compare both token-aligned and space-collapsed phonetic skeletons to handle
-    # ASR word-boundary splits/merges (e.g., "butter chicken" <-> "but her chicken").
-    phon_score = max(
-        _sim(p_span, p_cand),
-        _sim(p_span.replace(" ", ""), p_cand.replace(" ", "")),
-    )
-    norm_span = re.sub(r"[^a-z0-9\s]", " ", normalize_for_phonetics(span))
-    norm_span = re.sub(r"\s+", " ", norm_span).strip()
-    norm_cand = re.sub(r"[^a-z0-9\s]", " ", normalize_for_phonetics(candidate))
-    norm_cand = re.sub(r"\s+", " ", norm_cand).strip()
-    char_score = max(
-        _sim(norm_span, norm_cand),
-        _sim(norm_span.replace(" ", ""), norm_cand.replace(" ", "")),
-    )
-    return 0.62 * phon_score + 0.38 * char_score
+    if a == b:
+        return 1.0
+    # Quick upper-bound guard on length ratio before SequenceMatcher
+    la, lb = len(a), len(b)
+    if min(la, lb) / max(la, lb) < 0.45:
+        return 0.0
+    return SequenceMatcher(None, a, b).ratio()
+
+
+def _symspell_deletes(key: str, max_dist: int = 1) -> set[str]:
+    """Generate 1-edit (and optionally 2-edit) deletes for SymSpell-style lookup."""
+    deletes: set[str] = {key}
+    if not key or max_dist <= 0:
+        return deletes
+    layer = {key}
+    for _ in range(max_dist):
+        next_layer: set[str] = set()
+        for item in layer:
+            if len(item) <= 2:
+                continue
+            for idx in range(len(item)):
+                d = item[:idx] + item[idx + 1 :]
+                if d not in deletes:
+                    deletes.add(d)
+                    next_layer.add(d)
+        layer = next_layer
+    return deletes
 
 
 @dataclass(frozen=True)
@@ -81,16 +103,64 @@ class CatalogEntry:
     phrase: str          # Canonical lowercase dish phrase (e.g. "veg biryani")
     display: str         # Original dish name (e.g. "Veg Biryani")
     token_count: int
+    tokens: tuple[str, ...]
     phonetic: str
+    phonetic_collapsed: str
+    phrase_collapsed: str = ""
+    source: str = "dish"
+    scope_id: str = ""
+    popularity: float = 1.0
+
+
+@dataclass(frozen=True)
+class SpanCandidate:
+    start: int
+    end: int
+    entry: CatalogEntry
+    score: float
+    dp_weight: float
+    preserve_original: bool = False
+
+
+def _acoustic_similarity_precomputed(
+    p_span: str,
+    p_span_col: str,
+    norm_span: str,
+    norm_span_col: str,
+    entry: CatalogEntry,
+) -> tuple[float, float, float]:
+    """Return (combined_score, phon_score, char_score) using precomputed span keys."""
+    if not p_span or not entry.phonetic:
+        return 0.0, 0.0, 0.0
+    phon_score = max(
+        _fast_char_sim(p_span, entry.phonetic),
+        _fast_char_sim(p_span_col, entry.phonetic_collapsed),
+    )
+    char_score = max(
+        _fast_char_sim(norm_span, entry.phrase),
+        _fast_char_sim(norm_span_col, entry.phrase_collapsed),
+    )
+    return 0.62 * phon_score + 0.38 * char_score, phon_score, char_score
 
 
 class CatalogPhoneticIndex:
-    """In-memory phonetic index built dynamically from active catalog dishes."""
+    """In-memory SymSpell + phonetic-bucket index with DP span alignment."""
 
-    def __init__(self, dish_names: Iterable[str]) -> None:
+    def __init__(
+        self,
+        dish_names: Iterable[str],
+        config: Optional[RetrievalConfig] = None,
+    ) -> None:
+        self.config = config or RetrievalConfig()
         seen: set[str] = set()
         entries: list[CatalogEntry] = []
         tokens: set[str] = set()
+
+        # Inverted lookup structures for ~O(1) candidate retrieval
+        self._phon_buckets: dict[str, set[int]] = {}
+        self._prefix_buckets: dict[str, set[int]] = {}
+        self._token_buckets: dict[str, set[int]] = {}
+        self._delete_buckets: dict[str, set[int]] = {}
 
         for raw in dish_names:
             cleaned = re.sub(r"\s+", " ", (raw or "").strip())
@@ -100,120 +170,316 @@ class CatalogPhoneticIndex:
             if low in seen:
                 continue
             seen.add(low)
-            toks = low.split()
+            toks = tuple(low.split())
+            phon = phonetic_encode(low)
+            phon_col = phon.replace(" ", "")
+            idx = len(entries)
+            entry = CatalogEntry(
+                phrase=low,
+                display=cleaned,
+                token_count=len(toks),
+                tokens=toks,
+                phonetic=phon,
+                phonetic_collapsed=phon_col,
+                phrase_collapsed=low.replace(" ", ""),
+            )
+            entries.append(entry)
+
             for t in toks:
                 if len(t) >= 3:
                     tokens.add(t)
-            entries.append(
-                CatalogEntry(
-                    phrase=low,
-                    display=cleaned,
-                    token_count=len(toks),
-                    phonetic=phonetic_encode(low),
-                )
-            )
+                self._token_buckets.setdefault(t, set()).add(idx)
+                pt = phonetic_encode(t)
+                if pt:
+                    self._phon_buckets.setdefault(pt, set()).add(idx)
+                    if len(pt) >= 3:
+                        self._prefix_buckets.setdefault(pt[:3], set()).add(idx)
+                    for d in _symspell_deletes(pt, max_dist=1):
+                        self._delete_buckets.setdefault(d, set()).add(idx)
+
+            if phon_col:
+                self._phon_buckets.setdefault(phon_col, set()).add(idx)
+                if len(phon_col) >= 3:
+                    self._prefix_buckets.setdefault(phon_col[:3], set()).add(idx)
+                for d in _symspell_deletes(phon_col, max_dist=1):
+                    self._delete_buckets.setdefault(d, set()).add(idx)
 
         self.entries: tuple[CatalogEntry, ...] = tuple(entries)
         self.exact_phrases: frozenset[str] = frozenset(seen)
         self.catalog_tokens: frozenset[str] = frozenset(tokens)
-        self.by_token_count: dict[int, list[CatalogEntry]] = {}
-        for e in entries:
-            self.by_token_count.setdefault(e.token_count, []).append(e)
+
+    def retrieve_candidates(self, query_span: str) -> list[CatalogEntry]:
+        """~O(1) candidate retrieval via phonetic buckets + SymSpell deletes, ranked to top K."""
+        if not self.entries:
+            return []
+        norm = re.sub(r"[^a-z0-9\s]", " ", normalize_for_phonetics(query_span))
+        norm = re.sub(r"\s+", " ", norm).strip()
+        if not norm:
+            return []
+
+        q_tokens = norm.split()
+        q_phon = phonetic_encode(norm)
+        q_phon_col = q_phon.replace(" ", "")
+
+        cand_ids: set[int] = set()
+        for t in q_tokens:
+            cand_ids.update(self._token_buckets.get(t, ()))
+            pt = phonetic_encode(t)
+            if pt:
+                cand_ids.update(self._phon_buckets.get(pt, ()))
+                if len(pt) >= 3:
+                    cand_ids.update(self._prefix_buckets.get(pt[:3], ()))
+                for d in _symspell_deletes(pt, max_dist=1):
+                    cand_ids.update(self._delete_buckets.get(d, ()))
+
+        if q_phon_col:
+            cand_ids.update(self._phon_buckets.get(q_phon_col, ()))
+            if len(q_phon_col) >= 3:
+                cand_ids.update(self._prefix_buckets.get(q_phon_col[:3], ()))
+            for d in _symspell_deletes(q_phon_col, max_dist=1):
+                cand_ids.update(self._delete_buckets.get(d, ()))
+
+        if not cand_ids:
+            return []
+
+        cfg = self.config
+        q_len = len(norm)
+        q_tok_set = set(q_tokens)
+        scored: list[tuple[float, CatalogEntry]] = []
+
+        for eid in cand_ids:
+            entry = self.entries[eid]
+            # Length-difference speed guard
+            e_len = len(entry.phrase)
+            if abs(q_len - e_len) > max(5, int(0.5 * max(q_len, e_len))):
+                continue
+
+            exact_hits = len(q_tok_set & set(entry.tokens))
+            fuzzy = _fast_char_sim(q_phon_col, entry.phonetic_collapsed)
+            prefix_hit = 1.0 if (q_phon_col[:2] and entry.phonetic_collapsed.startswith(q_phon_col[:2])) else 0.0
+            r_score = (
+                cfg.w_exact_token * exact_hits
+                + cfg.w_fuzzy * fuzzy
+                + cfg.w_phonetic_prefix * prefix_hit
+            )
+            scored.append((r_score, entry))
+
+        scored.sort(key=lambda x: x[0], reverse=True)
+        return [entry for _, entry in scored[: cfg.top_k]]
+
+    def _passes_layered_gate(
+        self,
+        low_span: str,
+        entry: CatalogEntry,
+        sim: float,
+        phon_sim: float,
+    ) -> bool:
+        """Layered acceptance gate: loose 0.50 floor + length/phonetic strictness."""
+        if sim < self.config.loose_floor:
+            return False
+
+        # Short names need higher similarity to prevent false positives
+        if entry.token_count == 1 or len(entry.phrase) <= 6:
+            return sim >= 0.84
+
+        # Multi-word entries: relax slightly when phonetic skeleton strongly agrees
+        if phon_sim >= 0.80:
+            return sim >= 0.74
+        return sim >= 0.81
 
     def hypothesis_catalog_score(self, hypothesis: str) -> float:
-        """Score an ASR hypothesis by how cleanly it grounds to catalog dishes."""
+        """Score an ASR hypothesis by how cleanly it grounds to catalog dishes (O(W^2))."""
         low = re.sub(r"[^a-z0-9\s]", " ", normalize_for_phonetics(hypothesis))
         low = re.sub(r"\s+", " ", low).strip()
         if not low:
             return 0.0
-        # Exact multi-word catalog phrase match gets a strong boost
+        toks = low.split()
+        n = len(toks)
         score = 0.0
-        for phrase in self.exact_phrases:
-            if phrase in low:
-                score += 2.0 * len(phrase.split())
-        # Individual catalog token matches
-        for tok in low.split():
+        for i in range(n):
+            for k in (1, 2, 3, 4):
+                if i + k <= n:
+                    sub = " ".join(toks[i : i + k])
+                    if sub in self.exact_phrases:
+                        score += 2.0 * k
+        for tok in toks:
             if tok in self.catalog_tokens and tok not in _FUNCTION_WORDS:
                 score += 0.5
         return score
 
-    def correct_text(self, text: str, threshold: float = 0.78) -> str:
-        """Ground noisy ASR spans in `text` to the nearest catalog dish phrase."""
+    @staticmethod
+    def select_non_overlapping_dp(candidates: list[SpanCandidate]) -> list[SpanCandidate]:
+        """Weighted interval scheduling DP to pick best non-overlapping span edits."""
+        if not candidates:
+            return []
+        # Sort by end index ascending
+        sorted_cands = sorted(candidates, key=lambda c: (c.end, c.start))
+        m = len(sorted_cands)
+        ends = [c.end for c in sorted_cands]
+
+        # p[j] = rightmost candidate index i < j with ends[i] <= sorted_cands[j].start
+        p = [-1] * m
+        for j in range(m):
+            start_j = sorted_cands[j].start
+            lo, hi = 0, j - 1
+            best = -1
+            while lo <= hi:
+                mid = (lo + hi) // 2
+                if ends[mid] <= start_j:
+                    best = mid
+                    lo = mid + 1
+                else:
+                    hi = mid - 1
+            p[j] = best
+
+        dp = [0.0] * (m + 1)
+        take = [False] * m
+        for j in range(m):
+            incl = sorted_cands[j].dp_weight + (dp[p[j] + 1] if p[j] >= 0 else 0.0)
+            excl = dp[j]
+            if incl > excl:
+                dp[j + 1] = incl
+                take[j] = True
+            else:
+                dp[j + 1] = excl
+
+        chosen: list[SpanCandidate] = []
+        j = m - 1
+        while j >= 0:
+            if take[j]:
+                chosen.append(sorted_cands[j])
+                j = p[j]
+            else:
+                j -= 1
+        chosen.reverse()
+        return chosen
+
+    def correct_text(self, text: str) -> str:
+        """Ground noisy ASR spans in `text` via retriever + DP global alignment."""
         raw = (text or "").strip()
         if not raw or not self.entries:
             return raw
 
         words = raw.split()
         n = len(words)
-        out: list[str] = []
-        i = 0
+        candidates: list[SpanCandidate] = []
 
-        while i < n:
-            matched_replacement: Optional[str] = None
-            matched_len = 1
-
-            # Try longest multi-word spans first (3 -> 2 -> 1)
-            for span_len in (3, 2, 1):
+        for i in range(n):
+            for span_len in (1, 2, 3, 4):
                 if i + span_len > n:
                     continue
-                if span_len == 1:
-                    candidates = self.by_token_count.get(1, [])
-                else:
-                    # Allow +/- 1 token boundary splits (e.g. "masala dosa" -> "masala those are")
-                    candidates = [
-                        e
-                        for e in self.entries
-                        if e.token_count >= 2 and abs(e.token_count - span_len) <= 1
-                    ]
-                if not candidates:
-                    continue
-
                 raw_span = " ".join(words[i : i + span_len])
-                # Preserve trailing punctuation if any
                 m_punct = re.match(r"^(.*?)([,?.!।]*)$", raw_span)
                 core_span = (m_punct.group(1) if m_punct else raw_span).strip()
-                punct = m_punct.group(2) if m_punct else ""
+                if not core_span:
+                    continue
+
                 low_span = re.sub(r"[^a-z0-9\s]", " ", normalize_for_phonetics(core_span))
                 low_span = re.sub(r"\s+", " ", low_span).strip()
-
                 if not low_span:
                     continue
-                # Already an exact catalog phrase -> keep as-is (for Latin) or normalize Devanagari to catalog entry
+
+                # Exact catalog match: anchor with high weight so DP preserves it
+                # (for Devanagari, replace with canonical catalog entry; for Latin, preserve original)
                 if low_span in self.exact_phrases:
-                    matched_replacement = f"{low_span}{punct}" if script_of(core_span) != "latin" else raw_span
-                    matched_len = span_len
-                    break
+                    is_non_latin = script_of(core_span) != "latin"
+                    entry = next((e for e in self.entries if e.phrase == low_span), None)
+                    if entry is not None:
+                        candidates.append(
+                            SpanCandidate(
+                                start=i,
+                                end=i + span_len,
+                                entry=entry,
+                                score=1.0,
+                                dp_weight=1.0 * span_len,
+                                preserve_original=not is_non_latin,
+                            )
+                        )
+                    continue
 
                 span_tokens = low_span.split()
                 if span_len == 1 and (low_span in _FUNCTION_WORDS or len(low_span) < 5):
                     continue
-                # For multi-word spans, require at least one non-function token OR
-                # at least one token already in the catalog (prevents rewriting "want to" etc.)
                 if span_len >= 2:
                     has_anchor = any(t in self.catalog_tokens for t in span_tokens)
                     non_func = sum(1 for t in span_tokens if t not in _FUNCTION_WORDS)
                     if not has_anchor and non_func < span_len:
                         continue
+                    # Do not rewrite if every token is a conversational function word
+                    if all(t in _FUNCTION_WORDS for t in span_tokens):
+                        continue
+
+                # Filler-word tolerance: also score span with internal stopwords dropped
+                variants = [low_span]
+                stripped = " ".join(t for t in span_tokens if t not in _FILLER_STOPWORDS)
+                if stripped and stripped != low_span and len(stripped.split()) >= 1:
+                    variants.append(stripped)
+
+                retrieved = self.retrieve_candidates(low_span)
+                if not retrieved and len(variants) > 1:
+                    retrieved = self.retrieve_candidates(variants[1])
 
                 best_entry: Optional[CatalogEntry] = None
-                best_score = 0.0
-                for entry in candidates:
-                    sc = _acoustic_similarity(low_span, entry.phrase)
-                    if sc > best_score:
-                        best_score = sc
-                        best_entry = entry
+                best_sim = 0.0
+                best_phon = 0.0
+                used_filler_strip = False
+                for v_idx, v in enumerate(variants):
+                    v_tok_count = len(v.split())
+                    p_v = phonetic_encode(v)
+                    p_v_col = p_v.replace(" ", "")
+                    v_col = v.replace(" ", "")
+                    for entry in retrieved[:40]:
+                        if abs(entry.token_count - v_tok_count) > 1:
+                            continue
+                        sim, phon_sim, _ = _acoustic_similarity_precomputed(
+                            p_v, p_v_col, v, v_col, entry
+                        )
+                        if sim > best_sim:
+                            best_sim = sim
+                            best_phon = phon_sim
+                            best_entry = entry
+                            used_filler_strip = v_idx > 0
 
-                if best_entry is not None and best_score >= threshold:
-                    matched_replacement = f"{best_entry.phrase}{punct}"
-                    matched_len = span_len
-                    break
+                if best_entry is not None and self._passes_layered_gate(
+                    low_span, best_entry, best_sim, best_phon
+                ):
+                    # Discard case-only changes
+                    if core_span.lower() == best_entry.phrase:
+                        continue
+                    filler_bonus = 0.03 if used_filler_strip else 0.0
+                    dp_w = best_sim + filler_bonus - self.config.per_token_cost * max(0, span_len - 1)
+                    candidates.append(
+                        SpanCandidate(
+                            start=i,
+                            end=i + span_len,
+                            entry=best_entry,
+                            score=best_sim,
+                            dp_weight=dp_w,
+                            preserve_original=False,
+                        )
+                    )
 
-            if matched_replacement is not None:
-                out.append(matched_replacement)
-                i += matched_len
+        chosen = self.select_non_overlapping_dp(candidates)
+        if not chosen:
+            return raw
+
+        out: list[str] = []
+        cursor = 0
+        for c in chosen:
+            while cursor < c.start:
+                out.append(words[cursor])
+                cursor += 1
+            if c.preserve_original:
+                out.extend(words[c.start : c.end])
             else:
-                out.append(words[i])
-                i += 1
+                raw_span = " ".join(words[c.start : c.end])
+                m_punct = re.match(r"^(.*?)([,?.!।]*)$", raw_span)
+                punct = m_punct.group(2) if m_punct else ""
+                out.append(f"{c.entry.phrase}{punct}")
+            cursor = c.end
+        while cursor < n:
+            out.append(words[cursor])
+            cursor += 1
 
         return " ".join(out)
 
@@ -221,9 +487,8 @@ class CatalogPhoneticIndex:
         self,
         transcript: str,
         alternatives: Optional[list[str]] = None,
-        threshold: float = 0.78,
     ) -> str:
-        """Two-stage ASR correction: N-best rescoring then phonetic grounding."""
+        """Two-stage ASR correction: N-best rescoring then DP phonetic grounding."""
         primary = (transcript or "").strip()
         if not primary:
             return primary
@@ -235,15 +500,14 @@ class CatalogPhoneticIndex:
                 if a and a not in hyps:
                     hyps.append(a)
 
-        # Stage 1: N-best rescoring against live catalog
-        best_hyp = max(hyps, key=self.hypothesis_catalog_score)
-        best_score = self.hypothesis_catalog_score(best_hyp)
-        primary_score = self.hypothesis_catalog_score(primary)
-
-        chosen = best_hyp if best_score > primary_score else primary
-
-        # Stage 2: Phonetic catalog grounding on remaining noisy spans
-        return self.correct_text(chosen, threshold=threshold)
+        if len(hyps) == 1:
+            chosen = primary
+        else:
+            best_hyp = max(hyps, key=self.hypothesis_catalog_score)
+            best_score = self.hypothesis_catalog_score(best_hyp)
+            primary_score = self.hypothesis_catalog_score(primary)
+            chosen = best_hyp if best_score > primary_score else primary
+        return self.correct_text(chosen)
 
 
 @lru_cache(maxsize=8)
