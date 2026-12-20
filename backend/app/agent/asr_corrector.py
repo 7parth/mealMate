@@ -19,10 +19,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from difflib import SequenceMatcher
+import json
+import logging
+import os
 import re
+import time
 from typing import Any, Iterable, Optional, Union
 
 from sqlalchemy.orm import Session
+
+logger = logging.getLogger(__name__)
 
 from app.agent.catalog_providers import (
     DEFAULT_DABBA_PROVIDER,
@@ -52,6 +58,19 @@ _FUNCTION_WORDS = frozenset({
 })
 
 _FILLER_STOPWORDS = frozenset({"the", "a", "an", "is", "are", "of", "to", "ka", "ki", "ke"})
+
+# Order-domain verb priors for N-best dialogue-context rescoring (Phase 4)
+_ORDER_VERBS = frozenset({
+    "add", "remove", "order", "confirm", "cancel", "deliver", "drop",
+    "vote", "subscribe", "undo", "search", "show", "want", "need", "get",
+    "give", "send", "select", "check", "join", "set",
+})
+_CART_OPEN_VERBS = frozenset({"add", "remove", "confirm", "cancel", "undo", "double"})
+_CONFUSED_NON_ORDER_WORDS = frozenset({"had", "odd", "remote", "other", "border"})
+_ORDER_BIGRAMS = frozenset({
+    ("add", "to"), ("remove", "from"), ("drop", "at"), ("deliver", "to"),
+    ("vote", "for"), ("confirm", "order"), ("cancel", "order"),
+})
 
 
 @dataclass(frozen=True)
@@ -312,6 +331,112 @@ class CatalogPhoneticIndex:
             return sim >= 0.74
         return sim >= 0.81
 
+    def score_hypothesis(
+        self,
+        hypothesis: str,
+        top1_phonetic: str,
+        confidence: Optional[float] = None,
+        dialogue_state: Optional[dict[str, Any]] = None,
+    ) -> float:
+        """Feature-based N-best hypothesis score (never first-wins)."""
+        low = re.sub(r"[^a-z0-9\s]", " ", normalize_for_phonetics(hypothesis))
+        low = re.sub(r"\s+", " ", low).strip()
+        if not low:
+            return -10.0
+
+        toks = low.split()
+        entity_score = self.hypothesis_catalog_score(hypothesis)
+
+        # Phonetic faithfulness to top-1 acoustic transcript
+        hyp_phon = phonetic_encode(low).replace(" ", "")
+        phon_faith = _fast_char_sim(hyp_phon, top1_phonetic) if top1_phonetic else 1.0
+
+        # Dialogue prior: verb-lexicon + order-domain bigrams + cart state
+        dlg = dialogue_state or {}
+        cart_open = bool(dlg.get("cart_open"))
+        pending_conf = bool(dlg.get("pending_confirmation"))
+        verb_prior = 0.0
+        for idx_t, t in enumerate(toks):
+            if t in _ORDER_VERBS:
+                verb_prior += 0.85
+                if cart_open and t in _CART_OPEN_VERBS:
+                    verb_prior += 0.65
+                if pending_conf and t in ("confirm", "cancel", "yes", "no"):
+                    verb_prior += 0.80
+                # Verb followed by a catalog token or dish phrase is a strong bigram
+                if idx_t + 1 < len(toks) and toks[idx_t + 1] in self.catalog_tokens:
+                    verb_prior += 0.45
+            elif t in _CONFUSED_NON_ORDER_WORDS:
+                verb_prior -= 0.70
+
+            if idx_t + 1 < len(toks) and (t, toks[idx_t + 1]) in _ORDER_BIGRAMS:
+                verb_prior += 0.35
+
+        conf_feat = float(confidence) * 0.40 if confidence is not None else 0.0
+        len_tie = min(len(toks), 12) * 0.01
+
+        return entity_score + 1.10 * phon_faith + verb_prior + conf_feat + len_tie
+
+    def _constrained_llm_select(
+        self,
+        hyps: list[str],
+        candidates: list[CatalogEntry],
+        timeout_s: float = 0.8,
+    ) -> Optional[str]:
+        """Optional constrained LLM-Select behind USE_LLM_ASR_SELECT=1."""
+        if os.getenv("USE_LLM_ASR_SELECT", "0") != "1":
+            return None
+        api_key = os.getenv("GROQ_API_KEY", "").strip()
+        if not api_key:
+            return None
+
+        t0 = time.perf_counter()
+        try:
+            from groq import Groq
+
+            cand_phrases = [e.phrase for e in candidates[:25]]
+            prompt = (
+                "Pick the best ASR hypothesis index (0-based) for food ordering, "
+                "and optionally map one noisy span to an EXACT phrase from catalog_candidates.\n"
+                f"hypotheses: {json.dumps(hyps)}\n"
+                f"catalog_candidates: {json.dumps(cand_phrases)}\n"
+                'Return JSON only: {"index": 0, "replace_from": null, "replace_to": null}'
+            )
+            client = Groq(api_key=api_key, timeout=timeout_s)
+            resp = client.chat.completions.create(
+                model="llama-3.1-8b-instant",
+                messages=[{"role": "user", "content": prompt}],
+                temperature=0.0,
+                max_tokens=80,
+                response_format={"type": "json_object"},
+            )
+            latency_ms = (time.perf_counter() - t0) * 1000.0
+            usage = getattr(resp, "usage", None)
+            logger.info(
+                "llm_asr_select latency_ms=%.1f tokens=%s",
+                latency_ms,
+                getattr(usage, "total_tokens", None),
+            )
+            data = json.loads(resp.choices[0].message.content or "{}")
+            idx = int(data.get("index", 0))
+            chosen = hyps[idx] if 0 <= idx < len(hyps) else hyps[0]
+
+            rep_from = data.get("replace_from")
+            rep_to = data.get("replace_to")
+            # Deterministically verify every proposal (closed-vocabulary + similarity floor)
+            if (
+                isinstance(rep_from, str)
+                and isinstance(rep_to, str)
+                and rep_to.lower() in self.exact_phrases
+                and rep_from.lower() != rep_to.lower()
+                and rep_from.lower() in chosen.lower()
+                and _fast_char_sim(rep_from.lower(), rep_to.lower()) >= 0.50
+            ):
+                chosen = re.sub(re.escape(rep_from), rep_to.lower(), chosen, count=1, flags=re.IGNORECASE)
+            return chosen
+        except Exception as exc:
+            logger.debug("llm_asr_select fallback: %s", exc)
+            return None
     def hypothesis_catalog_score(self, hypothesis: str) -> float:
         """Score an ASR hypothesis by how cleanly it grounds to catalog dishes (O(W^2))."""
         low = re.sub(r"[^a-z0-9\s]", " ", normalize_for_phonetics(hypothesis))
@@ -512,26 +637,55 @@ class CatalogPhoneticIndex:
         self,
         transcript: str,
         alternatives: Optional[list[str]] = None,
+        alt_confidences: Optional[list[float]] = None,
+        dialogue_state: Optional[dict[str, Any]] = None,
     ) -> str:
-        """Two-stage ASR correction: N-best rescoring then DP phonetic grounding."""
+        """Two-stage ASR correction: feature-scored N-best selection then DP phonetic grounding."""
         primary = (transcript or "").strip()
         if not primary:
             return primary
 
         hyps = [primary]
+        confs: list[Optional[float]] = [
+            alt_confidences[0] if alt_confidences and len(alt_confidences) > 0 else None
+        ]
         if alternatives:
-            for alt in alternatives:
+            for idx_a, alt in enumerate(alternatives):
                 a = (alt or "").strip()
                 if a and a not in hyps:
                     hyps.append(a)
+                    c = (
+                        alt_confidences[idx_a]
+                        if alt_confidences and idx_a < len(alt_confidences)
+                        else None
+                    )
+                    confs.append(c)
 
         if len(hyps) == 1:
             chosen = primary
         else:
-            best_hyp = max(hyps, key=self.hypothesis_catalog_score)
-            best_score = self.hypothesis_catalog_score(best_hyp)
-            primary_score = self.hypothesis_catalog_score(primary)
-            chosen = best_hyp if best_score > primary_score else primary
+            top1_phon = phonetic_encode(primary).replace(" ", "")
+            scored = [
+                (
+                    self.score_hypothesis(h, top1_phon, confs[i], dialogue_state),
+                    h,
+                )
+                for i, h in enumerate(hyps)
+            ]
+            scored.sort(key=lambda x: x[0], reverse=True)
+            chosen = scored[0][1]
+
+            # Optional constrained LLM-Select ONLY when top-2 are close or confidence is low
+            top_conf = confs[0]
+            margin_close = len(scored) >= 2 and abs(scored[0][0] - scored[1][0]) < 0.35
+            low_conf = top_conf is not None and top_conf < 0.65
+            if margin_close or low_conf:
+                llm_choice = self._constrained_llm_select(
+                    hyps, self.retrieve_candidates(chosen)
+                )
+                if llm_choice:
+                    chosen = llm_choice
+
         return self.correct_text(chosen)
 
 
@@ -587,9 +741,15 @@ def correct_asr_utterance(
     alternatives: Optional[list[str]] = None,
     context: Optional[dict[str, Any]] = None,
     providers: Optional[list[CatalogProvider]] = None,
+    alt_confidences: Optional[list[float]] = None,
 ) -> str:
     """Correct an ASR utterance using N-best rescoring + catalog phonetic grounding."""
     idx = get_catalog_index(db, providers=providers, context=context)
     if idx is None:
         return transcript
-    return idx.resolve(transcript, alternatives=alternatives)
+    return idx.resolve(
+        transcript,
+        alternatives=alternatives,
+        alt_confidences=alt_confidences,
+        dialogue_state=(context or {}).get("dialogue_state"),
+    )

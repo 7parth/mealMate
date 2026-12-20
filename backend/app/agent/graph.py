@@ -393,6 +393,11 @@ def run_turn(
             if state.get("cart")
             else None
         ),
+        "dialogue_state": {
+            "cart_open": bool(state.get("cart")),
+            "pending_confirmation": bool(state.get("pending_confirmation")),
+            "mode": state.get("mode", "food_order"),
+        },
     }
     user_message = correct_asr_utterance(
         user_message, db=db, alternatives=alternatives, context=asr_ctx

@@ -136,3 +136,23 @@ def test_catalog_provider_cache_reuse_zero_extra_db_queries():
     assert correct_asr_utterance("which biryani", providers=[provider]) == "veg biryani"
     # fetch_items must only be called ONCE for the same version across multiple turns
     assert provider.fetch_calls == 1
+
+
+def test_nbest_dialogue_prior_resolves_add_vs_had_tie():
+    idx = CatalogPhoneticIndex(SAMPLE_CATALOG)
+
+    # Even if "had veg biryani" is first in alternatives, dialogue prior picks "add veg biryani"
+    res = idx.resolve(
+        "had veg biryani",
+        alternatives=["had veg biryani", "add veg biryani"],
+        dialogue_state={"cart_open": True},
+    )
+    assert res == "add veg biryani"
+
+    # Also works regardless of list order
+    res_rev = idx.resolve(
+        "add veg biryani",
+        alternatives=["add veg biryani", "had veg biryani"],
+        dialogue_state={"cart_open": True},
+    )
+    assert res_rev == "add veg biryani"

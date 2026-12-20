@@ -13,6 +13,7 @@ is available behind `USE_INDIC_XLIT=1` and never required at runtime.
 
 from __future__ import annotations
 
+from functools import lru_cache
 import os
 import re
 from typing import Literal, Optional
@@ -265,6 +266,7 @@ def normalize_for_phonetics(text: str) -> str:
     return raw.lower()
 
 
+@lru_cache(maxsize=4096)
 def phonetic_encode(text: str) -> str:
     """Script-aware Indian-English acoustic-phonetic skeleton for a word or phrase."""
     roman = normalize_for_phonetics(text)
