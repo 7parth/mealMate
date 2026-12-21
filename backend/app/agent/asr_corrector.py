@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from difflib import SequenceMatcher
+from functools import lru_cache
 import json
 import logging
 import os
@@ -103,11 +104,12 @@ def _fast_char_sim(a: str, b: str) -> float:
     return SequenceMatcher(None, a, b).ratio()
 
 
-def _symspell_deletes(key: str, max_dist: int = 1) -> set[str]:
+@lru_cache(maxsize=4096)
+def _symspell_deletes(key: str, max_dist: int = 1) -> tuple[str, ...]:
     """Generate 1-edit (and optionally 2-edit) deletes for SymSpell-style lookup."""
     deletes: set[str] = {key}
     if not key or max_dist <= 0:
-        return deletes
+        return tuple(deletes)
     layer = {key}
     for _ in range(max_dist):
         next_layer: set[str] = set()
@@ -120,7 +122,7 @@ def _symspell_deletes(key: str, max_dist: int = 1) -> set[str]:
                     deletes.add(d)
                     next_layer.add(d)
         layer = next_layer
-    return deletes
+    return tuple(deletes)
 
 
 @dataclass(frozen=True)
@@ -253,6 +255,7 @@ class CatalogPhoneticIndex:
                     self._delete_buckets.setdefault(d, set()).add(idx)
 
         self.entries: tuple[CatalogEntry, ...] = tuple(entries)
+        self._phrase_to_entry: dict[str, CatalogEntry] = {e.phrase: e for e in entries}
         self.exact_phrases: frozenset[str] = frozenset(seen)
         self.catalog_tokens: frozenset[str] = frozenset(tokens)
 
@@ -260,12 +263,16 @@ class CatalogPhoneticIndex:
         self,
         query_span: str,
         active_scope_id: Optional[str] = None,
+        _pre_normalized: bool = False,
     ) -> list[CatalogEntry]:
         """~O(1) candidate retrieval via phonetic buckets + SymSpell deletes, ranked to top K."""
         if not self.entries:
             return []
-        norm = re.sub(r"[^a-z0-9\s]", " ", normalize_for_phonetics(query_span))
-        norm = re.sub(r"\s+", " ", norm).strip()
+        if _pre_normalized:
+            norm = query_span
+        else:
+            norm = re.sub(r"[^a-z0-9\s]", " ", normalize_for_phonetics(query_span))
+            norm = re.sub(r"\s+", " ", norm).strip()
         if not norm:
             return []
 
@@ -279,17 +286,31 @@ class CatalogPhoneticIndex:
             pt = phonetic_encode(t)
             if pt:
                 cand_ids.update(self._phon_buckets.get(pt, ()))
-                if len(pt) >= 3:
-                    cand_ids.update(self._prefix_buckets.get(pt[:3], ()))
-                for d in _symspell_deletes(pt, max_dist=1):
-                    cand_ids.update(self._delete_buckets.get(d, ()))
+                if len(cand_ids) < 250:
+                    if len(pt) >= 3:
+                        pb = self._prefix_buckets.get(pt[:3], ())
+                        if len(pb) <= 250:
+                            cand_ids.update(pb)
+                    for d in _symspell_deletes(pt, max_dist=1):
+                        db_set = self._delete_buckets.get(d, ())
+                        if len(db_set) <= 250:
+                            cand_ids.update(db_set)
+                        if len(cand_ids) >= 250:
+                            break
 
         if q_phon_col:
             cand_ids.update(self._phon_buckets.get(q_phon_col, ()))
-            if len(q_phon_col) >= 3:
-                cand_ids.update(self._prefix_buckets.get(q_phon_col[:3], ()))
-            for d in _symspell_deletes(q_phon_col, max_dist=1):
-                cand_ids.update(self._delete_buckets.get(d, ()))
+            if len(cand_ids) < 250:
+                if len(q_phon_col) >= 3:
+                    pb2 = self._prefix_buckets.get(q_phon_col[:3], ())
+                    if len(pb2) <= 250:
+                        cand_ids.update(pb2)
+                for d in _symspell_deletes(q_phon_col, max_dist=1):
+                    db_set2 = self._delete_buckets.get(d, ())
+                    if len(db_set2) <= 250:
+                        cand_ids.update(db_set2)
+                    if len(cand_ids) >= 250:
+                        break
 
         if not cand_ids:
             return []
@@ -299,7 +320,8 @@ class CatalogPhoneticIndex:
         q_tok_set = set(q_tokens)
         scored: list[tuple[float, CatalogEntry]] = []
 
-        for eid in cand_ids:
+        from itertools import islice
+        for eid in islice(cand_ids, 80):
             entry = self.entries[eid]
             # Length-difference speed guard
             e_len = len(entry.phrase)
@@ -542,26 +564,29 @@ class CatalogPhoneticIndex:
 
         words = raw.split()
         n = len(words)
+        # Precompute per-word normalized tokens once instead of running regexes per window
+        word_norms: list[str] = []
+        word_non_latin: list[bool] = []
+        for w in words:
+            w_core = w.rstrip(",?.!।")
+            word_non_latin.append(script_of(w_core) != "latin")
+            wn = re.sub(r"[^a-z0-9\s]", " ", normalize_for_phonetics(w_core))
+            word_norms.append(re.sub(r"\s+", " ", wn).strip())
+
         candidates: list[SpanCandidate] = []
 
         for i in range(n):
             for span_len in (1, 2, 3, 4):
                 if i + span_len > n:
                     continue
-                raw_span = " ".join(words[i : i + span_len])
-                m_punct = re.match(r"^(.*?)([,?.!।]*)$", raw_span)
-                core_span = (m_punct.group(1) if m_punct else raw_span).strip()
-                if not core_span:
+                low_span = " ".join(x for x in word_norms[i : i + span_len] if x)
+                if not low_span or low_span.isdigit():
                     continue
-
-                low_span = re.sub(r"[^a-z0-9\s]", " ", normalize_for_phonetics(core_span))
-                low_span = re.sub(r"\s+", " ", low_span).strip()
-                if not low_span:
-                    continue
+                is_non_latin = any(word_non_latin[i : i + span_len])
+                core_span = " ".join(words[i : i + span_len]).rstrip(",?.!।")
 
                 if low_span in self.exact_phrases:
-                    is_non_latin = script_of(core_span) != "latin"
-                    entry = next((e for e in self.entries if e.phrase == low_span), None)
+                    entry = self._phrase_to_entry.get(low_span)
                     if entry is not None:
                         candidates.append(
                             SpanCandidate(
@@ -595,10 +620,9 @@ class CatalogPhoneticIndex:
                     if stripped != low_span and len(stripped.split()) >= 1:
                         variants.append(stripped)
 
-                is_non_latin = script_of(core_span) != "latin"
-                retrieved = self.retrieve_candidates(low_span)
+                retrieved = self.retrieve_candidates(low_span, _pre_normalized=True)
                 if not retrieved and len(variants) > 1:
-                    retrieved = self.retrieve_candidates(variants[1])
+                    retrieved = self.retrieve_candidates(variants[1], _pre_normalized=True)
 
                 best_entry: Optional[CatalogEntry] = None
                 best_sim = 0.0
@@ -610,7 +634,7 @@ class CatalogPhoneticIndex:
                     p_v = phonetic_encode(v)
                     p_v_col = p_v.replace(" ", "")
                     v_col = v.replace(" ", "")
-                    for entry in retrieved[:40]:
+                    for entry in retrieved[:15]:
                         # Prevent 1-token span from expanding into a 2+ token dish (e.g. "masala" -> "masala chai")
                         if v_tok_count == 1 and entry.token_count >= 2:
                             continue

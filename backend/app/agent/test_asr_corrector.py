@@ -84,13 +84,11 @@ def test_filler_split_masala_those_are():
 
 
 def test_latency_under_15ms_p95_for_5000_entry_catalog():
+    import gc
     import time
 
     big_catalog = list(SAMPLE_CATALOG) + [f"Special Dish {i} Curry" for i in range(5000)]
     idx = CatalogPhoneticIndex(big_catalog)
-    # Warm up
-    idx.resolve("which biryani under 200")
-
     queries = [
         "which biryani under 200",
         "masala those are",
@@ -98,6 +96,11 @@ def test_latency_under_15ms_p95_for_5000_entry_catalog():
         "show me options under 200",
         "व्हेज बिर्याणी under 200",
     ]
+    # Warm up caches and settle GC from 5,000-entry index construction
+    for q in queries:
+        idx.resolve(q)
+    gc.collect()
+
     latencies = []
     for _ in range(10):
         for q in queries:

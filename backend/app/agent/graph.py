@@ -23,6 +23,7 @@ ConversationState and receives the updated state.
 
 from __future__ import annotations
 
+import os
 import re
 import uuid
 from typing import Optional
@@ -481,6 +482,65 @@ def run_turn(
         intent = extract_slots(user_message, "confirm_order", ctx)
     elif state.get("search_results") and _extract_result_index(user_message) is not None:
         intent = extract_slots(user_message, "select_result", ctx)
+
+    # ── Optional Tiered-Autonomy LLM Planner (behind USE_LLM_PLANNER=1) ─────
+    if intent is None and early_response is None and os.getenv("USE_LLM_PLANNER", "0") == "1":
+        from app.agent.asr_corrector import get_catalog_index
+        from app.agent.planner.planner_node import run_planner_turn
+
+        planner_idx = get_catalog_index(db, context={"mode": state.get("mode", "food_order"), "dabba_repo": dabba_repo})
+        policy_eval, _trace_id, _lat_ms = run_planner_turn(
+            corrected_text=user_message,
+            original_text=original_text,
+            state=state,
+            catalog_index=planner_idx,
+            alternatives=alternatives,
+            alt_confidences=alt_confidences,
+        )
+        # Clear any stale pending_t2_confirmation so it can never be reused across turns
+        state["pending_t2_confirmation"] = None
+
+        if policy_eval is not None and policy_eval.accepted:
+            if policy_eval.confirmation_card:
+                state["pending_t2_confirmation"] = policy_eval.confirmation_card
+                state["pending_confirmation"] = True
+                early_response = {"response_text": policy_eval.clarifying_question or "Please confirm."}
+            elif policy_eval.clarifying_question and not policy_eval.decisions:
+                early_response = {"response_text": policy_eval.clarifying_question}
+            elif policy_eval.decisions:
+                d0 = policy_eval.decisions[0]
+                a0 = d0.validated_args
+                tool_to_intent = {
+                    "search_menu": ("search", {"dish_name": a0.get("query"), "prefer_veg": a0.get("prefer_veg"), "budget_rupees": a0.get("budget_rupees")}),
+                    "show_cart": ("read_cart", {}),
+                    "add_item": ("add_to_cart", {"dish_name": a0.get("dish_name"), "quantity": a0.get("quantity", 1)}),
+                    "remove_item": ("remove_item", {"dish_name": a0.get("dish_name")}),
+                    "update_quantity": ("add_to_cart", {"dish_name": a0.get("dish_name"), "quantity": a0.get("quantity", 1)}),
+                    "undo_cart": ("undo", {}),
+                    "order_status": ("order_status", {}),
+                    "set_address": ("set_address", {"address": a0.get("address_label")}),
+                    "place_order": ("confirm_order", {"is_confirmation": True}),
+                    "cancel_order": ("cancel", {"is_cancellation": True}),
+                    "view_dabba_menu": ("view_menu", {}),
+                    "check_credits": ("check_credits", {}),
+                    "vote_menu": ("vote_menu", {"dish_name": a0.get("dish_name")}),
+                    "set_drop_point": ("set_drop_point", {"address": a0.get("drop_point")}),
+                    "subscribe_plan": ("subscribe_plan", {}),
+                }
+                mapped_intent, mapped_fields = tool_to_intent.get(d0.tool, ("unknown", {}))
+                if mapped_intent != "unknown":
+                    intent = IntentResult(
+                        intent=mapped_intent,
+                        dish_name=mapped_fields.get("dish_name"),
+                        quantity=mapped_fields.get("quantity", 1),
+                        address=mapped_fields.get("address"),
+                        prefer_veg=mapped_fields.get("prefer_veg"),
+                        budget_rupees=mapped_fields.get("budget_rupees"),
+                        is_confirmation=bool(mapped_fields.get("is_confirmation", False)),
+                        is_cancellation=bool(mapped_fields.get("is_cancellation", False)),
+                    )
+        elif policy_eval is not None and policy_eval.clarifying_question:
+            early_response = {"response_text": policy_eval.clarifying_question}
 
     if intent is None and early_response is None:
         from app.lang.normalize import normalize_code_mixed

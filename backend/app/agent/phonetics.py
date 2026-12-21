@@ -260,13 +260,12 @@ def normalize_for_phonetics(text: str) -> str:
     raw = (text or "").strip().translate(_DEV_DIGITS)
     if not raw:
         return ""
-    sc = script_of(raw)
-    if sc in ("devanagari", "mixed"):
+    if any(_is_devanagari_char(c) for c in raw):
         raw = devanagari_to_phonetic_roman(raw)
     return raw.lower()
 
 
-@lru_cache(maxsize=4096)
+@lru_cache(maxsize=16384)
 def phonetic_encode(text: str) -> str:
     """Script-aware Indian-English acoustic-phonetic skeleton for a word or phrase."""
     roman = normalize_for_phonetics(text)
