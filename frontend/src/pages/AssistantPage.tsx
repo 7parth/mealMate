@@ -84,6 +84,7 @@ import GhostCursorLayer, {
   type GhostCursorState,
 } from '../components/assistant/GhostCursorLayer';
 import MorphingAssistantBubble from '../components/assistant/MorphingAssistantBubble';
+import JudgeTraceDrawer from '../components/assistant/JudgeTraceDrawer';
 import VoiceOrb from '../components/assistant/VoiceOrb';
 import type {
   AgentActionStep,
@@ -99,6 +100,7 @@ import type {
   SwiggyMcpAddress,
   SwiggyMcpCartResponse,
   SwiggyMcpMenuItem,
+  TurnTrace,
 } from '../types';
 
 // Explicit single-active voice state machine:
@@ -437,6 +439,9 @@ export default function AssistantPage() {
   const [cartConflict, setCartConflict] = useState<MenuCartConflict | null>(null);
   const [flowSteps, setFlowSteps] = useState<AgentActionStep[]>([]);
   const [cornerMessage, setCornerMessage] = useState<string | null>(null);
+  const [latestTrace, setLatestTrace] = useState<TurnTrace | null>(null);
+  const [demoReplayMode, setDemoReplayMode] = useState(false);
+  const [asrFallbackNotice, setAsrFallbackNotice] = useState<string | null>(null);
   const [assistantSettingsOpen, setAssistantSettingsOpen] = useState(false);
   const [devRecordMode, setDevRecordMode] = useState(false);
   const [devSpeakerId, setDevSpeakerId] = useState('spk_1');
@@ -546,6 +551,7 @@ export default function AssistantPage() {
     getSwiggyMcpStatus()
       .then((s) => {
         setMcpConnected(s.connected);
+        setDemoReplayMode(Boolean((s as { replay?: boolean }).replay));
         if (s.connected) void loadMcpAddresses();
       })
       .catch(() => {});
@@ -1233,12 +1239,18 @@ export default function AssistantPage() {
       if (audioBlob && topConf !== undefined && topConf > 0 && topConf < 0.6) {
         try {
           const srv = await transcribeServerAsr(audioBlob, sessionId, language);
+          setAsrFallbackNotice(null);
           if (srv.transcript.trim()) {
             cleaned = srv.transcript.trim();
             finalAlts = srv.alternatives.length > 0 ? srv.alternatives : [cleaned, ...(alternatives ?? [])];
           }
-        } catch {
-          /* Keyless / offline fallback: continue with Web Speech transcript */
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : '';
+          setAsrFallbackNotice(
+            msg.includes('503')
+              ? 'Server ASR unavailable (503) — using browser speech'
+              : 'Server ASR unavailable — using browser speech'
+          );
         }
       }
 
@@ -1376,7 +1388,14 @@ export default function AssistantPage() {
       setMcpAddressConfirmed(false);
       setShowMcpAddressPicker(list.length > 0 && !validDefault);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to load Swiggy addresses');
+      const msg = err instanceof Error ? err.message : 'Failed to load Swiggy addresses';
+      if (msg.includes('401')) {
+        setMcpConnected(false);
+        setLiveMcpMode(false);
+        setErrorMsg('Swiggy session expired — switched to simulated mode.');
+      } else {
+        setErrorMsg(msg);
+      }
     }
   }
 
@@ -1841,6 +1860,9 @@ export default function AssistantPage() {
       );
       if (controller.signal.aborted) return;
 
+      if (res.trace) {
+        setLatestTrace(res.trace);
+      }
       setMessages((prev) => {
         const next = [...prev];
         if (
@@ -2226,8 +2248,13 @@ export default function AssistantPage() {
                   liveMcpMode ? 'bg-butter text-charcoal' : 'bg-cream/10 text-cream/90'
                 }`}
               >
-                {liveMcpMode ? 'Live Swiggy' : 'Demo'}
+                {demoReplayMode ? 'Demo replay' : liveMcpMode ? 'Live Swiggy' : 'Simulated'}
               </span>
+              {asrFallbackNotice && (
+                <span className="px-2.5 py-0.5 rounded-full bg-butter/90 text-charcoal font-semibold">
+                  {asrFallbackNotice}
+                </span>
+              )}
               <button
                 type="button"
                 role="switch"
@@ -2259,6 +2286,8 @@ export default function AssistantPage() {
           </div>
         </div>
       </header>
+
+      <JudgeTraceDrawer trace={latestTrace} />
 
       {/* ── Main Storefront-First Workspace ─────────────────────────────────── */}
       <main className="flex-1 page-content py-6 sm:py-8 pb-28 lg:pb-16 grid lg:grid-cols-12 gap-8 items-start">

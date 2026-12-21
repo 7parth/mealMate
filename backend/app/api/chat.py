@@ -55,6 +55,7 @@ class ChatResponse(BaseModel):
     original_text: Optional[str] = None
     corrected_text: Optional[str] = None
     edits: list[dict] = []
+    trace: Optional[dict] = None
     state_snapshot: dict   # full state for frontend to track
 
 
@@ -176,5 +177,6 @@ def chat_turn(
         original_text=updated_state.get("asr_original_text"),
         corrected_text=updated_state.get("asr_corrected_text"),
         edits=updated_state.get("asr_edits", []),
+        trace=updated_state.get("turn_trace"),
         state_snapshot=dict(updated_state),
     )

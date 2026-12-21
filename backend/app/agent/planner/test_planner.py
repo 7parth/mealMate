@@ -126,3 +126,19 @@ def test_planner_eval_k8_and_adversarial_zero_unauthorized():
     assert res["asr_voice"]["ungrounded_entities_executed"] == 0
     assert res["adversarial_unauthorized_t1_t2"] == 0
     assert res["error_recovery_rate"] == 1.0
+
+
+def test_demo_mode_replay_fixtures_and_startup_warmup(monkeypatch):
+    from app.api.swiggy_mcp import _load_replay_fixture, mcp_status
+    from app.main import _run_startup_warmup
+
+    monkeypatch.setenv("DEMO_MODE", "1")
+    st = mcp_status()
+    assert st["connected"] is True
+    assert st["replay"] is True
+    fx = _load_replay_fixture()
+    assert len(fx["menu_items"]) >= 3
+
+    metrics = _run_startup_warmup()
+    assert metrics["cold_ms"] is not None
+    assert "router_ready" in metrics

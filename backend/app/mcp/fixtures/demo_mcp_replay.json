@@ -1,0 +1,51 @@
+{
+  "replay": true,
+  "addresses": [
+    {
+      "id": "demo_addr_hostel",
+      "addressCategory": "Hostel",
+      "addressTag": "Hostel Gate 2",
+      "addressLine": "Hostel Gate 2, Campus Zone (Demo Replay)"
+    },
+    {
+      "id": "demo_addr_home",
+      "addressCategory": "Home",
+      "addressTag": "Home",
+      "addressLine": "A3 Wing, Kothrud, Pune (Demo Replay)"
+    }
+  ],
+  "menu_items": [
+    {
+      "restaurant_id": "replay_rest_1",
+      "restaurant_name": "Biryani Express (Demo Replay)",
+      "menu_item_id": "replay_item_1",
+      "name": "Veg Biryani",
+      "price_rupees": 180.0,
+      "is_veg": true,
+      "rating": 4.7
+    },
+    {
+      "restaurant_id": "replay_rest_2",
+      "restaurant_name": "Udupi Sagar (Demo Replay)",
+      "menu_item_id": "replay_item_2",
+      "name": "Masala Dosa",
+      "price_rupees": 120.0,
+      "is_veg": true,
+      "rating": 4.6
+    },
+    {
+      "restaurant_id": "replay_rest_3",
+      "restaurant_name": "Tandoor Hub (Demo Replay)",
+      "menu_item_id": "replay_item_3",
+      "name": "Paneer Tikka",
+      "price_rupees": 220.0,
+      "is_veg": true,
+      "rating": 4.5
+    }
+  ],
+  "scripted_utterances": [
+    "Which Biryani under 200",
+    "Add 1 Veg Biryani",
+    "Confirm order"
+  ]
+}
