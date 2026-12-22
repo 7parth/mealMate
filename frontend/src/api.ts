@@ -90,14 +90,17 @@ export async function transcribeServerAsr(
   audioBlob: Blob,
   sessionId?: string | null,
   language?: AppLanguage,
+  options?: { provider?: 'local_whisper'; signal?: AbortSignal },
 ): Promise<{ transcript: string; alternatives: string[]; language: string; provider: string }> {
   const form = new FormData();
   form.append('file', audioBlob, 'utterance.webm');
   if (sessionId) form.append('session_id', sessionId);
   if (language) form.append('language', language);
+  if (options?.provider) form.append('provider', options.provider);
   const res = await fetch(`${API_BASE}/asr/transcribe`, {
     method: 'POST',
     body: form,
+    signal: options?.signal,
   });
   if (!res.ok) {
     throw new Error(`Server ASR failed (${res.status})`);
