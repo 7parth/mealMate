@@ -21,6 +21,9 @@ router = APIRouter(prefix="/chat", tags=["chat"])
 class ChatRequest(BaseModel):
     session_id: Optional[str] = None
     message: str
+    alternatives: Optional[list[str]] = None
+    alt_confidences: Optional[list[float]] = None
+    skip_asr_correction: bool = False
     language: Optional[str] = None
     # Demo knobs
     simulate_platform_down: Optional[str] = None   # "swiggy"
@@ -49,6 +52,10 @@ class ChatResponse(BaseModel):
     pending_confirmation: bool
     order_placed: bool
     order_id: Optional[int]
+    original_text: Optional[str] = None
+    corrected_text: Optional[str] = None
+    edits: list[dict] = []
+    trace: Optional[dict] = None
     state_snapshot: dict   # full state for frontend to track
 
 
@@ -128,7 +135,15 @@ def chat_turn(
 
     # Run one conversation turn — pass coords in memory only for distance ranking
     coords = (body.lat, body.lng) if body.lat is not None and body.lng is not None else None
-    updated_state = run_turn(state, body.message, db, user_coords=coords)
+    updated_state = run_turn(
+        state,
+        body.message,
+        db,
+        user_coords=coords,
+        alternatives=body.alternatives,
+        alt_confidences=body.alt_confidences,
+        skip_asr_correction=body.skip_asr_correction,
+    )
 
     # Persist updated state (no coordinates stored)
     db_session.state_json = json.dumps(dict(updated_state))
@@ -159,5 +174,9 @@ def chat_turn(
         pending_confirmation=updated_state.get("pending_confirmation", False),
         order_placed=updated_state.get("order_placed", False),
         order_id=updated_state.get("order_id"),
+        original_text=updated_state.get("asr_original_text"),
+        corrected_text=updated_state.get("asr_corrected_text"),
+        edits=updated_state.get("asr_edits", []),
+        trace=updated_state.get("turn_trace"),
         state_snapshot=dict(updated_state),
     )

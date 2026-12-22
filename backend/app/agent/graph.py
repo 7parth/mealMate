@@ -23,6 +23,7 @@ ConversationState and receives the updated state.
 
 from __future__ import annotations
 
+import os
 import re
 import uuid
 from typing import Optional
@@ -371,6 +372,9 @@ def run_turn(
     user_coords: Optional[tuple[float, float]] = None,
     router=None,
     dabba_repo=None,
+    alternatives: Optional[list[str]] = None,
+    alt_confidences: Optional[list[float]] = None,
+    skip_asr_correction: bool = False,
 ) -> ConversationState:
     """
     Process one user turn and return the updated ConversationState.
@@ -382,8 +386,40 @@ def run_turn(
     user_coords: (lat, lng) from browser geolocation. Used only for distance
     ranking in node_search; never persisted in state or orders.
     """
+    from app.agent.asr_corrector import correct_asr_utterance_with_details
+    from app.agent.planner.observability import new_trace_id, redact_pii
+
+    trace_id = new_trace_id()
+    original_text = user_message
+    asr_edits: list[dict] = []
+    if not skip_asr_correction:
+        asr_ctx = {
+            "mode": state.get("mode", "food_order"),
+            "dabba_repo": dabba_repo,
+            "active_restaurant_id": (
+                str(state["cart"][0]["listing_id"])
+                if state.get("cart")
+                else None
+            ),
+            "dialogue_state": {
+                "cart_open": bool(state.get("cart")),
+                "pending_confirmation": bool(state.get("pending_confirmation")),
+                "mode": state.get("mode", "food_order"),
+            },
+        }
+        user_message, asr_edits = correct_asr_utterance_with_details(
+            user_message,
+            db=db,
+            alternatives=alternatives,
+            context=asr_ctx,
+            alt_confidences=alt_confidences,
+        )
+
     # Append user message to history
     state = dict(state)   # shallow copy so we don't mutate the caller's dict
+    state["asr_original_text"] = original_text
+    state["asr_corrected_text"] = user_message
+    state["asr_edits"] = asr_edits
     state["messages"] = list(state["messages"]) + [
         {"role": "user", "content": user_message}
     ]
@@ -448,6 +484,109 @@ def run_turn(
         intent = extract_slots(user_message, "confirm_order", ctx)
     elif state.get("search_results") and _extract_result_index(user_message) is not None:
         intent = extract_slots(user_message, "select_result", ctx)
+
+    # ── Optional Tiered-Autonomy LLM Planner (behind USE_LLM_PLANNER=1 + real key) ──
+    planner_trace: dict = {
+        "trace_id": trace_id,
+        "heard_text": original_text,
+        "corrected_text": user_message,
+        "nbest": [
+            {
+                "text": h,
+                "confidence": (
+                    alt_confidences[i]
+                    if alt_confidences and i < len(alt_confidences)
+                    else None
+                ),
+            }
+            for i, h in enumerate(alternatives or [original_text])
+        ],
+        "asr_edits": asr_edits,
+        "path": "rule_based",
+        "routed_intent": None,
+        "plan": None,
+        "tool_calls": [],
+        "policy_decision": None,
+        "confirmation": None,
+        "fallback_reason": None,
+    }
+    has_llm_key = bool(
+        (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or os.getenv("GROQ_API_KEY") or "").strip()
+    )
+    if intent is None and early_response is None and os.getenv("USE_LLM_PLANNER", "0") == "1":
+        if not has_llm_key:
+            planner_trace["fallback_reason"] = "no_llm_key_configured"
+        else:
+            from app.agent.asr_corrector import get_catalog_index
+            from app.agent.planner.planner_node import run_planner_turn
+
+            planner_idx = get_catalog_index(db, context={"mode": state.get("mode", "food_order"), "dabba_repo": dabba_repo})
+            policy_eval, p_trace_id, _lat_ms = run_planner_turn(
+                corrected_text=user_message,
+                original_text=original_text,
+                state=state,
+                catalog_index=planner_idx,
+                alternatives=alternatives,
+                alt_confidences=alt_confidences,
+            )
+            planner_trace["trace_id"] = p_trace_id
+            state["pending_t2_confirmation"] = None
+
+            if policy_eval is not None and policy_eval.accepted:
+                planner_trace["path"] = "planner"
+                planner_trace["policy_decision"] = policy_eval.reason
+                planner_trace["tool_calls"] = [
+                    {"tool": d.tool, "tier": d.tier.value, "decision": d.decision}
+                    for d in policy_eval.decisions
+                ]
+                if policy_eval.confirmation_card:
+                    planner_trace["confirmation"] = policy_eval.confirmation_card
+                    state["pending_t2_confirmation"] = policy_eval.confirmation_card
+                    state["pending_confirmation"] = True
+                    early_response = {"response_text": policy_eval.clarifying_question or "Please confirm."}
+                elif policy_eval.clarifying_question and not policy_eval.decisions:
+                    early_response = {"response_text": policy_eval.clarifying_question}
+                elif policy_eval.decisions:
+                    d0 = policy_eval.decisions[0]
+                    a0 = d0.validated_args
+                    planner_trace["plan"] = {"tool": d0.tool, "args": a0}
+                    tool_to_intent = {
+                        "search_menu": ("search", {"dish_name": a0.get("query"), "prefer_veg": a0.get("prefer_veg"), "budget_rupees": a0.get("budget_rupees")}),
+                        "show_cart": ("read_cart", {}),
+                        "add_item": ("add_to_cart", {"dish_name": a0.get("dish_name"), "quantity": a0.get("quantity", 1)}),
+                        "remove_item": ("remove_item", {"dish_name": a0.get("dish_name")}),
+                        "update_quantity": ("add_to_cart", {"dish_name": a0.get("dish_name"), "quantity": a0.get("quantity", 1)}),
+                        "undo_cart": ("undo", {}),
+                        "order_status": ("order_status", {}),
+                        "set_address": ("set_address", {"address": a0.get("address_label")}),
+                        "place_order": ("confirm_order", {"is_confirmation": True}),
+                        "cancel_order": ("cancel", {"is_cancellation": True}),
+                        "view_dabba_menu": ("view_menu", {}),
+                        "check_credits": ("check_credits", {}),
+                        "vote_menu": ("vote_menu", {"dish_name": a0.get("dish_name")}),
+                        "set_drop_point": ("set_drop_point", {"address": a0.get("drop_point")}),
+                        "subscribe_plan": ("subscribe_plan", {}),
+                    }
+                    mapped_intent, mapped_fields = tool_to_intent.get(d0.tool, ("unknown", {}))
+                    if mapped_intent != "unknown":
+                        intent = IntentResult(
+                            intent=mapped_intent,
+                            dish_name=mapped_fields.get("dish_name"),
+                            quantity=mapped_fields.get("quantity", 1),
+                            address=mapped_fields.get("address"),
+                            prefer_veg=mapped_fields.get("prefer_veg"),
+                            budget_rupees=mapped_fields.get("budget_rupees"),
+                            is_confirmation=bool(mapped_fields.get("is_confirmation", False)),
+                            is_cancellation=bool(mapped_fields.get("is_cancellation", False)),
+                        )
+            elif policy_eval is not None and policy_eval.clarifying_question:
+                planner_trace["path"] = "planner"
+                planner_trace["policy_decision"] = policy_eval.reason
+                early_response = {"response_text": policy_eval.clarifying_question}
+            else:
+                planner_trace["fallback_reason"] = (
+                    policy_eval.reason if policy_eval is not None else "planner_timeout_or_error"
+                )
 
     if intent is None and early_response is None:
         from app.lang.normalize import normalize_code_mixed
@@ -1053,5 +1192,28 @@ def run_turn(
     if result_updates.get("response_text") and "say that again" not in result_updates["response_text"]:
         if not result_updates.get("unclear_count"):
             state["unclear_count"] = 0
+
+    if planner_trace["routed_intent"] is None and intent is not None:
+        planner_trace["routed_intent"] = intent.intent
+    if planner_trace["path"] == "rule_based" and not planner_trace["tool_calls"] and intent is not None:
+        tier_map = {
+            "search": "T0", "read_cart": "T0", "order_status": "T0", "list_options": "T0",
+            "view_menu": "T0", "check_credits": "T0", "vague_query": "T0",
+            "add_to_cart": "T1", "add_more": "T1", "double_qty": "T1",
+            "remove_item": "T1", "remove_one": "T1", "undo": "T1", "vote_menu": "T1",
+            "confirm_order": "T2", "cancel": "T2", "set_address": "T2",
+            "set_drop_point": "T2", "subscribe_plan": "T2",
+        }
+        r_tier = tier_map.get(intent.intent, "T0")
+        planner_trace["tool_calls"] = [
+            {"tool": intent.intent, "tier": r_tier, "decision": "execute"}
+        ]
+        planner_trace["policy_decision"] = "deterministic_rule_path"
+    if state.get("pending_confirmation") and planner_trace["confirmation"] is None:
+        planner_trace["confirmation"] = {
+            "pending": True,
+            "address": state.get("current_address"),
+        }
+    state["turn_trace"] = redact_pii(planner_trace)
 
     return ConversationState(**state)

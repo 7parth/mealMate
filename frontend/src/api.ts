@@ -65,6 +65,9 @@ export function sendChatTurn(
   coords?: { lat: number; lng: number } | null,
   signal?: AbortSignal,
   language?: AppLanguage,
+  alternatives?: string[],
+  altConfidences?: number[],
+  skipAsrCorrection?: boolean,
 ): Promise<ChatResponse> {
   return requestJson<ChatResponse>('/chat', {
     method: 'POST',
@@ -72,12 +75,58 @@ export function sendChatTurn(
     body: JSON.stringify({
       session_id: sessionId,
       message,
+      ...(alternatives && alternatives.length > 0 ? { alternatives } : {}),
+      ...(altConfidences && altConfidences.length > 0 ? { alt_confidences: altConfidences } : {}),
+      ...(skipAsrCorrection ? { skip_asr_correction: true } : {}),
       ...(language ? { language } : {}),
       ...(simulatePlatformDown ? { simulate_platform_down: simulatePlatformDown } : {}),
       // Coordinates are sent in memory for distance ranking only; never stored server-side
       ...(coords ? { lat: coords.lat, lng: coords.lng } : {}),
     }),
   });
+}
+
+export async function transcribeServerAsr(
+  audioBlob: Blob,
+  sessionId?: string | null,
+  language?: AppLanguage,
+): Promise<{ transcript: string; alternatives: string[]; language: string; provider: string }> {
+  const form = new FormData();
+  form.append('file', audioBlob, 'utterance.webm');
+  if (sessionId) form.append('session_id', sessionId);
+  if (language) form.append('language', language);
+  const res = await fetch(`${API_BASE}/asr/transcribe`, {
+    method: 'POST',
+    body: form,
+  });
+  if (!res.ok) {
+    throw new Error(`Server ASR failed (${res.status})`);
+  }
+  return res.json();
+}
+
+export async function logDevAudioSample(params: {
+  audioBlob: Blob | null;
+  alternatives: string[];
+  confidences: number[];
+  correctedText: string;
+  trueTranscript?: string;
+  language: AppLanguage;
+  speakerId?: string;
+  noiseEnv?: string;
+}): Promise<void> {
+  const form = new FormData();
+  if (params.audioBlob) {
+    form.append('file', params.audioBlob, 'utterance.webm');
+  }
+  form.append('alternatives_json', JSON.stringify(params.alternatives));
+  form.append('confidences_json', JSON.stringify(params.confidences));
+  form.append('corrected_text', params.correctedText);
+  form.append('true_transcript', params.trueTranscript ?? '');
+  form.append('language', params.language);
+  form.append('speaker_id', params.speakerId ?? 'anon_1');
+  form.append('noise_env', params.noiseEnv ?? 'quiet');
+  await fetch(`${API_BASE}/asr/log`, { method: 'POST', body: form });
 }
 
 export async function speakWithSarvam(

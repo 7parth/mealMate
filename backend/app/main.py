@@ -2,7 +2,9 @@
 
 import asyncio
 import contextlib
+import logging
 import os
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -12,6 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
+from app.api.asr import router as asr_router
 from app.api.auth import router as auth_router
 from app.api.chat import router as chat_router
 from app.api.dabba import router as dabba_router
@@ -25,6 +28,49 @@ from app.config import settings
 from app.db.identity_repo import identity_repo
 
 _KEEPALIVE_INTERVAL_SECONDS = 240  # 4 minutes to mitigate Neon scale-to-zero cold starts
+_STARTUP_WARMUP_METRICS: dict = {"router_ready": False, "db_ok": False, "cold_ms": None, "warm_ms": None}
+_main_logger = logging.getLogger("mealmate.startup")
+
+
+def _run_startup_warmup() -> dict:
+    """Ping DB/Neon and warm semantic router + catalog caches; record cold vs warm ms."""
+    t0 = time.perf_counter()
+    db_ok = False
+    router_ready = False
+    warm_ms = None
+    try:
+        from sqlalchemy import text
+        from app.db.session import SessionLocal
+        from app.agent.asr_corrector import warm_catalog_caches
+
+        with SessionLocal() as db:
+            db.execute(text("SELECT 1"))
+            db_ok = True
+            warm_catalog_caches(db)
+    except Exception:
+        pass
+
+    try:
+        from app.agent.graph import get_semantic_router
+
+        router = get_semantic_router()
+        router.route("veg biryani under 200")
+        cold_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        t_warm = time.perf_counter()
+        router.route("veg biryani under 200")
+        warm_ms = round((time.perf_counter() - t_warm) * 1000.0, 2)
+        router_ready = True
+    except Exception:
+        cold_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+
+    metrics = {
+        "router_ready": router_ready,
+        "db_ok": db_ok,
+        "cold_ms": cold_ms,
+        "warm_ms": warm_ms,
+    }
+    _main_logger.info("startup_warmup=%s", metrics)
+    return metrics
 
 
 async def _keepalive_loop() -> None:
@@ -40,7 +86,10 @@ async def _keepalive_loop() -> None:
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
+    global _STARTUP_WARMUP_METRICS
     task = None
+    if not os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("RUN_STARTUP_WARMUP") == "1":
+        _STARTUP_WARMUP_METRICS = _run_startup_warmup()
     if not os.environ.get("PYTEST_CURRENT_TEST") and os.environ.get("DISABLE_KEEPALIVE") != "1":
         task = asyncio.create_task(_keepalive_loop())
     try:
@@ -71,7 +120,12 @@ app.add_middleware(
 def _health_payload() -> dict:
     from app.agent.llm import _resolve_llm_provider
 
-    return {"status": "ok", "llm_provider": _resolve_llm_provider()}
+    return {
+        "status": "ok",
+        "llm_provider": _resolve_llm_provider(),
+        "demo_mode": os.getenv("DEMO_MODE", "0") == "1",
+        "startup_warmup": _STARTUP_WARMUP_METRICS,
+    }
 
 
 # Direct routes (used by Vite dev proxy and unit tests)
@@ -84,6 +138,7 @@ app.include_router(swiggy_mcp_router)
 app.include_router(dabba_router)
 app.include_router(menu_router)
 app.include_router(recommender_router)
+app.include_router(asr_router)
 
 
 @app.get("/health")
@@ -124,6 +179,7 @@ api_router.include_router(swiggy_mcp_router)
 api_router.include_router(dabba_router)
 api_router.include_router(menu_router)
 api_router.include_router(recommender_router)
+api_router.include_router(asr_router)
 
 
 @api_router.post("/identity/claim", include_in_schema=True)

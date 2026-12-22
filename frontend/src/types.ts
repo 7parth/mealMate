@@ -41,6 +41,28 @@ export interface CartItem {
   person_name?: string | null;
 }
 
+export interface AsrEdit {
+  from: string;
+  to: string;
+  source: string;
+  score: number;
+}
+
+export interface TurnTrace {
+  trace_id: string;
+  heard_text: string;
+  corrected_text: string;
+  nbest: Array<{ text: string; confidence?: number | null }>;
+  asr_edits: AsrEdit[];
+  path: 'planner' | 'rule_based';
+  routed_intent?: string | null;
+  plan?: { tool: string; args: Record<string, unknown> } | null;
+  tool_calls: Array<{ tool: string; tier: string; decision: string }>;
+  policy_decision?: string | null;
+  confirmation?: Record<string, unknown> | null;
+  fallback_reason?: string | null;
+}
+
 export interface ChatResponse {
   session_id: string;
   response_text: string;
@@ -49,6 +71,10 @@ export interface ChatResponse {
   pending_confirmation: boolean;
   order_placed: boolean;
   order_id: number | null;
+  original_text?: string | null;
+  corrected_text?: string | null;
+  edits?: AsrEdit[];
+  trace?: TurnTrace | null;
   lang?: AppLanguage;
   mode?: MealMateMode;
   dabba_state?: {
@@ -65,6 +91,8 @@ export interface ChatResponse {
 export interface ChatMessage {
   role: 'user' | 'assistant';
   text: string;
+  originalText?: string;
+  edits?: AsrEdit[];
 }
 
 export interface SwiggyMcpAddress {

@@ -5,6 +5,7 @@ import {
   Loader2,
   Mic,
   Minimize2,
+  Settings,
   Sparkles,
   Square,
   X,
@@ -26,7 +27,10 @@ interface MorphingAssistantBubbleProps {
   onStopControl: () => void;
   showActionFlow: boolean;
   onToggleShowActionFlow: () => void;
+  settingsOpen: boolean;
+  onToggleSettings: () => void;
   flowSteps: AgentActionStep[];
+  cornerMessage: string | null;
   onDismissFlow: () => void;
   micIcon: ReactNode;
   micClass: string;
@@ -45,7 +49,10 @@ export default function MorphingAssistantBubble({
   onStopControl,
   showActionFlow,
   onToggleShowActionFlow,
+  settingsOpen,
+  onToggleSettings,
   flowSteps,
+  cornerMessage,
   onDismissFlow,
   micIcon,
   micClass,
@@ -57,7 +64,6 @@ export default function MorphingAssistantBubble({
   const modalRef = useRef<HTMLDivElement | null>(null);
   const lastDockRectRef = useRef<DOMRect | null>(null);
 
-  // Measure dock rect before expanding so WAAPI FLIP animates smoothly corner -> center
   const handleExpandClick = () => {
     if (dockRef.current) {
       lastDockRectRef.current = dockRef.current.getBoundingClientRect();
@@ -90,23 +96,24 @@ export default function MorphingAssistantBubble({
           },
         ],
         {
-          duration: 320,
+          duration: 300,
           easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
         }
       );
     } catch {
-      // Fallback: no-op if animate unsupported
+      // Fallback: no-op
     }
   }, [expanded]);
 
   const anyActiveStep = flowSteps.some((s) => s.status === 'active');
+  const showCornerPopup = flowSteps.length > 0 || Boolean(cornerMessage);
 
   return (
     <>
-      {/* ── Expanded Center Voice/Chat Modal ────────────────────────────────── */}
+      {/* ── Zero-Scroll Centered Voice Orb Stage ─────────────────────────────── */}
       {expanded && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-charcoal/70 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-charcoal/70 backdrop-blur-md"
           role="dialog"
           aria-modal="true"
           aria-label={t.aiBubble.openAssistant}
@@ -116,51 +123,52 @@ export default function MorphingAssistantBubble({
         >
           <div
             ref={modalRef}
-            className="w-full max-w-2xl max-h-[88vh] overflow-y-auto rounded-3xl bg-terracotta text-cream border border-cream/25 shadow-2xl p-4 sm:p-6 flex flex-col gap-4"
+            className="w-full max-w-xl overflow-hidden rounded-3xl bg-gradient-to-b from-chocolate via-terracotta/95 to-chocolate text-cream border border-cream/25 shadow-[0_28px_80px_rgba(20,12,8,0.6)] p-5 sm:p-6 flex flex-col gap-4"
           >
-            {/* Modal Header with Action Flow toggle & Dock button */}
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-cream/15">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-full bg-butter text-charcoal flex items-center justify-center shadow-md">
-                  <Sparkles size={18} />
+            {/* Minimal Header: Title + Flow Toggle + Settings Gear + Dock */}
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-cream/15">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-full bg-butter text-charcoal flex items-center justify-center shadow">
+                  <Sparkles size={16} />
                 </div>
                 <div>
-                  <h2 className="font-serif text-lg sm:text-xl font-bold leading-none">
-                    Mealmate AI
-                  </h2>
-                  <p className="text-[11px] font-sans text-cream/75 mt-0.5">
-                    {voiceState === 'listening'
-                      ? t.listening
-                      : voiceState === 'thinking'
-                      ? t.thinking
-                      : voiceState === 'speaking'
-                      ? t.speakingTapToInterrupt
-                      : showActionFlow
-                      ? t.aiBubble.flowOnHint
-                      : t.aiBubble.flowOffHint}
+                  <h2 className="font-serif text-lg font-bold leading-none">Mealmate AI</h2>
+                  <p className="text-[10px] font-sans text-cream/70 mt-0.5">
+                    {showActionFlow ? t.aiBubble.flowOnHint : t.aiBubble.flowOffHint}
                   </p>
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
-                {/* Settings Toggle: Show Action Flow (ON) vs Direct Add (OFF) */}
+              <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   role="switch"
                   aria-checked={showActionFlow}
                   onClick={onToggleShowActionFlow}
-                  title={showActionFlow ? t.aiBubble.flowOnHint : t.aiBubble.flowOffHint}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-sans font-semibold border transition-colors ${
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-sans font-semibold border transition-colors ${
                     showActionFlow
                       ? 'bg-butter text-charcoal border-butter'
                       : 'bg-cream/10 text-cream border-cream/30 hover:bg-cream/20'
                   }`}
                 >
-                  {showActionFlow ? <Eye size={13} /> : <Zap size={13} />}
-                  <span>
-                    {t.aiBubble.flowToggleLabel}:{' '}
+                  {showActionFlow ? <Eye size={12} /> : <Zap size={12} />}
+                  <span className="hidden sm:inline">
                     {showActionFlow ? t.aiBubble.flowOn : t.aiBubble.flowOff}
                   </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onToggleSettings}
+                  aria-label="Assistant settings"
+                  aria-pressed={settingsOpen}
+                  className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
+                    settingsOpen
+                      ? 'bg-cream text-terracotta'
+                      : 'bg-cream/15 hover:bg-cream/25 text-cream'
+                  }`}
+                >
+                  <Settings size={14} />
                 </button>
 
                 <button
@@ -168,7 +176,7 @@ export default function MorphingAssistantBubble({
                   onClick={onDock}
                   aria-label={t.aiBubble.dockCorner}
                   title={t.aiBubble.dockCorner}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-cream/15 hover:bg-cream/25 text-xs font-sans text-cream transition-colors"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-cream/15 hover:bg-cream/25 text-xs font-sans text-cream transition-colors"
                 >
                   <Minimize2 size={13} />
                   <span className="hidden sm:inline">{t.aiBubble.dockCorner}</span>
@@ -181,27 +189,28 @@ export default function MorphingAssistantBubble({
         </div>
       )}
 
-      {/* ── Corner Docked AI Assistant + Live Action Flow Pill ──────────────── */}
+      {/* ── Corner Docked AI Assistant + Auto-Pop Action Card ─────────────────── */}
       {!expanded && (
         <div
           ref={dockRef}
           className="fixed bottom-16 md:bottom-6 right-4 sm:right-6 z-40 flex flex-col items-end gap-2.5 max-w-[calc(100vw-2rem)]"
         >
-          {/* Live Action Flow Stepper Pill */}
-          {flowSteps.length > 0 && (
+          {showCornerPopup && (
             <div
               role="status"
               aria-live="polite"
-              className="bg-charcoal/95 text-cream border border-butter/60 rounded-2xl px-3.5 py-2.5 shadow-2xl backdrop-blur-md flex flex-col gap-1.5 min-w-[240px] max-w-xs"
+              className="bg-charcoal/95 text-cream border border-butter/60 rounded-2xl px-4 py-3 shadow-2xl backdrop-blur-md flex flex-col gap-2 min-w-[260px] max-w-xs"
             >
               <div className="flex items-center justify-between gap-2 text-[10px] font-sans uppercase tracking-wider text-butter font-semibold">
                 <span className="inline-flex items-center gap-1.5">
-                  {anyActiveStep ? (
+                  {anyActiveStep || voiceState === 'thinking' ? (
                     <Loader2 size={11} className="animate-spin" />
                   ) : (
                     <CheckCircle2 size={11} className="text-lettuce" />
                   )}
-                  {anyActiveStep ? t.aiBubble.flowOn : t.aiBubble.dockedDone}
+                  {anyActiveStep || voiceState === 'thinking'
+                    ? 'AI working on menu...'
+                    : t.aiBubble.dockedDone}
                 </span>
                 <div className="flex items-center gap-1.5">
                   <button
@@ -214,7 +223,7 @@ export default function MorphingAssistantBubble({
                   <button
                     type="button"
                     onClick={onDismissFlow}
-                    aria-label="Dismiss flow"
+                    aria-label="Dismiss"
                     className="text-cream/60 hover:text-cream"
                   >
                     <X size={12} />
@@ -222,43 +231,52 @@ export default function MorphingAssistantBubble({
                 </div>
               </div>
 
-              <div className="flex flex-col gap-1">
-                {flowSteps.map((step) => (
-                  <div
-                    key={step.id}
-                    className={`flex items-center gap-2 text-xs font-sans ${
-                      step.status === 'active'
-                        ? 'text-butter font-semibold'
-                        : step.status === 'done'
-                        ? 'text-cream/85'
-                        : 'text-cream/45'
-                    }`}
-                  >
-                    <span
-                      className={`w-2 h-2 rounded-full flex-shrink-0 ${
+              {flowSteps.length > 0 && (
+                <div className="flex flex-col gap-1">
+                  {flowSteps.map((step) => (
+                    <div
+                      key={step.id}
+                      className={`flex items-center gap-2 text-xs font-sans ${
                         step.status === 'active'
-                          ? 'bg-butter animate-pulse'
+                          ? 'text-butter font-semibold'
                           : step.status === 'done'
-                          ? 'bg-lettuce'
-                          : 'bg-cream/30'
+                          ? 'text-cream/85'
+                          : 'text-cream/45'
                       }`}
-                    />
-                    <span className="truncate">{step.label}</span>
-                  </div>
-                ))}
-              </div>
+                    >
+                      <span
+                        className={`w-2 h-2 rounded-full flex-shrink-0 ${
+                          step.status === 'active'
+                            ? 'bg-butter animate-pulse'
+                            : step.status === 'done'
+                            ? 'bg-lettuce'
+                            : 'bg-cream/30'
+                        }`}
+                      />
+                      <span className="truncate">{step.label}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {cornerMessage && (
+                <p className="text-xs font-sans text-cream/90 leading-relaxed line-clamp-3 border-t border-cream/10 pt-1.5">
+                  {cornerMessage}
+                </p>
+              )}
             </div>
           )}
 
           {/* Compact Corner Floating Bubble Controls */}
           <div className="flex items-center gap-2 bg-charcoal/95 border border-butter/60 rounded-full p-1.5 shadow-2xl backdrop-blur-md">
-            {/* Quick Voice Button directly from corner */}
             <button
               type="button"
               onClick={voiceState !== 'idle' ? onStopControl : onMicPress}
               aria-label={voiceState !== 'idle' ? t.stop : micLabel}
               className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors ${
-                voiceState === 'idle' ? 'bg-cream/15 text-cream hover:bg-butter hover:text-charcoal' : micClass
+                voiceState === 'idle'
+                  ? 'bg-cream/15 text-cream hover:bg-butter hover:text-charcoal'
+                  : micClass
               }`}
             >
               {voiceState === 'speaking' || voiceState === 'thinking' ? (

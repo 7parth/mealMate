@@ -5,6 +5,9 @@ Checkout remains simulated — `place_food_order` is never called.
 
 from __future__ import annotations
 
+import json
+import os
+from pathlib import Path
 from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException, Query
@@ -23,6 +26,15 @@ from app.mcp.swiggy_client import SwiggyAuthRequiredError, SwiggyToolError
 
 router = APIRouter(prefix="/swiggy-mcp", tags=["swiggy-mcp"])
 _mcp_address_sessions: dict[str, McpAddressSessionState] = {}
+_REPLAY_FIXTURE_PATH = Path(__file__).resolve().parents[1] / "mcp" / "fixtures" / "demo_mcp_replay.json"
+
+
+def _is_demo_replay() -> bool:
+    return os.getenv("DEMO_MODE", "0") == "1"
+
+
+def _load_replay_fixture() -> dict[str, Any]:
+    return json.loads(_REPLAY_FIXTURE_PATH.read_text(encoding="utf-8"))
 
 
 class SearchMenuRequest(BaseModel):
@@ -54,8 +66,10 @@ class MatchAddressRequest(BaseModel):
 
 
 @router.get("/status")
-def mcp_status() -> dict[str, bool]:
-    return {"connected": swiggy_client.is_connected()}
+def mcp_status() -> dict[str, Any]:
+    if _is_demo_replay():
+        return {"connected": True, "replay": True}
+    return {"connected": swiggy_client.is_connected(), "replay": False}
 
 
 @router.get("/auth/start")
@@ -108,6 +122,13 @@ def auth_logout() -> dict[str, bool]:
 
 @router.get("/addresses")
 async def list_addresses(page: int = 1, session_id: str = "default") -> dict[str, Any]:
+    if _is_demo_replay():
+        fx = _load_replay_fixture()
+        return {
+            "addresses": fx["addresses"],
+            "resolution": {"defaultAddressId": fx["addresses"][0]["id"]},
+            "replay": True,
+        }
     try:
         res = await swiggy_client.get_addresses(page=page)
         st = _mcp_address_sessions.setdefault(session_id, McpAddressSessionState())
@@ -166,6 +187,14 @@ async def match_live_address(body: MatchAddressRequest) -> dict[str, Any]:
 
 @router.post("/search")
 async def search_live_menu(body: SearchMenuRequest) -> dict[str, Any]:
+    if _is_demo_replay():
+        fx = _load_replay_fixture()
+        q = (body.query or "").strip().lower()
+        items = [
+            it for it in fx["menu_items"]
+            if not q or q in it["name"].lower() or q in it["restaurant_name"].lower()
+        ]
+        return {"items": items or fx["menu_items"], "replay": True}
     try:
         return await swiggy_client.search_menu(
             query=body.query,
