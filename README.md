@@ -8,7 +8,7 @@ A voice-first food ordering and Campus Dabba meal-subscription assistant for Ind
 
 ## Quick Start (One-Command Keyless Boot)
 
-Run with Docker Compose (no `.env` or API keys required):
+Run with Docker Compose (no `.env` or API keys required — starts both the `app` FastAPI+SPA container on port 3000 and the `db` `pgvector/pgvector:pg16` Postgres service):
 
 ```bash
 docker compose up --build
@@ -43,7 +43,7 @@ Create a `.env` file (see `.env.example`, never commit `.env`) to enable optiona
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `DATABASE_URL` | local SQLite | Neon Postgres (`pgvector`) URL for semantic router, Dabba, auth, and recommender |
+| `DATABASE_URL` | `postgresql://mealmate:mealmate@db:5432/mealmate` (in Compose) / local SQLite | Postgres (`pgvector/pgvector:pg16` in `docker-compose.yml` or Neon) URL for semantic router, Dabba, auth, and recommender |
 | `LLM_PROVIDER` | `none` | Optional `groq` or `sarvam` provider |
 | `GROQ_API_KEY` | unset | Optional Groq Whisper STT / LLM slot & planner provider |
 | `GEMINI_API_KEY` | unset | Optional Gemini Flash planner / ASR selector (`google.genai`) |
