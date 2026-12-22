@@ -202,6 +202,15 @@ export default function AssistantPage() {
   const ttsStartedAtRef = useRef<number>(0);
   const ttsEndedAtRef = useRef<number>(0);
   const startRecognitionRef = useRef<() => void>(() => {});
+  const submitMessageRef = useRef<
+    (
+      text: string,
+      source: 'agent' | 'manual',
+      alternatives?: string[],
+      altConfidences?: number[],
+      skipAsrCorrection?: boolean
+    ) => Promise<void>
+  >(async () => {});
   const voicesRef = useRef<SpeechSynthesisVoice[]>([]);
   const alwaysOnMicRef = useRef<boolean>(false);
   const mediaStreamRef = useRef<MediaStream | null>(null);
@@ -288,14 +297,26 @@ export default function AssistantPage() {
     }
   }, [searchParams]);
 
-  // Escape closes tour; scroll active target into view
+  // Escape closes tour; auto-open the relevant assistant/settings pane for each step
   useEffect(() => {
     if (tourStep === null) return;
     const step = t.tourSteps[tourStep];
     if (step) {
-      document
-        .querySelector(`[data-tour="${step.target}"]`)
-        ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (step.target === 'language' || step.target === 'ai-dock') {
+        setAssistantExpanded(false);
+        setAssistantSettingsOpen(false);
+      } else if (step.target === 'mic' || step.target === 'ai-settings') {
+        setAssistantExpanded(true);
+        setAssistantSettingsOpen(false);
+      } else if (step.target === 'location' || step.target === 'datasource') {
+        setAssistantExpanded(true);
+        setAssistantSettingsOpen(true);
+      }
+      window.setTimeout(() => {
+        document
+          .querySelector(`[data-tour="${step.target}"]`)
+          ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 60);
     }
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') closeTour();
@@ -306,6 +327,8 @@ export default function AssistantPage() {
 
   function closeTour() {
     setTourStep(null);
+    setAssistantExpanded(false);
+    setAssistantSettingsOpen(false);
     if (searchParams.has('tour')) {
       searchParams.delete('tour');
       setSearchParams(searchParams, { replace: true });
@@ -924,7 +947,7 @@ export default function AssistantPage() {
       listingId?: number
     ) => {
       await flushAndStopActionFlow();
-      let sid = sessionId;
+      let sid = usePrefsStore.getState().sessionId ?? sessionId;
       if (!sid) {
         const s = await createSession(language);
         sid = s.session_id;
@@ -1337,7 +1360,7 @@ export default function AssistantPage() {
         const asrController = new AbortController();
         const timeoutId = window.setTimeout(() => asrController.abort(), 8000);
         try {
-          const srv = await transcribeServerAsr(audioBlob, sessionId, language, {
+          const srv = await transcribeServerAsr(audioBlob, usePrefsStore.getState().sessionId ?? sessionId, language, {
             provider: useLocalWhisper ? 'local_whisper' : undefined,
             signal: asrController.signal,
           });
@@ -1366,7 +1389,7 @@ export default function AssistantPage() {
         topConf: confidences?.[0] ?? null,
         alts: finalAlts?.length ?? 0,
       });
-      void submitMessage(cleaned, 'agent', finalAlts, confidences);
+      void submitMessageRef.current(cleaned, 'agent', finalAlts, confidences);
       if (voiceStateRef.current !== 'speaking') {
         scheduleRestart(250);
       }
@@ -1493,7 +1516,7 @@ export default function AssistantPage() {
 
   async function loadMcpAddresses() {
     try {
-      const res = await getSwiggyMcpAddresses(sessionId ?? 'default');
+      const res = await getSwiggyMcpAddresses(usePrefsStore.getState().sessionId ?? sessionId ?? 'default');
       const list = res.addresses ?? [];
       setMcpAddresses(list);
       const persistedAddr = usePrefsStore.getState().selectedAddressId;
@@ -1519,7 +1542,7 @@ export default function AssistantPage() {
   async function handleSelectMcpAddress(addrId: string) {
     setErrorMsg(null);
     try {
-      await selectSwiggyMcpAddress(addrId, sessionId ?? 'default');
+      await selectSwiggyMcpAddress(addrId, usePrefsStore.getState().sessionId ?? sessionId ?? 'default');
       setSelectedAddressId(addrId);
       setMcpAddressConfirmed(false);
       setShowMcpAddressPicker(false);
@@ -1751,7 +1774,7 @@ export default function AssistantPage() {
         // 0b. Match account address switching ("change address", "office", "दुसरा पत्ता")
         const addrMatch = await matchSwiggyMcpAddress({
           query: trimmed,
-          sessionId: sessionId ?? 'default',
+          sessionId: usePrefsStore.getState().sessionId ?? sessionId ?? 'default',
           lang: replyLang,
           lastQuery: lastLiveQuery || undefined,
           previousCart: liveCart,
@@ -1775,6 +1798,25 @@ export default function AssistantPage() {
           }
           const reply = addrMatch.response_text ?? 'Updated Swiggy address.';
           setMessages((prev) => [...prev, { role: 'assistant', text: reply }]);
+          setLatestTrace({
+            trace_id: `mcp-${Date.now().toString(36)}`,
+            heard_text: trimmed,
+            corrected_text: trimmed,
+            nbest: [{ text: trimmed, confidence: null }],
+            asr_edits: [],
+            path: 'rule_based',
+            routed_intent: 'set_address',
+            plan: { tool: 'set_address', args: { address_id: addrMatch.selected_address?.id } },
+            tool_calls: [{ tool: 'set_address', tier: 'T2', decision: 'execute' }],
+            policy_decision: 'live_mcp_address_match',
+            confirmation: null,
+            fallback_reason: null,
+          });
+          if (flowEnabled) {
+            void runChoreography([
+              { id: 'mcp-addr', label: 'Updating Swiggy MCP address', dwellMs: 220 },
+            ]);
+          }
           spoke = true;
           void speakReply(reply, undefined, replyLang);
           return;
@@ -1806,6 +1848,25 @@ export default function AssistantPage() {
             : ` Delivering to ${addrLabel}. Say yes to confirm.`;
           const readback = `Simulated demo checkout (no real order or payment takes place). ${restName}: ${itemsSummary}. Final amount: ₹${toPay}.${addrPart}`;
           setMessages((prev) => [...prev, { role: 'assistant', text: readback }]);
+          setLatestTrace({
+            trace_id: `mcp-${Date.now().toString(36)}`,
+            heard_text: trimmed,
+            corrected_text: trimmed,
+            nbest: [{ text: trimmed, confidence: null }],
+            asr_edits: [],
+            path: 'rule_based',
+            routed_intent: 'confirm_order',
+            plan: { tool: 'place_order', args: { confirm: false } },
+            tool_calls: [{ tool: 'place_order', tier: 'T2', decision: 'require_confirmation' }],
+            policy_decision: 't2_demo_checkout_readback',
+            confirmation: { restaurant: restName, items: itemsSummary, total: toPay },
+            fallback_reason: null,
+          });
+          if (flowEnabled) {
+            setAssistantExpanded(false);
+            setFlowSteps([{ id: 'mcp-confirm', label: 'Awaiting T2 demo confirmation', status: 'done' }]);
+            setCornerMessage(readback);
+          }
           spoke = true;
           void speakReply(readback, undefined, replyLang);
           return;
@@ -1851,6 +1912,34 @@ export default function AssistantPage() {
             spoke = true;
             return;
           }
+        }
+
+        // 3b. Check "lowest price" / "cheapest" selection from current live results
+        if (
+          liveResults.length > 0 &&
+          /\b(lowest|cheapest|least\s+price|sabse\s+sasta)\b/i.test(lower)
+        ) {
+          const priced = liveResults.filter((r) => typeof r.price === 'number' && r.price > 0);
+          const cheapest =
+            (priced.length > 0
+              ? [...priced].sort((a, b) => (a.price ?? 999999) - (b.price ?? 999999))[0]
+              : liveResults[0]);
+          if (cheapest) {
+            await handleAddLiveItem(cheapest, 1, false, replyLang);
+            spoke = true;
+            return;
+          }
+        }
+
+        // 3c. Check "add it" / "to the cart" (including ASR "to the card")
+        if (
+          liveResults.length > 0 &&
+          /\b(add\s+(?:it|this|that)|(?:in|to|into)\s+(?:the\s+|my\s+)?(?:cart|card))\b/i.test(lower) &&
+          !extractLiveDishQuery(trimmed).query
+        ) {
+          await handleAddLiveItem(liveResults[0], 1, false, replyLang);
+          spoke = true;
+          return;
         }
 
         // 4. Match by restaurant or dish name from already-shown liveResults
@@ -1932,6 +2021,27 @@ export default function AssistantPage() {
         }
 
         setLiveResults(within);
+        setLatestTrace({
+          trace_id: `mcp-${Date.now().toString(36)}`,
+          heard_text: trimmed,
+          corrected_text: queryToSearch,
+          nbest: [{ text: trimmed, confidence: null }],
+          asr_edits: [],
+          path: 'rule_based',
+          routed_intent: 'search',
+          plan: { tool: 'search_menu', args: { query: queryToSearch, budget } },
+          tool_calls: [{ tool: 'search_menu', tier: 'T0', decision: 'execute' }],
+          policy_decision: 'live_mcp_search',
+          confirmation: null,
+          fallback_reason: null,
+        });
+        if (flowEnabled && within.length > 0) {
+          setAssistantExpanded(false);
+          void runChoreography([
+            { id: 'mcp-understand', label: `Swiggy MCP: "${queryToSearch}"`, dwellMs: 180 },
+            { id: 'mcp-done', label: `Found ${within.length} live option${within.length === 1 ? '' : 's'}`, dwellMs: 220 },
+          ]);
+        }
 
         if (within.length === 0) {
           const reply =
@@ -1978,7 +2088,7 @@ export default function AssistantPage() {
         return;
       }
 
-      let sid = sessionId;
+      let sid = usePrefsStore.getState().sessionId ?? sessionId;
       if (!sid) {
         const s = await createSession(language);
         sid = s.session_id;
@@ -2071,8 +2181,14 @@ export default function AssistantPage() {
         }
       }
       const prevCartSnapshot = useCartStore.getState().cart;
+      const prevResultsSnapshot = useCartStore.getState().results;
       const nextCart = res.cart ?? [];
       const nextResults = res.search_results ?? [];
+      const prevResultsSig = prevResultsSnapshot.map((r) => `${r.listing_id}:${r.dish}:${r.restaurant}`).join('|');
+      const nextResultsSig = nextResults.map((r) => `${r.listing_id}:${r.dish}:${r.restaurant}`).join('|');
+      const resultsChanged = prevResultsSig !== nextResultsSig;
+      const turnTool = res.trace?.plan?.tool ?? '';
+      const turnIntent = res.trace?.routed_intent ?? '';
       const snapAddr = res.state_snapshot?.current_address;
       if (typeof snapAddr === 'string' && snapAddr.trim()) {
         setConfirmedAddress(snapAddr);
@@ -2094,6 +2210,17 @@ export default function AssistantPage() {
         const prevItem = prevCartSnapshot.find((p) => p.listing_id === nextItem.listing_id);
         return !prevItem || nextItem.quantity > prevItem.quantity;
       });
+      const isAddTurn =
+        Boolean(addedOrUpdated) &&
+        !pq &&
+        !res.order_placed &&
+        (!turnIntent || ['add_to_cart', 'select_result', 'add_more', 'double_qty'].includes(turnIntent) || ['add_item', 'update_quantity'].includes(turnTool));
+      const isSearchTurn =
+        nextResults.length > 0 &&
+        !pq &&
+        !res.pending_confirmation &&
+        !res.order_placed &&
+        (resultsChanged || ['search', 'vague_query'].includes(turnIntent) || turnTool === 'search_menu');
       const snapPreferVeg = res.state_snapshot?.prefer_veg;
       const snapBudgetPaise = res.state_snapshot?.budget_paise;
       const snapDish = res.state_snapshot?.current_dish;
@@ -2103,6 +2230,8 @@ export default function AssistantPage() {
         setCartState(nextCart, nextResults, Boolean(res.pending_confirmation));
         if (res.pending_confirmation && nextCart.length > 0) {
           setCheckoutModalOpen(true);
+        } else if (!res.pending_confirmation) {
+          setCheckoutModalOpen(false);
         }
         if (res.order_placed && res.order_id) {
           setOrderId(res.order_id);
@@ -2140,7 +2269,7 @@ export default function AssistantPage() {
           spoke = true;
           void speakReply(res.response_text, undefined, res.lang);
         }
-      } else if (isFoodMode && addedOrUpdated && !res.order_placed) {
+      } else if (isFoodMode && isAddTurn && addedOrUpdated) {
         setAssistantExpanded(false);
         setCartConflict(null);
         void runChoreography([
@@ -2167,7 +2296,7 @@ export default function AssistantPage() {
         ]);
         spoke = true;
         void speakReply(res.response_text, undefined, res.lang);
-      } else if (isFoodMode && nextResults.length > 0 && !res.pending_confirmation && !res.order_placed) {
+      } else if (isFoodMode && isSearchTurn) {
         setAssistantExpanded(false);
         const topResult = nextResults[0];
         const matchedCatalog = catalogItems.find(
@@ -2210,7 +2339,13 @@ export default function AssistantPage() {
         ]);
         spoke = true;
         void speakReply(res.response_text, undefined, res.lang);
-      } else if (isFoodMode && res.pending_confirmation && nextCart.length > 0) {
+      } else if (
+        isFoodMode &&
+        res.pending_confirmation &&
+        nextCart.length > 0 &&
+        turnIntent !== 'set_address' &&
+        turnTool !== 'set_address'
+      ) {
         setAssistantExpanded(false);
         void runChoreography([
           { id: 'prep', label: 'Checking cart summary', dwellMs: 180 },
@@ -2282,13 +2417,15 @@ export default function AssistantPage() {
       }
     }
   }
+  submitMessageRef.current = submitMessage;
 
   async function handleToggleDownPlatform(platform: 'swiggy') {
     const next = downPlatform === platform ? null : platform;
     setDownPlatform(next);
-    if (next && sessionId) {
+    const liveSid = usePrefsStore.getState().sessionId ?? sessionId;
+    if (next && liveSid) {
       try {
-        const res = await sendChatTurn(sessionId, '_noop_', next, userCoords);
+        const res = await sendChatTurn(liveSid, '_noop_', next, userCoords);
         setResults(res.search_results ?? []);
       } catch {
         // Ignore if session not ready
@@ -3572,27 +3709,61 @@ export default function AssistantPage() {
                   ))}
                 </div>
               ) : (
-                <div className="bg-chocolate/30 border border-cream/15 rounded-2xl p-8 text-center">
-                  <p className="text-xs font-sans uppercase tracking-widest text-cream/60 mb-2">
-                    LIVE SWIGGY MCP (SEARCH &amp; CART)
-                  </p>
-                  <p className="text-sm font-sans text-cream/80">
-                    Connect your Swiggy account via OAuth, pick a saved address, and search
-                    for a dish or say &ldquo;add veg biryani in my cart&rdquo;. Checkout
-                    remains simulated.
-                  </p>
+                <div className="bg-chocolate/30 border border-cream/15 rounded-2xl p-8 text-center flex flex-col items-center gap-4">
+                  <div>
+                    <p className="text-xs font-sans uppercase tracking-widest text-cream/60 mb-2">
+                      LIVE SWIGGY MCP (SEARCH &amp; CART)
+                    </p>
+                    <p className="text-sm font-sans text-cream/80 max-w-xl mx-auto">
+                      {mcpConnected && selectedAddressId
+                        ? 'Live Swiggy MCP returns items by search query (no unfiltered catalog endpoint). Tap a quick search below or speak a dish.'
+                        : 'Connect your Swiggy account via OAuth, pick a saved address, and search for a dish or say “add veg biryani in my cart”. Checkout remains simulated.'}
+                    </p>
+                  </div>
+                  {mcpConnected && selectedAddressId && (
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      {['Biryani', 'Chicken Biryani', 'Masala Dosa', 'Paneer', 'Burger', 'Pizza', 'Thali'].map(
+                        (chip) => (
+                          <button
+                            key={chip}
+                            type="button"
+                            onClick={() => void submitMessageRef.current(chip, 'agent')}
+                            className="px-4 py-2 rounded-full bg-butter text-charcoal text-xs font-sans font-semibold hover:opacity-90 transition-opacity"
+                          >
+                            {chip}
+                          </button>
+                        )
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </>
           ) : results.length > 0 ? (
             <div className="flex flex-col gap-3">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <p className="text-xs font-sans uppercase tracking-[0.2em] text-cream/75">
                   {t.swiggyOptionsTitle}
                 </p>
-                <span className="text-[10px] font-sans uppercase tracking-wider bg-cream/15 px-2.5 py-1 rounded-full">
-                  {results.length} {t.foundSuffix}
-                </span>
+                <div className="flex items-center gap-2">
+                  {cart.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        document
+                          .getElementById('mealmate-cart-section')
+                          ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                      }
+                      className="text-[10px] font-sans font-semibold uppercase tracking-wider bg-butter text-charcoal px-2.5 py-1 rounded-full hover:opacity-90 transition-opacity"
+                    >
+                      Cart ({cart.reduce((s, c) => s + c.quantity, 0)}) · ₹
+                      {cart.reduce((s, c) => s + c.grand_total_rupees, 0).toFixed(0)} ↓
+                    </button>
+                  )}
+                  <span className="text-[10px] font-sans uppercase tracking-wider bg-cream/15 px-2.5 py-1 rounded-full">
+                    {results.length} {t.foundSuffix}
+                  </span>
+                </div>
               </div>
 
               {results.slice(0, 3).map((item, idx) => {
@@ -3704,7 +3875,7 @@ export default function AssistantPage() {
 
           {/* Cart + Always-visible PLACE DEMO ORDER */}
           {mode !== 'dabba' && !liveMcpMode && (
-            <div className="bg-cream text-charcoal rounded-2xl p-5 shadow-lg">
+            <div id="mealmate-cart-section" className="bg-cream text-charcoal rounded-2xl p-5 shadow-lg scroll-mt-4">
               <div className="flex items-center justify-between mb-3">
                 <div>
                   <p className="text-xs font-sans font-semibold uppercase tracking-widest text-terracotta">
@@ -3734,48 +3905,117 @@ export default function AssistantPage() {
                 )}
               </div>
 
-              {cart.length > 0 ? (
-                <div className="flex flex-col gap-2">
-                  {cart.map((c, i) => (
-                    <div
-                      key={`${c.listing_id}-${i}`}
-                      className="flex items-center justify-between gap-2 text-sm font-sans py-1.5 border-b border-charcoal/10 last:border-none"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <p className="font-semibold truncate">
-                          {c.quantity}× {c.dish_name}
-                        </p>
-                        <p className="text-xs text-charcoal/65 truncate">
-                          {c.restaurant_name} · {c.platform}
+              {cart.length > 0 ? (() => {
+                const groups = cart.reduce<
+                  Array<{
+                    restaurant: string;
+                    items: typeof cart;
+                    total: number;
+                    count: number;
+                  }>
+                >((acc, item) => {
+                  let g = acc.find((x) => x.restaurant === item.restaurant_name);
+                  if (!g) {
+                    g = { restaurant: item.restaurant_name, items: [], total: 0, count: 0 };
+                    acc.push(g);
+                  }
+                  g.items.push(item);
+                  g.total += item.grand_total_rupees;
+                  g.count += item.quantity;
+                  return acc;
+                }, []);
+                const isMultiRestaurant = groups.length > 1;
+
+                return (
+                  <div className="flex flex-col gap-3">
+                    {isMultiRestaurant && (
+                      <div className="flex flex-col gap-2">
+                        <div className="flex items-center gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                          {groups.map((g) => (
+                            <div
+                              key={g.restaurant}
+                              className="flex-shrink-0 inline-flex items-center gap-2 px-3 py-1.5 rounded-full border border-terracotta/45 bg-ivory text-charcoal text-[11px] font-sans"
+                            >
+                              <div className="leading-tight">
+                                <p className="font-semibold max-w-[110px] truncate">{g.restaurant}</p>
+                                <p className="text-[10px] text-charcoal/65 tabular-nums">
+                                  {g.count} {g.count === 1 ? 'item' : 'items'} · ₹{g.total.toFixed(0)}
+                                </p>
+                              </div>
+                              <span className="w-4 h-4 rounded-full bg-terracotta text-cream text-[10px] font-bold flex items-center justify-center">
+                                ✓
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                        <p className="text-[11px] font-sans text-terracotta font-medium">
+                          Enjoy your food choices · Orders will be separately delivered
                         </p>
                       </div>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          aria-label={`Decrease ${c.dish_name} quantity`}
-                          onClick={() => void handleMenuCartAction('dec', c.listing_id)}
-                          className="w-8 h-8 rounded-full border border-charcoal/25 text-charcoal font-bold flex items-center justify-center hover:bg-charcoal/10"
-                        >
-                          −
-                        </button>
-                        <span className="w-5 text-center text-xs font-semibold">{c.quantity}</span>
-                        <button
-                          type="button"
-                          aria-label={`Increase ${c.dish_name} quantity`}
-                          disabled={c.quantity >= 10}
-                          onClick={() => void handleMenuCartAction('inc', c.listing_id)}
-                          className="w-8 h-8 rounded-full border border-charcoal/25 text-charcoal font-bold flex items-center justify-center hover:bg-charcoal/10 disabled:opacity-40"
-                        >
-                          +
-                        </button>
+                    )}
+
+                    {groups.map((g) => (
+                      <div
+                        key={g.restaurant}
+                        className={
+                          isMultiRestaurant
+                            ? 'rounded-xl border border-charcoal/12 bg-ivory/80 p-3 flex flex-col gap-1.5'
+                            : 'flex flex-col gap-2'
+                        }
+                      >
+                        {isMultiRestaurant && (
+                          <div className="flex items-center justify-between border-b border-charcoal/10 pb-1.5 mb-0.5">
+                            <p className="text-xs font-sans font-bold text-charcoal truncate">
+                              {g.restaurant}
+                            </p>
+                            <span className="text-[10px] font-sans text-charcoal/60 flex-shrink-0">
+                              Separate delivery
+                            </span>
+                          </div>
+                        )}
+                        {g.items.map((c, i) => (
+                          <div
+                            key={`${c.listing_id}-${i}`}
+                            className="flex items-center justify-between gap-2 text-sm font-sans py-1.5 border-b border-charcoal/10 last:border-none"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <p className="font-semibold truncate">
+                                {c.quantity}× {c.dish_name}
+                              </p>
+                              <p className="text-xs text-charcoal/65 truncate">
+                                {isMultiRestaurant ? c.platform : `${c.restaurant_name} · ${c.platform}`}
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                aria-label={`Decrease ${c.dish_name} quantity`}
+                                onClick={() => void handleMenuCartAction('dec', c.listing_id)}
+                                className="w-8 h-8 rounded-full border border-charcoal/25 text-charcoal font-bold flex items-center justify-center hover:bg-charcoal/10"
+                              >
+                                −
+                              </button>
+                              <span className="w-5 text-center text-xs font-semibold">{c.quantity}</span>
+                              <button
+                                type="button"
+                                aria-label={`Increase ${c.dish_name} quantity`}
+                                disabled={c.quantity >= 10}
+                                onClick={() => void handleMenuCartAction('inc', c.listing_id)}
+                                className="w-8 h-8 rounded-full border border-charcoal/25 text-charcoal font-bold flex items-center justify-center hover:bg-charcoal/10 disabled:opacity-40"
+                              >
+                                +
+                              </button>
+                            </div>
+                            <span className="font-sans font-semibold tabular-nums text-base ml-1">
+                              ₹{c.grand_total_rupees}
+                            </span>
+                          </div>
+                        ))}
                       </div>
-                      <span className="font-sans font-semibold tabular-nums text-base ml-1">
-                        ₹{c.grand_total_rupees}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              ) : (
+                    ))}
+                  </div>
+                );
+              })() : (
                 <p className="text-xs font-sans text-charcoal/60 py-2">
                   {t.addHint}
                 </p>
@@ -3842,7 +4082,12 @@ export default function AssistantPage() {
               {t.simulatedDemoCheckout}
             </p>
             <h2 className="font-sans text-xl font-semibold tracking-tight mb-3">
-              {cart[0]?.restaurant_name}
+              {(() => {
+                const uniqueRests = Array.from(new Set(cart.map((c) => c.restaurant_name)));
+                return uniqueRests.length > 1
+                  ? `${uniqueRests[0]} + ${uniqueRests.length - 1} more`
+                  : uniqueRests[0];
+              })()}
             </h2>
             <div className="flex flex-col gap-1.5 border-y border-charcoal/15 py-3 mb-3 text-sm font-sans">
               {cart.map((c, i) => (
@@ -3953,12 +4198,7 @@ export default function AssistantPage() {
       <SpotlightTour
         steps={t.tourSteps}
         currentStep={tourStep}
-        onStepChange={(step) => {
-          setTourStep(step);
-          if (step === 0 || step === 2 || step === 3) {
-            setAssistantExpanded(true);
-          }
-        }}
+        onStepChange={(step) => setTourStep(step)}
         onClose={closeTour}
       />
 
