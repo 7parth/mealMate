@@ -310,23 +310,33 @@ export const UI_STRINGS: Record<AppLanguage, UIStrings> = {
     tourSteps: [
       {
         target: 'language',
-        title: '1. Speak or type in 3 languages',
+        title: '1. Choose your language',
         body: 'Switch between English, हिन्दी, or मराठी — or speak naturally in Hinglish/Marathlish and MealMate auto-detects it.',
       },
       {
+        target: 'ai-dock',
+        title: '2. Open the AI Assistant',
+        body: 'Tap the corner Ask AI button anytime while browsing to open the voice & chat assistant. Clicking Next opens it for you.',
+      },
+      {
         target: 'mic',
-        title: '2. Hands-free voice & barge-in',
-        body: 'Tap the mic once to keep it open. Speak naturally (auto-sends after a pause), or speak anytime while MealMate talks to interrupt.',
+        title: '3. Hands-free voice orb',
+        body: 'Tap the mic once to keep it open. Speak naturally (auto-sends after a pause), or tap the mic/Stop to interrupt anytime.',
+      },
+      {
+        target: 'ai-settings',
+        title: '4. Assistant Settings',
+        body: 'Tap the gear icon inside the assistant to change your address, speech recogniser (Browser / Local Whisper), or data source.',
       },
       {
         target: 'location',
-        title: '3. Prompts & location ranking',
-        body: 'Tap a sample prompt or Use my location (falls back to Hostel, Home, or Office) to rank nearby restaurants.',
+        title: '5. Delivery address & ranking',
+        body: 'Use your live location or pick Hostel, Home, or Office to rank nearby options and save your delivery address.',
       },
       {
         target: 'datasource',
-        title: '4. Simulated vs Live Swiggy MCP',
-        body: 'Browse simulated Pune options with full fee breakdowns, or connect Swiggy OAuth for live search & cart preview. Checkout stays simulated.',
+        title: '6. Simulated vs Live Swiggy MCP',
+        body: 'Browse simulated options with full fee breakdowns, or connect Swiggy OAuth for live search & cart preview. Checkout stays simulated.',
       },
     ],
     dabba: {
@@ -541,23 +551,33 @@ export const UI_STRINGS: Record<AppLanguage, UIStrings> = {
     tourSteps: [
       {
         target: 'language',
-        title: '1. 3 भाषाओं में बोलें या लिखें',
+        title: '1. अपनी भाषा चुनें',
         body: 'English, हिन्दी या मराठी चुनें — या हिंग्लिश में स्वाभाविक रूप से बोलें, मीलमेट अपने-आप समझ जाएगा।',
       },
       {
+        target: 'ai-dock',
+        title: '2. AI असिस्टेंट खोलें',
+        body: 'मेन्यू देखते समय कभी भी कोने वाले Ask AI बटन को दबाकर वॉइस असिस्टेंट खोलें।',
+      },
+      {
         target: 'mic',
-        title: '2. हैंड्स-फ़्री वॉइस और इंटरप्ट',
-        body: 'माइक को एक बार टैप करके खुला रखें। रुकने पर संदेश अपने-आप जाता है, या बोलते समय बीच में रोक सकते हैं।',
+        title: '3. हैंड्स-फ़्री वॉइस ऑर्ब',
+        body: 'माइक को एक बार टैप करके खुला रखें। रुकने पर संदेश अपने-आप जाता है, या रोकने के लिए माइक/Stop दबाएं।',
+      },
+      {
+        target: 'ai-settings',
+        title: '4. असिस्टेंट सेटिंग्स',
+        body: 'पता, स्पीच रिकॉग्नाइज़र (Browser / Local Whisper) और डेटा स्रोत बदलने के लिए गियर आइकन दबाएं।',
       },
       {
         target: 'location',
-        title: '3. प्रॉम्प्ट और लोकेशन रैंकिंग',
-        body: 'कोई सैंपल प्रॉम्प्ट चुनें या मेरी लोकेशन इस्तेमाल करें (Hostel, Home या Office पर भी काम करता है)।',
+        title: '5. डिलीवरी पता और रैंकिंग',
+        body: 'मेरी लोकेशन इस्तेमाल करें या Hostel, Home या Office चुनकर नज़दीकी रेस्टोरेंट देखें।',
       },
       {
         target: 'datasource',
-        title: '4. सिमुलेटेड बनाम लाइव स्विगी MCP',
-        body: 'पूरे शुल्क विवरण के साथ सिमुलेटेड विकल्प देखें, या लाइव खोज के लिए स्विगी OAuth कनेक्ट करें।',
+        title: '6. सिमुलेटेड बनाम लाइव स्विगी MCP',
+        body: 'पूरे शुल्क विवरण के साथ सिमुलेटेड विकल्प देखें, या लाइव खोज के लिए स्विगी OAuth कनेक्ट करें। चेकआउट सिमुलेटेड रहता है।',
       },
     ],
     dabba: {
@@ -772,23 +792,33 @@ export const UI_STRINGS: Record<AppLanguage, UIStrings> = {
     tourSteps: [
       {
         target: 'language',
-        title: '1. ३ भाषांमध्ये बोला किंवा टाइप करा',
+        title: '1. तुमची भाषा निवडा',
         body: 'English, हिन्दी किंवा मराठी निवडा — किंवा सहज बोला, मीलमेट भाषा आपोआप ओळखते.',
       },
       {
+        target: 'ai-dock',
+        title: '2. AI असिस्टंट उघडा',
+        body: 'मेनू पाहताना कधीही कोपऱ्यातील Ask AI बटण दाबून व्हॉइस असिस्टंट उघडा.',
+      },
+      {
         target: 'mic',
-        title: '2. हँड्स-फ्री व्हॉइस आणि इंटरप्ट',
-        body: 'माइक एकदा दाबून चालू ठेवा. बोलून थांबल्यावर संदेश आपोआप जातो, किंवा बोलताना मध्येच थांबवता येते.',
+        title: '3. हँड्स-फ्री व्हॉइस ऑर्ब',
+        body: 'माइक एकदा दाबून चालू ठेवा. बोलून थांबल्यावर संदेश आपोआप जातो, किंवा थांबवण्यासाठी माइक/Stop दाबा.',
+      },
+      {
+        target: 'ai-settings',
+        title: '4. असिस्टंट सेटिंग्स',
+        body: 'पत्ता, स्पीच रिकॉग्नायझर (Browser / Local Whisper) आणि डेटा स्रोत बदलण्यासाठी गिअर आयकॉन दाबा.',
       },
       {
         target: 'location',
-        title: '3. सूचना आणि लोकेशन रँकिंग',
-        body: 'नमुना सूचना दाबा किंवा माझे लोकेशन वापरा (Hostel, Home किंवा Office वरही चालते).',
+        title: '5. डिलिव्हरी पत्ता आणि रँकिंग',
+        body: 'माझे लोकेशन वापरा किंवा Hostel, Home किंवा Office निवडून जवळचे पर्याय पहा.',
       },
       {
         target: 'datasource',
-        title: '4. सिमुलेटेड आणि लाइव्ह स्विगी MCP',
-        body: 'पूर्ण शुल्कासह सिमुलेटेड पर्याय पहा, किंवा लाइव्ह शोधासाठी स्विगी OAuth कनेक्ट करा.',
+        title: '6. सिमुलेटेड आणि लाइव्ह स्विगी MCP',
+        body: 'पूर्ण शुल्कासह सिमुलेटेड पर्याय पहा, किंवा लाइव्ह शोधासाठी स्विगी OAuth कनेक्ट करा. चेकआउट सिमुलेटेड राहतो.',
       },
     ],
     dabba: {
