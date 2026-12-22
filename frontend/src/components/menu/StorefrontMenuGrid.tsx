@@ -184,7 +184,38 @@ export default function StorefrontMenuGrid({
       )}
 
       {/* Picked for you rail */}
-      {pickedForYou.length > 0 && (
+      {loading && pickedForYou.length === 0 ? (
+        <div aria-busy="true" aria-label="Loading picked recommendations">
+          <div className="flex items-center gap-2 mb-2.5">
+            <Sparkles size={14} className="text-butter" />
+            <h2 className="text-xs font-sans font-semibold uppercase tracking-[0.2em] text-cream/85">
+              {t.menuStore.pickedForYou}
+            </h2>
+          </div>
+          <div className="flex gap-3 overflow-x-auto pb-2 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+            {Array.from({ length: 4 }).map((_, idx) => (
+              <div
+                key={idx}
+                className="min-w-[242px] max-w-[260px] flex-shrink-0 bg-cream/90 rounded-2xl p-3.5 flex flex-col justify-between gap-3 animate-pulse motion-reduce:animate-none"
+              >
+                <div className="flex flex-col gap-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="h-3 w-20 rounded-full bg-charcoal/15" />
+                    <div className="h-4 w-10 rounded-full bg-butter/40" />
+                  </div>
+                  <div className="h-3.5 w-32 rounded-full bg-terracotta/20" />
+                  <div className="h-4 w-3/4 rounded-lg bg-charcoal/20 mt-1" />
+                  <div className="h-3 w-1/2 rounded-full bg-charcoal/12" />
+                </div>
+                <div className="flex items-center justify-between pt-1">
+                  <div className="h-5 w-14 rounded-lg bg-charcoal/20" />
+                  <div className="h-8 w-16 rounded-full bg-lettuce/25" />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : pickedForYou.length > 0 && (
         <div>
           <div className="flex items-center justify-between gap-2 mb-2.5">
             <div className="flex items-center gap-2">
@@ -199,7 +230,7 @@ export default function StorefrontMenuGrid({
               </span>
             )}
           </div>
-          <div className="flex gap-3 overflow-x-auto pb-2 snap-x">
+          <div className="flex gap-3 overflow-x-auto pb-2 snap-x [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
             {pickedForYou.map((item) => {
               const cardTarget = `picked-card-${item.listing_id}`;
               const isTargeted = activeTargetId === cardTarget;

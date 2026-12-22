@@ -427,7 +427,7 @@ export default function AssistantPage() {
   const [pickedForYou, setPickedForYou] = useState<CatalogMenuItem[]>([]);
   const [mealSlot, setMealSlot] = useState<string | undefined>(undefined);
   const [catalogCuisines, setCatalogCuisines] = useState<string[]>([]);
-  const [catalogLoading, setCatalogLoading] = useState(false);
+  const [catalogLoading, setCatalogLoading] = useState(true);
   const [menuSearchQuery, setMenuSearchQuery] = useState('');
   const [menuDietFilter, setMenuDietFilter] = useState<'all' | 'veg' | 'non_veg'>(() =>
     vegOnly ? 'veg' : 'all'
