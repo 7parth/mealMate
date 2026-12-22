@@ -1131,7 +1131,19 @@ def run_turn(
                 state["current_quantity"] = qty_to_add
                 result_updates = node_add_to_cart(state, db, result_index=in_res_idx)
             else:
-                result_updates = node_search(state, db, user_coords=user_coords)
+                search_updates = node_search(state, db, user_coords=user_coords)
+                new_results = search_updates.get("search_results") or []
+                matched_new_idx = next(
+                    (i for i, r in enumerate(new_results) if dish_q in r.get("dish", "").lower()),
+                    None,
+                )
+                if matched_new_idx is not None:
+                    state["search_results"] = new_results
+                    state["current_quantity"] = qty_to_add
+                    add_updates = node_add_to_cart(state, db, result_index=matched_new_idx)
+                    result_updates = {**search_updates, **add_updates}
+                else:
+                    result_updates = search_updates
 
     elif intent.intent == "set_quantity" and state.get("cart") and not intent.dish_name:
         result_updates = node_update_cart_quantity(state, db, intent.quantity or 1)
