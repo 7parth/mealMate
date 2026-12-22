@@ -441,7 +441,7 @@ class CatalogPhoneticIndex:
 
                 client = genai.Client(api_key=gemini_key)
                 resp = client.models.generate_content(
-                    model=os.getenv("GEMINI_ASR_MODEL", "gemini-2.0-flash"),
+                    model=os.getenv("GEMINI_ASR_MODEL", "gemini-3.5-flash-lite"),
                     contents=prompt,
                     config=types.GenerateContentConfig(
                         temperature=0.0,
