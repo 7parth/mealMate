@@ -69,20 +69,23 @@ def _run_startup_warmup() -> dict:
     except Exception:
         pass
 
-    try:
-        from app.agent.graph import get_semantic_router
+    if os.getenv("DISABLE_ROUTER_WARMUP", "0") != "1":
+        try:
+            from app.agent.graph import get_semantic_router
 
-        router = get_semantic_router()
-        router.route("veg biryani under 200")
-        cold_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-        t_warm = time.perf_counter()
-        router.route("veg biryani under 200")
-        warm_ms = round((time.perf_counter() - t_warm) * 1000.0, 2)
-        router_ready = True
-    except Exception:
+            router = get_semantic_router()
+            router.route("veg biryani under 200")
+            cold_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+            t_warm = time.perf_counter()
+            router.route("veg biryani under 200")
+            warm_ms = round((time.perf_counter() - t_warm) * 1000.0, 2)
+            router_ready = True
+        except Exception:
+            cold_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+    else:
         cold_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 
-    if os.getenv("DISABLE_WHISPER_WARMUP", "0") != "1":
+    if os.getenv("DISABLE_WHISPER_WARMUP", "1") != "1":
         try:
             from app.agent.asr_provider import LocalWhisperAsrProvider
 
