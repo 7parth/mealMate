@@ -214,6 +214,8 @@ export default function AssistantPage() {
     setLanguage,
     speechRate,
     setSpeechRate,
+    asrMode,
+    setAsrMode,
     vegOnly,
     toggleVegOnly,
     jain,
@@ -1197,7 +1199,7 @@ export default function AssistantPage() {
   }, [triggerVoiceBargeIn]);
 
   const startContinuousRecognition = useCallback(() => {
-    if (!alwaysOnMicRef.current) return;
+    if (!alwaysOnMicRef.current || voiceStateRef.current === 'speaking') return;
     const SR = getSpeechRecognitionCtor();
     if (!SR) {
       alwaysOnMicRef.current = false;
@@ -1236,7 +1238,7 @@ export default function AssistantPage() {
     );
 
     const attachRecorder = (stream: MediaStream, isTempStream: boolean) => {
-      if (handled) {
+      if (handled || voiceStateRef.current === 'speaking') {
         if (isTempStream) stream.getTracks().forEach((t) => t.stop());
         return;
       }
@@ -1319,29 +1321,43 @@ export default function AssistantPage() {
       setInterimTranscript('');
       setInputValue('');
 
-      // If Chrome confidence is low (< 0.60), try server Whisper/Indic fallback via MediaRecorder
+      // In local_whisper mode, send every utterance; otherwise only on low Chrome confidence (< 0.60)
       const topConf = confidences?.[0];
+      const useLocalWhisper = usePrefsStore.getState().asrMode === 'local_whisper';
       const audioBlob = await stopMediaRecorder();
       lastAudioCaptureRef.current = {
         blob: audioBlob,
         alternatives: finalAlts ?? [cleaned],
         confidences: confidences ?? [],
       };
-      if (audioBlob && topConf !== undefined && topConf > 0 && topConf < 0.6) {
+      const shouldCallServerAsr =
+        Boolean(audioBlob) &&
+        (useLocalWhisper || (topConf !== undefined && topConf > 0 && topConf < 0.6));
+      if (audioBlob && shouldCallServerAsr) {
+        const asrController = new AbortController();
+        const timeoutId = window.setTimeout(() => asrController.abort(), 8000);
         try {
-          const srv = await transcribeServerAsr(audioBlob, sessionId, language);
+          const srv = await transcribeServerAsr(audioBlob, sessionId, language, {
+            provider: useLocalWhisper ? 'local_whisper' : undefined,
+            signal: asrController.signal,
+          });
           setAsrFallbackNotice(null);
           if (srv.transcript.trim()) {
             cleaned = srv.transcript.trim();
             finalAlts = srv.alternatives.length > 0 ? srv.alternatives : [cleaned, ...(alternatives ?? [])];
           }
         } catch (err) {
+          const timedOut = err instanceof DOMException && err.name === 'AbortError';
           const msg = err instanceof Error ? err.message : '';
           setAsrFallbackNotice(
-            msg.includes('503')
+            timedOut
+              ? 'Local Whisper timed out (>8s) — using browser speech'
+              : msg.includes('503')
               ? 'Server ASR unavailable (503) — using browser speech'
-              : 'Server ASR unavailable — using browser speech'
+              : 'Local Whisper unavailable — using browser speech'
           );
+        } finally {
+          window.clearTimeout(timeoutId);
         }
       }
 
@@ -2977,6 +2993,37 @@ export default function AssistantPage() {
                 >
                   {t.noOnionGarlic}
                 </button>
+              </div>
+
+              {/* Speech Recogniser mode (Browser vs Local Whisper) */}
+              <div className="bg-chocolate/35 border border-cream/15 rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-sans uppercase tracking-wider text-cream/75">
+                  Speech Recogniser
+                </span>
+                <div className="flex items-center bg-cream/10 rounded-full p-0.5 text-[11px] font-sans">
+                  <button
+                    type="button"
+                    onClick={() => setAsrMode('browser')}
+                    className={`px-3 py-1 rounded-full transition-colors ${
+                      asrMode === 'browser'
+                        ? 'bg-cream text-terracotta font-semibold'
+                        : 'text-cream/80 hover:text-cream'
+                    }`}
+                  >
+                    Browser
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAsrMode('local_whisper')}
+                    className={`px-3 py-1 rounded-full transition-colors ${
+                      asrMode === 'local_whisper'
+                        ? 'bg-butter text-charcoal font-semibold'
+                        : 'text-cream/80 hover:text-cream'
+                    }`}
+                  >
+                    Local Whisper
+                  </button>
+                </div>
               </div>
 
               {/* Data source mode */}
