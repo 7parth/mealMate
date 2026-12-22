@@ -5,8 +5,8 @@ export default function CampusDabbaTeaserCard({ className = '' }: { className?: 
         Campus Dabba
       </div>
       <div className="flex items-center justify-between py-3 border-b border-charcoal/10">
-        <span className="text-sm text-charcoal/70">Per meal, all-inclusive</span>
-        <span className="font-serif text-2xl font-bold text-charcoal">₹55</span>
+        <span className="text-sm text-charcoal/70">Missed a meal?</span>
+        <span className="font-serif text-xl font-bold text-charcoal">Credit carried forward</span>
       </div>
       <div className="flex items-center justify-between py-3 bg-lettuce/10 -mx-2 px-2 rounded-xl mt-1">
         <span className="text-sm font-semibold text-charcoal">
