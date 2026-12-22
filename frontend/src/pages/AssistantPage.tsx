@@ -18,6 +18,7 @@ import {
 import SpotlightTour from '../components/SpotlightTour';
 import { UI_STRINGS } from '../i18n';
 import { useCartStore, usePrefsStore } from '../store/useMealMateStore';
+import { logFrontendAction } from '../utils/actionLogger';
 import {
   detectLiveLanguage,
   extractLiveBudget,
@@ -182,6 +183,11 @@ function stripForTTS(raw: string): string {
   return sentences.slice(0, 2).join(' ').trim();
 }
 
+const VAD_BARGE_IN_RMS_THRESHOLD = 0.20;
+const VAD_BARGE_IN_SUSTAINED_FRAMES = 10; // ~600ms at 60ms/frame
+const VAD_BARGE_IN_START_GUARD_MS = 1000;
+const ASR_POST_SPEECH_COOLDOWN_MS = 800;
+
 export default function AssistantPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -194,6 +200,8 @@ export default function AssistantPage() {
   const ttsSessionRef = useRef<number>(0);
   const lastSpokenTextRef = useRef<string>('');
   const ttsStartedAtRef = useRef<number>(0);
+  const ttsEndedAtRef = useRef<number>(0);
+  const startRecognitionRef = useRef<() => void>(() => {});
   const voicesRef = useRef<SpeechSynthesisVoice[]>([]);
   const alwaysOnMicRef = useRef<boolean>(false);
   const mediaStreamRef = useRef<MediaStream | null>(null);
@@ -462,6 +470,7 @@ export default function AssistantPage() {
     label: '',
   });
   const flowRunIdRef = useRef(0);
+  const pendingFlowCommitRef = useRef<(() => Promise<void>) | null>(null);
 
   const requireIdentity = useCallback((action: () => void) => {
     if (usePrefsStore.getState().user !== null) {
@@ -794,8 +803,45 @@ export default function AssistantPage() {
     cartRefreshKey,
   ]);
 
+  const flushAndStopActionFlow = useCallback(async () => {
+    if (pendingFlowCommitRef.current) {
+      logFrontendAction('flow', 'flow_flush_stop');
+    }
+    flowRunIdRef.current += 1;
+    const flush = pendingFlowCommitRef.current;
+    pendingFlowCommitRef.current = null;
+    setActiveTargetId(null);
+    setGhostCursor((prev) => ({ ...prev, visible: false, clicking: false }));
+    setFlowSteps([]);
+    setCornerMessage(null);
+    if (flush) {
+      await flush();
+    }
+  }, []);
+
   const runChoreography = useCallback(async (actions: ChoreographyAction[]) => {
+    logFrontendAction('flow', 'flow_start', { steps: actions.map((a) => a.id) });
     const runId = ++flowRunIdRef.current;
+    let committedCount = 0;
+    const flushRemaining = async () => {
+      for (let idx = committedCount; idx < actions.length; idx++) {
+        committedCount = idx + 1;
+        await actions[idx].onCommit?.();
+      }
+    };
+    pendingFlowCommitRef.current = flushRemaining;
+
+    const animateFlow =
+      usePrefsStore.getState().showActionFlow && !prefersReducedMotion();
+
+    if (!animateFlow) {
+      await flushRemaining();
+      if (pendingFlowCommitRef.current === flushRemaining) {
+        pendingFlowCommitRef.current = null;
+      }
+      return;
+    }
+
     const initial: AgentActionStep[] = actions.map((a) => ({
       id: a.id,
       label: a.label,
@@ -804,21 +850,6 @@ export default function AssistantPage() {
     }));
     setCornerMessage(null);
     setFlowSteps(initial);
-
-    const animateFlow =
-      usePrefsStore.getState().showActionFlow && !prefersReducedMotion();
-
-    if (!animateFlow) {
-      for (const action of actions) {
-        await action.onCommit?.();
-      }
-      if (flowRunIdRef.current !== runId) return;
-      setFlowSteps(initial.map((s) => ({ ...s, status: 'done' })));
-      window.setTimeout(() => {
-        if (flowRunIdRef.current === runId) setFlowSteps([]);
-      }, 2600);
-      return;
-    }
 
     // Start ghost cursor near corner AI dock
     setGhostCursor({
@@ -858,12 +889,14 @@ export default function AssistantPage() {
         setActiveTargetId(targetMatch.resolvedId);
         setGhostCursor((prev) => ({ ...prev, clicking: true }));
         pulseTargetElement(targetMatch.el);
+        committedCount = Math.max(committedCount, i + 1);
         await step.onCommit?.();
         await sleep(280);
         if (flowRunIdRef.current !== runId) return;
         setGhostCursor((prev) => ({ ...prev, clicking: false }));
       } else {
         setGhostCursor((prev) => ({ ...prev, label: step.label }));
+        committedCount = Math.max(committedCount, i + 1);
         await step.onCommit?.();
         await sleep(step.dwellMs ?? 240);
       }
@@ -873,6 +906,9 @@ export default function AssistantPage() {
       );
     }
 
+    if (pendingFlowCommitRef.current === flushRemaining) {
+      pendingFlowCommitRef.current = null;
+    }
     setActiveTargetId(null);
     setGhostCursor((prev) => ({ ...prev, visible: false, clicking: false }));
     window.setTimeout(() => {
@@ -885,6 +921,7 @@ export default function AssistantPage() {
       action: 'add' | 'inc' | 'dec' | 'remove' | 'replace' | 'clear',
       listingId?: number
     ) => {
+      await flushAndStopActionFlow();
       let sid = sessionId;
       if (!sid) {
         const s = await createSession(language);
@@ -906,11 +943,17 @@ export default function AssistantPage() {
         setCartConflict(res.conflict);
         setPendingQuestionType(res.pending_question_type);
         setOrderId(null);
+        logFrontendAction('cart', `menu_${action}`, {
+          listingId,
+          conflict: Boolean(res.conflict),
+          cartCount: res.cart.length,
+          totalRupees: res.grand_total_rupees,
+        });
       } catch (err) {
         setErrorMsg(err instanceof Error ? err.message : 'Unable to update cart');
       }
     },
-    [language, sessionId, setCartState]
+    [flushAndStopActionFlow, language, sessionId, setCartState]
   );
 
   useEffect(() => {
@@ -954,12 +997,16 @@ export default function AssistantPage() {
     const rate = rateOverride ?? speechRate;
     const activeLang = langOverride ?? language;
     stopTTS();
+    stopRecognition();
+    setInterimTranscript('');
     const mySession = ttsSessionRef.current;
     const controller = new AbortController();
     ttsAbortRef.current = controller;
     lastSpokenTextRef.current = clean;
     ttsStartedAtRef.current = Date.now();
+    ttsEndedAtRef.current = 0;
     updateVoiceState('speaking');
+    logFrontendAction('voice', 'tts_start', { lang: activeLang, chars: clean.length });
 
     const finishSpeaking = () => {
       if (ttsSafetyTimerRef.current) {
@@ -967,7 +1014,21 @@ export default function AssistantPage() {
         ttsSafetyTimerRef.current = null;
       }
       if (ttsSessionRef.current === mySession && voiceStateRef.current === 'speaking') {
-        updateVoiceState(alwaysOnMicRef.current ? 'listening' : 'idle');
+        ttsEndedAtRef.current = Date.now();
+        logFrontendAction('voice', 'tts_end', { alwaysOnMic: alwaysOnMicRef.current });
+        stopRecognition();
+        setInterimTranscript('');
+        if (alwaysOnMicRef.current) {
+          updateVoiceState('listening');
+          if (restartTimerRef.current) clearTimeout(restartTimerRef.current);
+          restartTimerRef.current = setTimeout(() => {
+            if (alwaysOnMicRef.current && voiceStateRef.current === 'listening') {
+              startRecognitionRef.current();
+            }
+          }, ASR_POST_SPEECH_COOLDOWN_MS);
+        } else {
+          updateVoiceState('idle');
+        }
       }
     };
 
@@ -1018,12 +1079,19 @@ export default function AssistantPage() {
   const triggerVoiceBargeIn = useCallback(() => {
     // Note: headphones give the best barge-in result by preventing speaker-to-mic echo.
     if (voiceStateRef.current === 'speaking' || voiceStateRef.current === 'thinking') {
+      logFrontendAction('voice', 'vad_barge_in', { prevState: voiceStateRef.current });
       chatAbortRef.current?.abort();
       chatAbortRef.current = null;
+      ttsEndedAtRef.current = 0;
       stopTTS();
+      stopRecognition();
+      setInterimTranscript('');
       updateVoiceState('listening');
+      if (alwaysOnMicRef.current) {
+        startRecognitionRef.current();
+      }
     }
-  }, [stopTTS, updateVoiceState]);
+  }, [stopRecognition, stopTTS, updateVoiceState]);
 
   function handleStopControl() {
     alwaysOnMicRef.current = false;
@@ -1097,12 +1165,12 @@ export default function AssistantPage() {
 
       vadIntervalRef.current = setInterval(() => {
         if (!alwaysOnMicRef.current) return;
-        // Only barge-in via VAD when assistant is speaking (outside 500ms echo guard)
+        // Only barge-in via VAD when assistant is speaking (outside start guard)
         if (voiceStateRef.current !== 'speaking') {
           hotFrames = 0;
           return;
         }
-        if (Date.now() - ttsStartedAtRef.current < 500) {
+        if (Date.now() - ttsStartedAtRef.current < VAD_BARGE_IN_START_GUARD_MS) {
           hotFrames = 0;
           return;
         }
@@ -1112,10 +1180,10 @@ export default function AssistantPage() {
           sum += data[i] * data[i];
         }
         const rms = Math.sqrt(sum / data.length);
-        // Require stronger, sustained speech (~240ms) so room noise or speaker bleed won't interrupt
-        if (rms > 0.11) {
+        // Require stronger, sustained speech so room noise or speaker bleed won't interrupt
+        if (rms > VAD_BARGE_IN_RMS_THRESHOLD) {
           hotFrames += 1;
-          if (hotFrames >= 4) {
+          if (hotFrames >= VAD_BARGE_IN_SUSTAINED_FRAMES) {
             hotFrames = 0;
             triggerVoiceBargeIn();
           }
@@ -1277,15 +1345,24 @@ export default function AssistantPage() {
         }
       }
 
-      void submitMessage(cleaned, finalAlts, confidences);
-      // Keep mic open for voice barge-in during thinking/speaking
-      scheduleRestart(250);
+      logFrontendAction('voice', 'asr_commit', {
+        text: cleaned,
+        topConf: confidences?.[0] ?? null,
+        alts: finalAlts?.length ?? 0,
+      });
+      void submitMessage(cleaned, 'agent', finalAlts, confidences);
+      if (voiceStateRef.current !== 'speaking') {
+        scheduleRestart(250);
+      }
     };
 
     r.onresult = (e: SpeechRecognitionEvent) => {
       if (handled) return;
-      // Echo guard: ignore results arriving within 300ms of TTS start or matching spoken text
-      if (Date.now() - ttsStartedAtRef.current < 300) return;
+      // Ignore all recognition results while assistant is speaking or during post-speech echo cooldown
+      if (voiceStateRef.current === 'speaking') return;
+      if (ttsEndedAtRef.current > 0 && Date.now() - ttsEndedAtRef.current < ASR_POST_SPEECH_COOLDOWN_MS) {
+        return;
+      }
 
       const interim = Array.from(e.results).map((res) => res[0].transcript).join('');
       const lastRes = e.results[e.results.length - 1];
@@ -1311,11 +1388,6 @@ export default function AssistantPage() {
       const normSpoken = lastSpokenTextRef.current.trim().toLowerCase();
       if (normInterim && normSpoken && (normSpoken === normInterim || (normInterim.length > 6 && normSpoken.includes(normInterim)))) {
         return;
-      }
-
-      // If user starts speaking (>= 4 chars, not noise) while assistant is speaking/thinking, interrupt
-      if ((voiceStateRef.current === 'speaking' || voiceStateRef.current === 'thinking') && normInterim.length >= 4) {
-        triggerVoiceBargeIn();
       }
 
       setInterimTranscript(interim);
@@ -1375,7 +1447,9 @@ export default function AssistantPage() {
       }
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [language, stopRecognition, stopVadMonitor, triggerVoiceBargeIn, updateVoiceState]);
+  }, [language, stopRecognition, stopVadMonitor, updateVoiceState]);
+
+  startRecognitionRef.current = startContinuousRecognition;
 
   function handleMicPress() {
     if (alwaysOnMicRef.current) {
@@ -1543,6 +1617,7 @@ export default function AssistantPage() {
 
   async function submitMessage(
     text: string,
+    source: 'agent' | 'manual',
     alternatives?: string[],
     altConfidences?: number[],
     skipAsrCorrection = false
@@ -1550,24 +1625,45 @@ export default function AssistantPage() {
     const trimmed = text.trim();
     if (!trimmed) return;
 
-    // Cancel any in-flight chat request so a new utterance replaces the old one
+    const isAgent = source === 'agent';
+    const flowEnabled = isAgent && usePrefsStore.getState().showActionFlow;
+    logFrontendAction('chat', 'submit', {
+      source,
+      mode,
+      flowEnabled,
+      text: trimmed,
+      skipAsrCorrection,
+    });
+
+    // Cancel any in-flight chat request so a new utterance/action replaces the old one
     chatAbortRef.current?.abort();
     const controller = new AbortController();
     chatAbortRef.current = controller;
 
-    setErrorMsg(null);
-    updateVoiceState('thinking');
-    setMessages((prev) => [...prev, { role: 'user', text: trimmed }]);
-    setInputValue('');
+    if (!isAgent) {
+      await flushAndStopActionFlow();
+    }
 
-    if (mode === 'food_order' && !liveMcpMode) {
+    setErrorMsg(null);
+    if (isAgent) {
+      updateVoiceState('thinking');
+      setMessages((prev) => [...prev, { role: 'user', text: trimmed }]);
+      setInputValue('');
+    }
+
+    if (isAgent && mode === 'food_order' && !liveMcpMode) {
       ++flowRunIdRef.current;
+      pendingFlowCommitRef.current = null;
       setAssistantExpanded(false);
       setCornerMessage(null);
-      setFlowSteps([
-        { id: 'heard', label: `Heard "${trimmed}"`, status: 'done' },
-        { id: 'thinking', label: 'Understanding & checking menu...', status: 'active' },
-      ]);
+      if (flowEnabled) {
+        setFlowSteps([
+          { id: 'heard', label: `Heard "${trimmed}"`, status: 'done' },
+          { id: 'thinking', label: 'Understanding & checking menu...', status: 'active' },
+        ]);
+      } else {
+        setFlowSteps([]);
+      }
     }
 
     let spoke = false;
@@ -1861,7 +1957,7 @@ export default function AssistantPage() {
 
       if (mode === 'dabba' && usePrefsStore.getState().user === null) {
         requireIdentity(() => {
-          void submitMessage(trimmed);
+          void submitMessage(trimmed, source);
         });
         return;
       }
@@ -1890,6 +1986,14 @@ export default function AssistantPage() {
       if (res.trace) {
         setLatestTrace(res.trace);
       }
+      logFrontendAction('chat', 'response', {
+        source,
+        traceId: res.trace?.trace_id ?? null,
+        intent: res.trace?.routed_intent ?? null,
+        cartCount: (res.cart ?? []).length,
+        pendingConfirm: Boolean(res.pending_confirmation),
+        orderPlaced: Boolean(res.order_placed),
+      });
       setMessages((prev) => {
         const next = [...prev];
         if (
@@ -1990,7 +2094,37 @@ export default function AssistantPage() {
         }
       };
 
-      if (isFoodMode && addedOrUpdated && !res.order_placed) {
+      if (!isAgent || !flowEnabled) {
+        commitTurnState();
+        const isReplaceCart = pq?.type === 'replace_cart';
+        if (isReplaceCart && pq) {
+          const conflictListingId = pq.listing_id ?? nextResults[0]?.listing_id;
+          const conflictNewItem = pq.new_item ?? nextResults[0]?.dish ?? 'New item';
+          const conflictNewRestaurant =
+            pq.new_restaurant ?? nextResults[0]?.restaurant ?? 'another restaurant';
+          const conflictCurrentRestaurant =
+            pq.current_restaurant ?? prevCartSnapshot[0]?.restaurant_name ?? 'current restaurant';
+          if (typeof conflictListingId === 'number') {
+            setCartConflict({
+              type: 'replace_cart',
+              listing_id: conflictListingId,
+              quantity: pq.quantity ?? 1,
+              current_restaurant: conflictCurrentRestaurant,
+              new_item: conflictNewItem,
+              new_restaurant: conflictNewRestaurant,
+            });
+          }
+        } else if (addedOrUpdated) {
+          setCartConflict(null);
+        }
+        if (isAgent) {
+          if (isFoodMode) {
+            setAssistantExpanded(false);
+          }
+          spoke = true;
+          void speakReply(res.response_text, undefined, res.lang);
+        }
+      } else if (isFoodMode && addedOrUpdated && !res.order_placed) {
         setAssistantExpanded(false);
         setCartConflict(null);
         void runChoreography([
@@ -2015,6 +2149,8 @@ export default function AssistantPage() {
             onCommit: commitTurnState,
           },
         ]);
+        spoke = true;
+        void speakReply(res.response_text, undefined, res.lang);
       } else if (isFoodMode && nextResults.length > 0 && !res.pending_confirmation && !res.order_placed) {
         setAssistantExpanded(false);
         const topResult = nextResults[0];
@@ -2056,6 +2192,8 @@ export default function AssistantPage() {
             fallbackTargetId: 'menu-search',
           },
         ]);
+        spoke = true;
+        void speakReply(res.response_text, undefined, res.lang);
       } else if (isFoodMode && res.pending_confirmation && nextCart.length > 0) {
         setAssistantExpanded(false);
         void runChoreography([
@@ -2067,6 +2205,8 @@ export default function AssistantPage() {
             onCommit: commitTurnState,
           },
         ]);
+        spoke = true;
+        void speakReply(res.response_text, undefined, res.lang);
       } else {
         commitTurnState();
         const isReplaceCart = pq?.type === 'replace_cart';
@@ -2108,9 +2248,9 @@ export default function AssistantPage() {
             }, 7000);
           }
         }
+        spoke = true;
+        void speakReply(res.response_text, undefined, res.lang);
       }
-      spoke = true;
-      void speakReply(res.response_text, undefined, res.lang);
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
         return;
@@ -2576,6 +2716,7 @@ export default function AssistantPage() {
                                   onClick={() =>
                                     void submitMessage(
                                       lastUser.originalText!,
+                                      'manual',
                                       undefined,
                                       undefined,
                                       true
@@ -2602,7 +2743,7 @@ export default function AssistantPage() {
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  void submitMessage(inputValue);
+                  void submitMessage(inputValue, 'agent');
                 }}
                 className="flex items-center gap-2 bg-chocolate/40 border border-cream/20 rounded-full px-2.5 py-1.5"
               >
@@ -2741,7 +2882,7 @@ export default function AssistantPage() {
                         title={addr.note || addr.label}
                         onClick={() => {
                           setUsualAddress(addr.label);
-                          void submitMessage(addr.note ? `${addr.label}: ${addr.note}` : addr.label);
+                          void submitMessage(addr.note ? `${addr.label}: ${addr.note}` : addr.label, 'manual');
                         }}
                         className={`px-3 py-1.5 rounded-full border transition-colors ${
                           (confirmedAddress ?? usualAddress) === addr.label
@@ -3472,7 +3613,7 @@ export default function AssistantPage() {
 
                     <button
                       type="button"
-                      onClick={() => void submitMessage(['first', 'second', 'third'][idx] ?? 'first')}
+                      onClick={() => void submitMessage(['first', 'second', 'third'][idx] ?? 'first', 'manual')}
                       className="mt-4 w-full bg-terracotta text-cream font-sans text-xs font-semibold uppercase tracking-widest py-3 rounded-full hover:bg-chocolate transition-colors"
                     >
                       {t.selectOption} {idx + 1} →
@@ -3494,7 +3635,7 @@ export default function AssistantPage() {
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => void submitMessage('yes')}
+                  onClick={() => void submitMessage('yes', 'manual')}
                   className="min-h-[44px] px-5 py-2 rounded-full bg-lettuce text-cream text-xs font-sans font-semibold uppercase tracking-wider hover:opacity-90"
                 >
                   {t.yes}
@@ -3503,7 +3644,7 @@ export default function AssistantPage() {
                   type="button"
                   onClick={() =>
                     pendingQuestionType === 'replace_cart'
-                      ? void submitMessage('keep')
+                      ? void submitMessage('keep', 'manual')
                       : setShowMyAddresses(true)
                   }
                   className="min-h-[44px] px-5 py-2 rounded-full border border-cream/35 text-cream text-xs font-sans font-semibold uppercase tracking-wider hover:bg-cream/10"
@@ -3538,7 +3679,7 @@ export default function AssistantPage() {
                 {cart.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => void submitMessage('undo')}
+                    onClick={() => void submitMessage('undo', 'manual')}
                     className="text-[11px] font-sans uppercase tracking-wider text-terracotta hover:underline"
                   >
                     {t.undo}
@@ -3679,7 +3820,7 @@ export default function AssistantPage() {
                       onClick={() => {
                         setConfirmedAddress(a.label);
                         setUsualAddress(a.label);
-                        void submitMessage(a.label);
+                        void submitMessage(a.label, 'manual');
                       }}
                       className="px-3 py-1 rounded-full border border-terracotta text-terracotta text-xs hover:bg-terracotta/10"
                     >
@@ -3702,9 +3843,9 @@ export default function AssistantPage() {
                 disabled={!confirmedAddress}
                 onClick={async () => {
                   if (!pendingConfirm) {
-                    await submitMessage('confirm order');
+                    await submitMessage('confirm order', 'manual');
                   }
-                  await submitMessage('yes, confirm');
+                  await submitMessage('yes, confirm', 'manual');
                   setCheckoutModalOpen(false);
                 }}
                 className="flex-1 min-h-[44px] bg-lettuce text-cream font-sans text-xs font-semibold uppercase tracking-widest rounded-full hover:opacity-90 disabled:opacity-45"
@@ -3715,7 +3856,7 @@ export default function AssistantPage() {
                 type="button"
                 onClick={() => {
                   setCheckoutModalOpen(false);
-                  void submitMessage('cancel');
+                  void submitMessage('cancel', 'manual');
                 }}
                 className="min-h-[44px] px-5 border border-charcoal/25 text-charcoal font-sans text-xs font-semibold uppercase tracking-widest rounded-full hover:bg-charcoal/5"
               >
