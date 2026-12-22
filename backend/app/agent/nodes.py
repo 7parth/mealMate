@@ -352,27 +352,8 @@ def node_add_to_cart(
     prev_cart = list(state.get("cart", []))
     add_qty = max(1, state.get("current_quantity", 1))
 
-    # Fix 6: One restaurant per cart — ask before replacing instead of silently wiping
-    if prev_cart and prev_cart[0]["restaurant_name"] != listing.dish.restaurant.name:
-        summary = ", ".join(f"{c['quantity']} {c['dish_name']} ({c['restaurant_name']})" for c in prev_cart)
-        return {
-            "pending_question": {
-                "type": "replace_cart",
-                "listing_id": listing_id,
-                "quantity": add_qty,
-                "person_name": person_name,
-                "new_item": listing.dish.name,
-                "new_restaurant": listing.dish.restaurant.name,
-            },
-            "response_text": reply_text(
-                lang,
-                "replace_cart",
-                summary=summary,
-                new_item=listing.dish.name,
-                new_restaurant=listing.dish.restaurant.name,
-            ),
-        }
-
+    # Swiggy-style multi-restaurant cart: allow adding items from different restaurants
+    # into the same cart (grouped by restaurant, delivered separately).
     existing_idx = next(
         (
             i
