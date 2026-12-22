@@ -87,3 +87,14 @@ class ConversationState(TypedDict):
     # Mode branch ("food_order" vs "dabba")
     mode: Literal["food_order", "dabba"]
     dabba_state: dict
+
+    # ASR correction metadata (written by run_turn each turn)
+    asr_original_text: Optional[str]
+    asr_corrected_text: Optional[str]
+    asr_edits: list[dict]
+
+    # Observability trace for the turn (written by run_turn, returned to frontend)
+    turn_trace: Optional[dict]
+
+    # Pending Tier-2 LLM-planner confirmation card
+    pending_t2_confirmation: Optional[dict]
