@@ -56,9 +56,10 @@ async def transcribe_with_bias(
     file: UploadFile = File(...),
     session_id: Optional[str] = Form(default=None),
     language: Optional[str] = Form(default=None),
+    provider_name: Optional[str] = Form(default=None, alias="provider"),
     db: Session = Depends(get_db),
 ) -> AsrTranscribeResponse:
-    provider = resolve_asr_provider()
+    provider = resolve_asr_provider(preferred=provider_name)
     if provider is None:
         raise HTTPException(
             status_code=503,
