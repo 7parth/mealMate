@@ -32,8 +32,22 @@ from app.logging_utils import configure_logging, get_recent_events, log_action
 configure_logging()
 
 _KEEPALIVE_INTERVAL_SECONDS = 240  # 4 minutes to mitigate Neon scale-to-zero cold starts
-_STARTUP_WARMUP_METRICS: dict = {"router_ready": False, "db_ok": False, "cold_ms": None, "warm_ms": None}
+_STARTUP_WARMUP_METRICS: dict = {"router_ready": False, "db_ok": False, "whisper_ready": False, "cold_ms": None, "warm_ms": None}
 _main_logger = logging.getLogger("mealmate.startup")
+
+
+def _allowed_origins() -> list[str]:
+    """Build CORS origin list from ALLOWED_ORIGINS env var, falling back to localhost defaults."""
+    env_val = os.getenv("ALLOWED_ORIGINS", "").strip()
+    if env_val:
+        return [o.strip() for o in env_val.split(",") if o.strip()]
+    # Defaults: local dev (Vite :5173 and :3000) + 127.0.0.1 variants
+    return [
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ]
 
 
 def _run_startup_warmup() -> dict:
@@ -41,6 +55,7 @@ def _run_startup_warmup() -> dict:
     t0 = time.perf_counter()
     db_ok = False
     router_ready = False
+    whisper_ready = False
     warm_ms = None
     try:
         from sqlalchemy import text
@@ -67,9 +82,18 @@ def _run_startup_warmup() -> dict:
     except Exception:
         cold_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 
+    if os.getenv("DISABLE_WHISPER_WARMUP", "0") != "1":
+        try:
+            from app.agent.asr_provider import LocalWhisperAsrProvider
+
+            whisper_ready = LocalWhisperAsrProvider.warm_model()
+        except Exception:
+            whisper_ready = False
+
     metrics = {
         "router_ready": router_ready,
         "db_ok": db_ok,
+        "whisper_ready": whisper_ready,
         "cold_ms": cold_ms,
         "warm_ms": warm_ms,
     }
@@ -114,7 +138,7 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+    allow_origins=_allowed_origins(),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
