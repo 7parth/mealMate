@@ -244,12 +244,24 @@ class LocalWhisperAsrProvider(AsrProvider):
             with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
                 tmp.write(audio_bytes)
                 tmp_path = tmp.name
-            segments, _ = model.transcribe(
+            
+            # transcribe() returns (generator, info) — we must consume the generator fully
+            segments_gen, info = model.transcribe(
                 tmp_path,
                 language=lang_short,
                 initial_prompt=bias_prompt,
                 beam_size=5,
+                # Disable VAD to prevent premature cutoff on pauses
+                vad_filter=False,
+                # Keep timestamps to ensure we get all segments
+                without_timestamps=False,
+                # Lower no_speech_threshold to avoid dropping quiet speech
+                no_speech_threshold=0.3,
+                # Allow longer segments
+                condition_on_previous_text=True,
             )
+            # Force full consumption of the generator by converting to list
+            segments = list(segments_gen)
             txt = " ".join(seg.text.strip() for seg in segments if seg.text).strip()
         finally:
             if tmp_path and os.path.exists(tmp_path):
