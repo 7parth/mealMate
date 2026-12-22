@@ -60,6 +60,9 @@ export default function DabbaCheckoutSheet({
           <p className="text-[11px] font-sans text-lettuce-ink font-semibold">
             {t.dabba.price.allInclusive}
           </p>
+          <p className="text-[10px] font-sans text-charcoal/55 mt-0.5">
+            Simulated · Placeholder pricing
+          </p>
         </div>
       </div>
 

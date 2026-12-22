@@ -1,0 +1,801 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>MealMate AI — Case Solution Deck</title>
+  <style>
+    @page {
+      size: 13.333in 7.5in;
+      margin: 0;
+    }
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    :root {
+      --terracotta: #B95116;
+      --cream: #F5F0DF;
+      --ivory: #FFF9E9;
+      --charcoal: #211A15;
+      --chocolate: #3A2117;
+      --butter: #E9B949;
+      --lettuce: #637D45;
+      --tomato: #B8412D;
+    }
+    body {
+      font-family: "Segoe UI", Inter, system-ui, -apple-system, sans-serif;
+      color: var(--charcoal);
+      background: #1a120e;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    .slide {
+      width: 13.333in;
+      height: 7.5in;
+      padding: 0.48in 0.6in;
+      position: relative;
+      overflow: hidden;
+      page-break-after: always;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      background: var(--cream);
+    }
+    .slide.dark {
+      background: linear-gradient(135deg, #2D1810 0%, #3A2117 55%, #8C3B10 100%);
+      color: var(--cream);
+    }
+    .slide.terracotta {
+      background: linear-gradient(145deg, #A44511 0%, #B95116 60%, #983F0E 100%);
+      color: var(--cream);
+    }
+    .serif {
+      font-family: Georgia, "Playfair Display", serif;
+    }
+    .eyebrow {
+      font-size: 11pt;
+      font-weight: 700;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--terracotta);
+      margin-bottom: 6pt;
+    }
+    .dark .eyebrow, .terracotta .eyebrow {
+      color: var(--butter);
+    }
+    h1 {
+      font-family: Georgia, serif;
+      font-size: 42pt;
+      line-height: 1.08;
+      font-weight: 700;
+    }
+    h2 {
+      font-family: Georgia, serif;
+      font-size: 25pt;
+      line-height: 1.15;
+      font-weight: 700;
+      margin-bottom: 10pt;
+    }
+    h3 {
+      font-size: 13pt;
+      font-weight: 700;
+      margin-bottom: 6pt;
+    }
+    p, li {
+      font-size: 10.5pt;
+      line-height: 1.45;
+    }
+    .header-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      border-bottom: 1.5px solid rgba(33, 26, 21, 0.14);
+      padding-bottom: 10pt;
+      margin-bottom: 14pt;
+    }
+    .dark .header-row, .terracotta .header-row {
+      border-bottom-color: rgba(245, 240, 223, 0.2);
+    }
+    .pill {
+      display: inline-block;
+      padding: 4pt 10pt;
+      border-radius: 999px;
+      font-size: 9pt;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      background: var(--butter);
+      color: var(--charcoal);
+    }
+    .pill-outline {
+      display: inline-block;
+      padding: 3.5pt 9pt;
+      border-radius: 999px;
+      font-size: 8.5pt;
+      font-weight: 600;
+      border: 1px solid currentColor;
+      opacity: 0.85;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18pt;
+      flex: 1;
+      align-items: stretch;
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14pt;
+      flex: 1;
+      align-items: stretch;
+    }
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12pt;
+    }
+    .card {
+      background: var(--ivory);
+      border: 1px solid rgba(33, 26, 21, 0.12);
+      border-radius: 14pt;
+      padding: 14pt 16pt;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .dark .card, .terracotta .card {
+      background: rgba(255, 249, 233, 0.08);
+      border: 1px solid rgba(245, 240, 223, 0.2);
+      color: var(--cream);
+    }
+    .card-accent {
+      background: var(--chocolate);
+      color: var(--cream);
+      border-radius: 14pt;
+      padding: 14pt 16pt;
+    }
+    .kpi-num {
+      font-family: Georgia, serif;
+      font-size: 28pt;
+      font-weight: 700;
+      line-height: 1.05;
+      color: var(--terracotta);
+    }
+    .dark .kpi-num, .terracotta .kpi-num, .card-accent .kpi-num {
+      color: var(--butter);
+    }
+    .kpi-label {
+      font-size: 9.5pt;
+      opacity: 0.82;
+      margin-top: 4pt;
+    }
+    .bar-row {
+      margin-bottom: 8pt;
+    }
+    .bar-head {
+      display: flex;
+      justify-content: space-between;
+      font-size: 9.5pt;
+      font-weight: 600;
+      margin-bottom: 3pt;
+    }
+    .bar-track {
+      height: 10pt;
+      background: rgba(33, 26, 21, 0.1);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .dark .bar-track {
+      background: rgba(245, 240, 223, 0.15);
+    }
+    .bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--terracotta);
+    }
+    .bar-fill.butter { background: var(--butter); }
+    .bar-fill.lettuce { background: var(--lettuce); }
+    .quote {
+      border-left: 3pt solid var(--butter);
+      padding: 6pt 10pt;
+      background: rgba(33, 26, 21, 0.04);
+      border-radius: 0 8pt 8pt 0;
+      font-style: italic;
+      font-size: 9.5pt;
+      margin-bottom: 7pt;
+    }
+    .footer-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 8.5pt;
+      opacity: 0.65;
+      padding-top: 8pt;
+      border-top: 1px solid rgba(33, 26, 21, 0.1);
+      margin-top: 10pt;
+    }
+    .dark .footer-row, .terracotta .footer-row {
+      border-top-color: rgba(245, 240, 223, 0.18);
+    }
+    ul {
+      padding-left: 14pt;
+    }
+    li {
+      margin-bottom: 5pt;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 9.5pt;
+    }
+    th, td {
+      text-align: left;
+      padding: 6pt 8pt;
+      border-bottom: 1px solid rgba(33, 26, 21, 0.12);
+    }
+    th {
+      font-size: 8.5pt;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      opacity: 0.7;
+    }
+    .dark th, .dark td {
+      border-bottom-color: rgba(245, 240, 223, 0.16);
+    }
+    .tag-green {
+      display: inline-block;
+      padding: 2pt 7pt;
+      border-radius: 999px;
+      background: var(--lettuce);
+      color: var(--cream);
+      font-size: 8pt;
+      font-weight: 700;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- SLIDE 1: COVER -->
+  <section class="slide dark">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <span class="pill">Case Solution · Swiggy Hackathon</span>
+      <span class="pill-outline">Voice-First Multilingual AI + Campus Dabba</span>
+    </div>
+
+    <div style="my:auto; max-width:9.5in;">
+      <p class="eyebrow">India’s Voice-First Food &amp; Campus Meal Assistant</p>
+      <h1 style="font-size:50pt; margin-bottom:14pt;">
+        Meal<span style="font-style:italic; font-weight:400;">mate</span> AI
+      </h1>
+      <p style="font-size:15pt; line-height:1.45; opacity:0.92; max-width:8.2in;">
+        Turning messy, multilingual voice requests across <strong>English, Hindi, Marathi, Hinglish &amp; Marathlish</strong>
+        into deterministic food orders and zero-waste <strong>Campus Dabba</strong> lunch subscriptions — backed by primary student research (<em>N = 35</em>).
+      </p>
+    </div>
+
+    <div>
+      <div class="grid-4" style="margin-bottom:14pt;">
+        <div class="card">
+          <div class="kpi-num">65.7%</div>
+          <div class="kpi-label">Students skip &ge;1 mess meal every week</div>
+        </div>
+        <div class="card">
+          <div class="kpi-num">57.1%</div>
+          <div class="kpi-label">Positive adoption intent for Campus Dabba</div>
+        </div>
+        <div class="card">
+          <div class="kpi-num">31.4%</div>
+          <div class="kpi-label">Lost money on unused mess/tiffin plans — solved by carry-forward credits</div>
+        </div>
+        <div class="card">
+          <div class="kpi-num">5 Langs</div>
+          <div class="kpi-label">Voice + Whisper ASR + T0/T1/T2 safety gates</div>
+        </div>
+      </div>
+      <div class="footer-row">
+        <span>MealMate AI · Case Solution &amp; Product Strategy</span>
+        <span>Slide 1 / 10</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- SLIDE 2: PRIMARY SURVEY INSIGHTS -->
+  <section class="slide">
+    <div class="header-row">
+      <div>
+        <div class="eyebrow">Primary Research · Anonymous Campus Food Habits Survey (N = 35)</div>
+        <h2>Students Skip Mess Meals Due to Quality, Queues &amp; Lost Tiffin Money</h2>
+      </div>
+      <span class="pill">Pune &amp; Maharashtra Campuses</span>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div>
+          <h3>Key Behavioral Findings (N = 35)</h3>
+          <div class="bar-row">
+            <div class="bar-head"><span>Skip &ge;1 mess/canteen meal per week</span><span>65.7% (23/35)</span></div>
+            <div class="bar-track"><div class="bar-fill" style="width:65.7%"></div></div>
+          </div>
+          <div class="bar-row">
+            <div class="bar-head"><span>Use Swiggy / Zomato delivery weekly</span><span>65.7% (23/35)</span></div>
+            <div class="bar-track"><div class="bar-fill butter" style="width:65.7%"></div></div>
+          </div>
+          <div class="bar-row">
+            <div class="bar-head"><span>Single #1 skip reason: Bad food quality / taste</span><span>40.0% (14/35)</span></div>
+            <div class="bar-track"><div class="bar-fill" style="width:40.0%"></div></div>
+          </div>
+          <div class="bar-row">
+            <div class="bar-head"><span>Lost money on an unused mess/tiffin plan</span><span>31.4% (11/35)</span></div>
+            <div class="bar-track"><div class="bar-fill" style="width:31.4%"></div></div>
+          </div>
+          <div class="bar-row">
+            <div class="bar-head"><span>Skip 7+ mess meals every week</span><span>20.0% (7/35)</span></div>
+            <div class="bar-track"><div class="bar-fill lettuce" style="width:20.0%"></div></div>
+          </div>
+        </div>
+        <p style="font-size:9pt; opacity:0.75;">
+          Sample mix: 40.0% day scholars, 22.9% rented flats, 20.0% hostel/PG, 17.1% other. 77.1% eat both lunch &amp; dinner on/near campus.
+        </p>
+      </div>
+
+      <div class="card">
+        <div>
+          <h3>Voice of the Student (Verbatim Frustrations)</h3>
+          <div class="quote">“Long lunch queues, repetitive menu and small proportions.”</div>
+          <div class="quote">“Campus food quality is bad. Taste is not good.”</div>
+          <div class="quote">“It’s fairly costly and I’m unsure of the prepping process.”</div>
+          <div class="quote">“Serving and hygiene of the food is bad.”</div>
+          <div class="quote">“Crowd and take very long time.”</div>
+        </div>
+        <div class="card-accent" style="margin-top:6pt;">
+          <p style="font-size:10pt; font-weight:600; color:var(--butter);">Core Insight</p>
+          <p style="font-size:9.5pt; margin-top:3pt;">
+            Students don’t reject affordable daily meals — they reject <strong>opaque kitchens, long queues, and forfeited money</strong> when they miss a meal.
+          </p>
+        </div>
+      </div>
+    </div>
+
+    <div class="footer-row">
+      <span>Source: Campus Food Habits Survey (Anonymous, Dec 2026, N = 35)</span>
+      <span>Slide 2 / 10</span>
+    </div>
+  </section>
+
+  <!-- SLIDE 3: DEMAND & PRICING STRATEGY -->
+  <section class="slide">
+    <div class="header-row">
+      <div>
+        <div class="eyebrow">Demand Validation &amp; Willingness-to-Pay</div>
+        <h2>57.1% Adoption Intent — Clear Willingness-to-Pay Bands</h2>
+      </div>
+      <span class="pill">Carry-Forward Weekly Plans</span>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div>
+          <h3>Interest in Campus Dabba (5 Lunches + Carry-Forward)</h3>
+          <div class="bar-row">
+            <div class="bar-head"><span>Very interested — I'd sign up this week</span><span>37.1% (13)</span></div>
+            <div class="bar-track"><div class="bar-fill lettuce" style="width:37.1%"></div></div>
+          </div>
+          <div class="bar-row">
+            <div class="bar-head"><span>Somewhat interested — I'd consider it</span><span>20.0% (7)</span></div>
+            <div class="bar-track"><div class="bar-fill lettuce" style="width:20.0%; opacity:0.75;"></div></div>
+          </div>
+          <div class="bar-row">
+            <div class="bar-head"><span>Neutral — depends on price / food</span><span>28.6% (10)</span></div>
+            <div class="bar-track"><div class="bar-fill butter" style="width:28.6%"></div></div>
+          </div>
+          <div class="bar-row">
+            <div class="bar-head"><span>Not very / Not interested at all</span><span>14.3% (5)</span></div>
+            <div class="bar-track"><div class="bar-fill" style="width:14.3%; opacity:0.45;"></div></div>
+          </div>
+        </div>
+        <div style="background:rgba(99,125,69,0.12); border-radius:10pt; padding:10pt;">
+          <p style="font-size:9.5pt;"><strong>85.7% addressable wedge:</strong> 57.1% ready to try + 28.6% convertible with visible kitchen trust and transparent all-inclusive pricing.</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <div>
+          <h3>Weekly Price Ceiling for 5 Lunches (N = 35)</h3>
+          <table>
+            <thead>
+              <tr><th>Price Ceiling (5 Lunches/wk)</th><th>Share</th><th>Implication</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Under &#8377;200 / week</td><td>22.9%</td><td>Needs ultra-light mini-dabba tier</td></tr>
+              <tr><td><strong>&#8377;200 – &#8377;300 / week</strong></td><td><strong>22.9%</strong></td><td><strong>Core value-tier ceiling for 5 lunches</strong></td></tr>
+              <tr><td>&#8377;300 – &#8377;400 / week</td><td>20.0%</td><td>Mid-tier weekly plan headroom</td></tr>
+              <tr><td>&#8377;400 – &#8377;500 / week</td><td>17.1%</td><td>Premium / protein add-on headroom</td></tr>
+              <tr><td>Above &#8377;500 / week</td><td>17.1%</td><td>Cross-sell on-demand Swiggy orders</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p style="font-size:9.5pt; margin-top:8pt;">
+          <strong>54.2%</strong> accept &ge;&#8377;300/wk (and <strong>77.1%</strong> tolerate &ge;&#8377;200/wk), while <strong>20.0%</strong> already spend &#8377;200–&#8377;500/wk and <strong>14.3%</strong> spend &#8377;500–&#8377;1,500/wk on delivery apps.
+        </p>
+      </div>
+    </div>
+
+    <div class="footer-row">
+      <span>Survey willingness-to-pay: 54.2% tolerate &ge;&#8377;300/week and 77.1% tolerate &ge;&#8377;200/week (5 lunches, all-inclusive)</span>
+      <span>Slide 3 / 10</span>
+    </div>
+  </section>
+
+  <!-- SLIDE 4: BARRIERS TO PRODUCT STRATEGY -->
+  <section class="slide">
+    <div class="header-row">
+      <div>
+        <div class="eyebrow">Insight-to-Execution Mapping</div>
+        <h2>Every Survey Objection Directly Shapes a Shipped Feature</h2>
+      </div>
+      <span class="pill">Zero Guesswork Design</span>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h3>Top Barriers Identified in Survey</h3>
+        <table>
+          <thead>
+            <tr><th>Barrier</th><th>Share</th><th>MealMate Solution</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Don't trust local kitchen quality</strong></td>
+              <td>22.9%</td>
+              <td>Verified Kitchen badges, prep transparency &amp; daily menu voting</td>
+            </tr>
+            <tr>
+              <td><strong>Prefer choosing what I eat daily</strong></td>
+              <td>17.1%</td>
+              <td>Weekly Menu Voting + Dual-mode instant Swiggy search</td>
+            </tr>
+            <tr>
+              <td><strong>Irregular campus schedule</strong></td>
+              <td>17.1%</td>
+              <td>Pause/Resume anytime + Carry-Forward unused meal credits</td>
+            </tr>
+            <tr>
+              <td><strong>Too expensive / pre-pay fear</strong></td>
+              <td>14.3%</td>
+              <td>All-inclusive plan + 0 forfeited credits (solves 31.4% past loss)</td>
+            </tr>
+            <tr>
+              <td><strong>Mess queues &amp; walking distance</strong></td>
+              <td>14.3%</td>
+              <td>Fixed 30-min Campus Drop-Point slots + Squad pickup</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="card-accent" style="display:flex; flex-direction:column; justify-content:space-between;">
+        <div>
+          <p class="eyebrow">Strategic Wedge</p>
+          <h2 style="font-size:21pt; color:var(--cream); margin-bottom:10pt;">Why Voice + Dabba Together?</h2>
+          <ul>
+            <li><strong>On-demand + Subscription in one UX:</strong> Students who skip mess meals split between delivery apps and tiffins — MealMate serves both in one assistant.</li>
+            <li><strong>Multilingual Access:</strong> Students naturally speak Hinglish, Marathlish, Hindi, and Marathi (<em>“friday ke liye rajma ko vote do”</em>, <em>“200 च्या आत व्हेज बिर्याणी”</em>).</li>
+            <li><strong>Zero Surprise Fees:</strong> Dabba mode enforces <code>all_inclusive=True</code> — students see one upfront all-inclusive price, with zero fee language leaked in AI replies.</li>
+          </ul>
+        </div>
+        <div style="background:rgba(245,240,223,0.1); padding:10pt; border-radius:10pt; font-size:9.5pt;">
+          <strong>Retention Flywheel:</strong> Squad invite codes + daily menu voting turn solo lunch buyers into recurring campus cohorts.
+        </div>
+      </div>
+    </div>
+
+    <div class="footer-row">
+      <span>Every feature traces back to a quantified student pain point</span>
+      <span>Slide 4 / 10</span>
+    </div>
+  </section>
+
+  <!-- SLIDE 5: DUAL-MODE PRODUCT -->
+  <section class="slide">
+    <div class="header-row">
+      <div>
+        <div class="eyebrow">Working Prototype Overview</div>
+        <h2>One Unified Assistant, Two Independent Modes</h2>
+      </div>
+      <span class="pill">Live MVP at localhost:3000</span>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div>
+          <span class="tag-green" style="margin-bottom:8pt;">Mode 1 · food_order</span>
+          <h3>On-Demand Swiggy Storefront + AI</h3>
+          <ul>
+            <li><strong>Menu-First Grid &amp; Picked For You:</strong> Browse 51 simulated dishes with Veg/Jain/No-Onion-Garlic/Budget/Cuisine filters and IST meal-slot recommendations.</li>
+            <li><strong>Morphing Voice Orb:</strong> Corner AI dock expands into a zero-scroll voice stage, then docks back with an optional <strong>AI Action Flow</strong> ghost cursor.</li>
+            <li><strong>Explicit Source Separation:</strong> Manual button clicks (<code>+ ADD</code>, <code>Undo</code>, <code>Confirm</code>) execute instantly without triggering AI choreography.</li>
+            <li><strong>Safe Demo Checkout:</strong> Deterministic order read-back + explicit confirmation gate before creating a simulated demo order number.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="card">
+        <div>
+          <span class="tag-green" style="background:var(--terracotta); margin-bottom:8pt;">Mode 2 · dabba</span>
+          <h3>Campus Dabba Weekly Subscriptions</h3>
+          <ul>
+            <li><strong>Verified Weekly Plans:</strong> All-inclusive 5-lunch weekly plans with zero hidden fees and instant Pause/Resume.</li>
+            <li><strong>Carry-Forward Credit Wallet:</strong> Unused meal credits roll forward automatically; top up demo credits in one tap.</li>
+            <li><strong>Campus Drop Points &amp; Squads:</strong> Pick fixed 30-minute campus pickup gates (Academic Block B, Hostel Gate, etc.) and join friend squads via invite code.</li>
+            <li><strong>Weekly Menu Voting:</strong> Vote/unvote per day on upcoming dishes, scoped to authenticated phone sessions.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="footer-row">
+      <span>Mode switching preserves both cart and dabba_state independently in Postgres + Zustand</span>
+      <span>Slide 5 / 10</span>
+    </div>
+  </section>
+
+  <!-- SLIDE 6: MULTILINGUAL VOICE & ASR PIPELINE -->
+  <section class="slide">
+    <div class="header-row">
+      <div>
+        <div class="eyebrow">Voice &amp; ASR Architecture</div>
+        <h2>Solving Indian-Accent &amp; Code-Mixed Speech Recognition</h2>
+      </div>
+      <span class="pill">en-IN · hi-IN · mr-IN</span>
+    </div>
+
+    <div class="grid-3">
+      <div class="card">
+        <div>
+          <h3>1. Dual Speech Capture</h3>
+          <ul>
+            <li><strong>Browser Mode (Default):</strong> Web Speech API (<code>maxAlternatives=5</code>) + automatic server fallback on confidence &lt; 0.60.</li>
+            <li><strong>Local Whisper Mode:</strong> Primary <code>faster-whisper</code> (<code>small</code>, int8 CPU) with dish-name <code>initial_prompt</code> &amp; 8s timeout fallback.</li>
+            <li><strong>Echo-Safe Barge-In:</strong> Ignores ASR during TTS + 800ms cooldown; VAD tuned to RMS &gt; 0.20 for 600ms after 1000ms guard.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="card">
+        <div>
+          <h3>2. Catalog-Grounded Corrector</h3>
+          <ul>
+            <li><strong>Problem Solved:</strong> Fixes homophones like <em>“which biryani” &rarr; “veg biryani”</em> without brittle hand-coded rules.</li>
+            <li><strong>~O(1) Retrieval:</strong> SymSpell delete index + script-aware phonetics (Devanagari transliteration + English consonant skeletons).</li>
+            <li><strong>Global DP Alignment:</strong> Weighted interval scheduling guarantees every edit stays inside the verified catalog.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="card">
+        <div>
+          <h3>3. Transparent UX &amp; TTS</h3>
+          <ul>
+            <li><strong>One-Tap ASR Undo:</strong> Shows <code>“heard: &lt;raw&gt;”</code> with an Undo button that resubmits with <code>skip_asr_correction=true</code>.</li>
+            <li><strong>Natural Voice Output:</strong> Sarvam Bulbul TTS when keyed, automatic browser <code>speechSynthesis</code> fallback when keyless.</li>
+            <li><strong>Full Observability:</strong> PII-redacted structured logs + Judge Trace Drawer showing raw N-best, edits, and timing.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="footer-row">
+      <span>Zero hard dependencies: boots and transcribes even with all cloud keys unset</span>
+      <span>Slide 6 / 10</span>
+    </div>
+  </section>
+
+  <!-- SLIDE 7: SEMANTIC NLU & TIERED AUTONOMY -->
+  <section class="slide">
+    <div class="header-row">
+      <div>
+        <div class="eyebrow">AI Routing &amp; Safety Guardrails</div>
+        <h2>pgvector Semantic Router + Tiered-Autonomy Policy Gate</h2>
+      </div>
+      <span class="pill">Zero Unconfirmed T2 Actions</span>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div>
+          <h3>Mode-Aware Semantic Router</h3>
+          <ul>
+            <li><strong>384-dim Multilingual Embeddings:</strong> <code>paraphrase-multilingual-MiniLM-L12-v2</code> indexed with <code>pgvector</code> HNSW across English, Hindi, Marathi, Hinglish &amp; Marathlish exemplars.</li>
+            <li><strong>Domain Isolation:</strong> Filters out Dabba intents in <code>food_order</code> mode (and vice versa) so food queries never misfire into credit checks.</li>
+            <li><strong>Confidence Tiering:</strong> &ge;0.85 executes directly; 0.60–0.84 clarifies; &lt;0.60 falls back to LLM / food search; affirmations hit deterministic safety bypasses first.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="card">
+        <div>
+          <h3>Tiered Tool Policy (Deterministic Gate)</h3>
+          <table>
+            <thead>
+              <tr><th>Tier</th><th>Tools</th><th>Policy Enforcement</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>T0 (Read)</strong></td>
+                <td><code>search_menu</code>, <code>show_cart</code>, <code>view_menu</code></td>
+                <td>Auto-execute after catalog grounding</td>
+              </tr>
+              <tr>
+                <td><strong>T1 (Cart)</strong></td>
+                <td><code>add_item</code>, <code>remove_item</code>, <code>update_qty</code></td>
+                <td>Execute with Undo + cross-restaurant conflict check</td>
+              </tr>
+              <tr>
+                <td><strong>T2 (Irreversible)</strong></td>
+                <td><code>place_order</code>, <code>set_address</code>, <code>subscribe</code></td>
+                <td><strong>Blocked without explicit read-back &amp; user confirmation</strong></td>
+              </tr>
+            </tbody>
+          </table>
+          <p style="font-size:9pt; margin-top:8pt; color:var(--tomato); font-weight:600;">
+            Safety Guarantee: <code>place_food_order</code> is never exposed to any LLM or MCP call; prompt-injection menu strings are quarantined.
+          </p>
+        </div>
+      </div>
+    </div>
+
+    <div class="footer-row">
+      <span>LLM outputs structured tool calls only — deterministic Python owns state, cart, and totals</span>
+      <span>Slide 7 / 10</span>
+    </div>
+  </section>
+
+  <!-- SLIDE 8: PRICING, PERSONALIZATION & OBSERVABILITY -->
+  <section class="slide">
+    <div class="header-row">
+      <div>
+        <div class="eyebrow">Deterministic Core &amp; Trust</div>
+        <h2>Integer-Paise Pricing, IST Recommendations &amp; Judge Trace</h2>
+      </div>
+      <span class="pill">No Hallucinated Totals</span>
+    </div>
+
+    <div class="grid-3">
+      <div class="card">
+        <div>
+          <h3>Deterministic Price Engine</h3>
+          <p style="margin-bottom:8pt;">All money math runs in integer paise inside unit-tested Python:</p>
+          <div style="background:rgba(33,26,21,0.06); padding:8pt; border-radius:8pt; font-family:monospace; font-size:9pt;">
+            total = food + delivery + packaging + platform_fee + tax - discount
+          </div>
+          <p style="margin-top:8pt;">In Dabba mode, <code>all_inclusive=True</code> zeroes legacy fee fields and displays one transparent plan total.</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <div>
+          <h3>IST Meal-Slot Recommender</h3>
+          <ul>
+            <li><strong>Context-Aware:</strong> Adapts to IST breakfast, lunch, snacks, and dinner windows.</li>
+            <li><strong>Constraint Gate:</strong> Enforces Veg, Jain, No-Onion-Garlic, spice cap, and budget with zero violations.</li>
+            <li><strong>Cart Pairing + Diversity:</strong> Boosts natural pairings (e.g. Biryani &rarr; Raita) with MMR restaurant diversity.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="card">
+        <div>
+          <h3>Full Audit &amp; Logging</h3>
+          <ul>
+            <li><strong>Judge Trace Drawer:</strong> Live per-turn view of heard text, N-best, ASR edits, routed intent/plan, and policy decision.</li>
+            <li><strong>Action &amp; Chat Logger:</strong> Centralized PII-redacted backend logs (<code>/api/logs</code>) + frontend Action Logs tab.</li>
+            <li><strong>Optional Live Swiggy MCP:</strong> OAuth 2.1 PKCE + <code>DEMO_MODE=1</code> fixture replay.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="footer-row">
+      <span>100% transparent pricing and auditable AI decisions</span>
+      <span>Slide 8 / 10</span>
+    </div>
+  </section>
+
+  <!-- SLIDE 9: TECH STACK & KEYLESS RESILIENCE -->
+  <section class="slide">
+    <div class="header-row">
+      <div>
+        <div class="eyebrow">Engineering Execution</div>
+        <h2>Production-Grade Stack That Boots Keyless in One Command</h2>
+      </div>
+      <span class="pill">docker compose up --build</span>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h3>Architecture &amp; Stack</h3>
+        <table>
+          <tbody>
+            <tr><td><strong>Frontend</strong></td><td>React 18, TypeScript, Vite, Tailwind CSS, Zustand + Zundo undo</td></tr>
+            <tr><td><strong>Backend</strong></td><td>Python 3.11, FastAPI, SQLAlchemy, Alembic, Pydantic v2</td></tr>
+            <tr><td><strong>Database</strong></td><td><code>pgvector/pgvector:pg16</code> (Compose / Neon) + SQLite offline fallback</td></tr>
+            <tr><td><strong>Voice / ASR</strong></td><td>Web Speech API + <code>faster-whisper</code> (int8 CPU) + Sarvam Bulbul</td></tr>
+            <tr><td><strong>NLU &amp; Safety</strong></td><td>FastEmbed 384-d + <code>pgvector</code> HNSW + SymSpell/DP + Tiered Policy</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="card">
+        <h3>Keyless Fallback Chain (Zero Crash Guarantee)</h3>
+        <ul>
+          <li><strong>No API Keys Needed:</strong> Boots on port <code>3000</code> with <code>LLM_PROVIDER=none</code> and no <code>.env</code> file.</li>
+          <li><strong>ASR Fallback:</strong> Local Whisper / Groq / Sarvam &rarr; Browser Web Speech &rarr; Always-visible text box + chips.</li>
+          <li><strong>NLU Fallback:</strong> LLM Planner &rarr; Semantic Router &rarr; Rule-based multilingual parser.</li>
+          <li><strong>TTS Fallback:</strong> Sarvam Bulbul &rarr; Browser <code>speechSynthesis</code>.</li>
+          <li><strong>DB Fallback:</strong> Local Compose Postgres &rarr; SQLite for core food-ordering flows.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="footer-row">
+      <span>Clean multi-stage Docker build serving built React SPA directly from FastAPI</span>
+      <span>Slide 9 / 10</span>
+    </div>
+  </section>
+
+  <!-- SLIDE 10: GTM, PILOT PLAYBOOK & ROADMAP -->
+  <section class="slide terracotta">
+    <div class="header-row">
+      <div>
+        <div class="eyebrow">Go-To-Market &amp; Roadmap</div>
+        <h2>Campus Pilot Playbook &amp; Commercial Flexibility</h2>
+      </div>
+      <span class="pill">Ready for Campus Pilot</span>
+    </div>
+
+    <div class="grid-3">
+      <div class="card">
+        <div>
+          <h3>Why Campus Batching Works</h3>
+          <ul>
+            <li><strong>Fixed 30-Min Drop Slots:</strong> Consolidates individual hostel/gate orders into single kitchen-to-campus dispatches.</li>
+            <li><strong>Flexible Kitchen Pricing:</strong> Platform architecture supports Swiggy-defined plan tiers without hardcoding commercial margins.</li>
+            <li><strong>Zero-Waste Carry-Forward:</strong> Unused credits roll over instead of forfeiting, directly addressing the 31.4% past-loss objection.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="card">
+        <div>
+          <h3>3-Phase Campus Rollout</h3>
+          <ul>
+            <li><strong>Phase 1 (Weeks 1–2):</strong> Pilot at JSPM RSCOE &amp; nearby Pune hostels with 2 verified kitchens and 2 drop gates.</li>
+            <li><strong>Phase 2 (Weeks 3–6):</strong> Launch Squad Referral Rewards + Daily Menu Voting to drive organic cohort growth.</li>
+            <li><strong>Phase 3 (Month 2+):</strong> Expand to multi-campus corridors and enable Swiggy MCP live fulfillment behind T2 confirmation.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="card">
+        <div>
+          <h3>Immediate Next Milestones</h3>
+          <ul>
+            <li><strong>1. Real-Audio Benchmark:</strong> Collect student dish recordings (<code>en/hi/mr</code>) to benchmark Whisper <code>base</code> vs <code>small</code> vs <code>medium</code>.</li>
+            <li><strong>2. Kitchen Hygiene Cards:</strong> Surface FSSAI &amp; prep-video trust badges to address the 22.9% quality barrier.</li>
+            <li><strong>3. Live Pilot Cohort:</strong> Onboard the 37.1% <em>“sign up this week”</em> survey respondents.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="footer-row">
+      <span>MealMate AI · Working Prototype + Primary Research Case Solution</span>
+      <span>Slide 10 / 10</span>
+    </div>
+  </section>
+
+</body>
+</html>

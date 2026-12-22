@@ -60,11 +60,20 @@ export default function DabbaPlanCards({
                   <span className="text-[11px] font-sans uppercase tracking-wider text-charcoal/65">
                     {t.dabba.plan.weekly}
                   </span>
-                </div>
+                  <span className="text-[10px] font-sans uppercase tracking-wider px-2 py-0.5 rounded-full bg-charcoal/10 text-charcoal/70 font-semibold">
+                    Simulated · Placeholder
+                  </span>
+                  <p className="text-[10px] font-sans text-charcoal/55 mt-0.5">
+                  Placeholder demo pricing
+                </p>
+              </div>
                 <h3 className="font-serif text-xl font-bold">{plan.kitchen_name}</h3>
                 <p className="text-xs font-sans text-charcoal/70 mt-0.5">
                   {plan.days_per_week} {plan.meal_type === 'lunch' ? 'Lunches' : 'Dinners'}
                   {activeDp ? ` · ${activeDp.label}` : ''}
+                </p>
+                <p className="text-[10px] font-sans text-charcoal/55 mt-0.5">
+                  Placeholder demo pricing
                 </p>
               </div>
 
@@ -80,6 +89,9 @@ export default function DabbaPlanCards({
                       {t.dabba.price.allInclusive}
                     </span>
                   )}
+                </p>
+                <p className="text-[10px] font-sans text-charcoal/55 mt-0.5">
+                  Placeholder demo pricing
                 </p>
               </div>
             </div>

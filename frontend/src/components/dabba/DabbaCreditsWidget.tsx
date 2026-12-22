@@ -26,7 +26,7 @@ export default function DabbaCreditsWidget({
         </div>
         <div>
           <p className="text-[11px] font-sans uppercase tracking-widest text-charcoal/65">
-            {t.dabba.credits.balance}
+            {t.dabba.credits.balance} · Demo Placeholder
           </p>
           <p className="font-serif text-2xl font-bold text-charcoal leading-tight tabular-nums">
             ₹{balanceRupees}
