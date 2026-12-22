@@ -197,18 +197,32 @@ class LocalWhisperAsrProvider(AsrProvider):
 
     name = "local_whisper"
     _model = None
+    _loaded_size: Optional[str] = None
 
     def __init__(self, model_size: Optional[str] = None) -> None:
         self._model_size = model_size or os.getenv("LOCAL_WHISPER_MODEL", "small")
 
     def _get_model(self):
-        if LocalWhisperAsrProvider._model is None:
+        if LocalWhisperAsrProvider._model is None or LocalWhisperAsrProvider._loaded_size != self._model_size:
             from faster_whisper import WhisperModel  # type: ignore
 
+            cache_dir = os.getenv("WHISPER_CACHE_DIR", "").strip() or None
+            if cache_dir:
+                os.makedirs(cache_dir, exist_ok=True)
             LocalWhisperAsrProvider._model = WhisperModel(
-                self._model_size, device="cpu", compute_type="int8"
+                self._model_size,
+                device="cpu",
+                compute_type="int8",
+                download_root=cache_dir,
             )
+            LocalWhisperAsrProvider._loaded_size = self._model_size
         return LocalWhisperAsrProvider._model
+
+    @classmethod
+    def warm_model(cls, model_size: Optional[str] = None) -> bool:
+        provider = cls(model_size=model_size)
+        provider._get_model()
+        return True
 
     def transcribe(
         self,
@@ -225,16 +239,24 @@ class LocalWhisperAsrProvider(AsrProvider):
             lang_short = "en"
 
         suffix = os.path.splitext(filename or "audio.webm")[1] or ".webm"
-        with tempfile.NamedTemporaryFile(suffix=suffix, delete=True) as tmp:
-            tmp.write(audio_bytes)
-            tmp.flush()
+        tmp_path = ""
+        try:
+            with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
+                tmp.write(audio_bytes)
+                tmp_path = tmp.name
             segments, _ = model.transcribe(
-                tmp.name,
+                tmp_path,
                 language=lang_short,
                 initial_prompt=bias_prompt,
                 beam_size=5,
             )
             txt = " ".join(seg.text.strip() for seg in segments if seg.text).strip()
+        finally:
+            if tmp_path and os.path.exists(tmp_path):
+                try:
+                    os.unlink(tmp_path)
+                except OSError:
+                    pass
 
         return AsrResult(
             transcript=txt,
@@ -244,9 +266,9 @@ class LocalWhisperAsrProvider(AsrProvider):
         )
 
 
-def resolve_asr_provider() -> Optional[AsrProvider]:
+def resolve_asr_provider(preferred: Optional[str] = None) -> Optional[AsrProvider]:
     """Pick the configured server-side ASR provider without crashing if keyless."""
-    pref = os.getenv("ASR_PROVIDER", "").strip().lower()
+    pref = (preferred or os.getenv("ASR_PROVIDER", "")).strip().lower()
     if pref == "local_whisper":
         return LocalWhisperAsrProvider()
     if os.getenv("GROQ_API_KEY", "").strip():
