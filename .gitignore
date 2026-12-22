@@ -41,3 +41,4 @@ postgres-data/
 # Local ASR audio recordings & external benchmarks (never commit)
 backend/app/agent/eval/local_recordings/
 backend/app/agent/eval/external/
+data/.swiggy_token.enc

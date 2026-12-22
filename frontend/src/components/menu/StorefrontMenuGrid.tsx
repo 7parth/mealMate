@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronDown, Loader2, Receipt, Search, Sparkles, X } from 'lucide-react';
+import { ChevronDown, Receipt, Search, Sparkles, X } from 'lucide-react';
 import type { UIStrings } from '../../i18n';
 import type { CartItem, CatalogMenuItem, MenuCartConflict } from '../../types';
 
@@ -184,7 +184,38 @@ export default function StorefrontMenuGrid({
       )}
 
       {/* Picked for you rail */}
-      {pickedForYou.length > 0 && (
+      {loading && pickedForYou.length === 0 ? (
+        <div aria-busy="true" aria-label="Loading picked recommendations">
+          <div className="flex items-center gap-2 mb-2.5">
+            <Sparkles size={14} className="text-butter" />
+            <h2 className="text-xs font-sans font-semibold uppercase tracking-[0.2em] text-cream/85">
+              {t.menuStore.pickedForYou}
+            </h2>
+          </div>
+          <div className="flex gap-3 overflow-x-auto pb-2 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+            {Array.from({ length: 4 }).map((_, idx) => (
+              <div
+                key={idx}
+                className="min-w-[242px] max-w-[260px] flex-shrink-0 bg-cream/90 rounded-2xl p-3.5 flex flex-col justify-between gap-3 animate-pulse motion-reduce:animate-none"
+              >
+                <div className="flex flex-col gap-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="h-3 w-20 rounded-full bg-charcoal/15" />
+                    <div className="h-4 w-10 rounded-full bg-butter/40" />
+                  </div>
+                  <div className="h-3.5 w-32 rounded-full bg-terracotta/20" />
+                  <div className="h-4 w-3/4 rounded-lg bg-charcoal/20 mt-1" />
+                  <div className="h-3 w-1/2 rounded-full bg-charcoal/12" />
+                </div>
+                <div className="flex items-center justify-between pt-1">
+                  <div className="h-5 w-14 rounded-lg bg-charcoal/20" />
+                  <div className="h-8 w-16 rounded-full bg-lettuce/25" />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : pickedForYou.length > 0 && (
         <div>
           <div className="flex items-center justify-between gap-2 mb-2.5">
             <div className="flex items-center gap-2">
@@ -199,7 +230,7 @@ export default function StorefrontMenuGrid({
               </span>
             )}
           </div>
-          <div className="flex gap-3 overflow-x-auto pb-2 snap-x">
+          <div className="flex gap-3 overflow-x-auto pb-2 snap-x [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
             {pickedForYou.map((item) => {
               const cardTarget = `picked-card-${item.listing_id}`;
               const isTargeted = activeTargetId === cardTarget;
@@ -230,7 +261,7 @@ export default function StorefrontMenuGrid({
                         </span>
                       </div>
                     )}
-                    <h3 className="font-serif text-base font-bold leading-snug line-clamp-1">
+                    <h3 className="font-sans text-[15px] font-semibold tracking-tight leading-snug line-clamp-1">
                       {item.dish}
                     </h3>
                     <p className="text-[11px] font-sans text-charcoal/70 truncate">
@@ -245,7 +276,7 @@ export default function StorefrontMenuGrid({
                   </div>
                   <div className="flex items-center justify-between gap-2 pt-1 border-t border-charcoal/10">
                     <div>
-                      <span className="font-serif font-bold text-base">₹{item.grand_total}</span>
+                      <span className="font-sans font-semibold tabular-nums text-base">₹{item.grand_total}</span>
                       {item.coupon_discount > 0 && (
                         <span className="ml-1.5 text-[10px] font-sans font-semibold text-lettuce">
                           -₹{item.coupon_discount}
@@ -441,9 +472,32 @@ export default function StorefrontMenuGrid({
 
       {/* Menu Grid */}
       {loading ? (
-        <div className="bg-chocolate/30 border border-cream/15 rounded-2xl p-10 flex items-center justify-center gap-2 text-xs font-sans text-cream/80">
-          <Loader2 size={16} className="animate-spin" />
-          <span>Loading Swiggy menu...</span>
+        <div
+          className="grid sm:grid-cols-2 gap-3.5 items-stretch"
+          aria-busy="true"
+          aria-label="Loading Swiggy menu"
+        >
+          {Array.from({ length: 6 }).map((_, idx) => (
+            <div
+              key={idx}
+              className="rounded-2xl bg-cream/90 border border-charcoal/10 p-4 flex flex-col justify-between gap-4 animate-pulse motion-reduce:animate-none"
+            >
+              <div className="flex flex-col gap-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="h-3 w-28 rounded-full bg-charcoal/15" />
+                  <div className="h-3 w-16 rounded-full bg-charcoal/10" />
+                </div>
+                <div className="h-5 w-3/4 rounded-lg bg-charcoal/20" />
+                <div className="h-3.5 w-1/2 rounded-full bg-charcoal/12" />
+                <div className="h-3 w-full rounded-full bg-charcoal/10 mt-1" />
+                <div className="h-3 w-4/5 rounded-full bg-charcoal/10" />
+              </div>
+              <div className="pt-2 border-t border-charcoal/10 flex items-center justify-between">
+                <div className="h-5 w-16 rounded-lg bg-charcoal/20" />
+                <div className="h-9 w-20 rounded-full bg-lettuce/25" />
+              </div>
+            </div>
+          ))}
         </div>
       ) : items.length === 0 ? (
         <div className="bg-chocolate/30 border border-cream/15 rounded-2xl p-8 text-center text-xs font-sans text-cream/80">
@@ -476,7 +530,7 @@ export default function StorefrontMenuGrid({
                     </span>
                   </div>
 
-                  <h3 className="font-serif text-lg font-bold leading-snug">{item.dish}</h3>
+                  <h3 className="font-sans text-[17px] font-semibold tracking-tight leading-snug">{item.dish}</h3>
                   <p className="text-xs font-sans text-charcoal/70 mt-0.5">
                     {item.restaurant} · ★ {item.rating.toFixed(1)} · {item.delivery_time_minutes}{' '}
                     {t.minUnit}
@@ -512,7 +566,7 @@ export default function StorefrontMenuGrid({
                   <div className="flex items-center justify-between gap-2 pt-2 border-t border-charcoal/10">
                     <div>
                       <div className="flex items-baseline gap-1.5">
-                        <span className="font-serif text-xl font-bold">₹{item.grand_total}</span>
+                        <span className="font-sans text-lg font-semibold tabular-nums">₹{item.grand_total}</span>
                         {item.coupon_discount > 0 && (
                           <span className="text-[10px] font-sans font-semibold px-1.5 py-0.5 rounded bg-lettuce/15 text-lettuce">
                             -₹{item.coupon_discount}
@@ -550,7 +604,7 @@ export default function StorefrontMenuGrid({
                           {t.breakdown}
                         </span>
                       </div>
-                      <h4 className="font-serif text-sm font-bold text-charcoal truncate">
+                      <h4 className="font-sans text-sm font-semibold tracking-tight text-charcoal truncate">
                         {item.dish}
                       </h4>
                     </div>
@@ -601,7 +655,7 @@ export default function StorefrontMenuGrid({
                       <span className="text-[10px] font-sans uppercase tracking-wider text-charcoal/60 block leading-none">
                         {t.total}
                       </span>
-                      <span className="font-serif text-lg font-bold text-charcoal leading-tight">
+                      <span className="font-sans text-base font-semibold tabular-nums text-charcoal leading-tight">
                         ₹{item.grand_total}
                       </span>
                     </div>

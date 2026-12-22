@@ -29,6 +29,8 @@ class SessionResponse(BaseModel):
     session_id: str
     language: str
     status: str
+    cart: list[dict] = []
+    current_address: str | None = None
 
 
 @router.post("", response_model=SessionResponse)
@@ -63,10 +65,23 @@ def get_session(
     s = db.get(ConversationSession, session_id)
     if not s:
         raise HTTPException(status_code=404, detail="Session not found")
+    cart: list[dict] = []
+    current_address: str | None = None
+    if s.state_json:
+        try:
+            raw = json.loads(s.state_json)
+            if isinstance(raw.get("cart"), list):
+                cart = raw["cart"]
+            if isinstance(raw.get("current_address"), str):
+                current_address = raw["current_address"]
+        except Exception:
+            pass
     return SessionResponse(
         session_id=s.id,
         language=s.language,
         status=s.status.value,
+        cart=cart,
+        current_address=current_address,
     )
 
 

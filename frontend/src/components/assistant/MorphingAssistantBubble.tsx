@@ -54,7 +54,7 @@ export default function MorphingAssistantBubble({
   flowSteps,
   cornerMessage,
   onDismissFlow,
-  micIcon,
+  micIcon: _micIcon,
   micClass,
   micLabel,
   t,
@@ -268,21 +268,29 @@ export default function MorphingAssistantBubble({
           )}
 
           {/* Compact Corner Floating Bubble Controls */}
-          <div className="flex items-center gap-2 bg-charcoal/95 border border-butter/60 rounded-full p-1.5 shadow-2xl backdrop-blur-md">
+          <div className="flex items-center gap-1.5 bg-charcoal/95 border border-butter/55 rounded-full p-1.5 shadow-[0_14px_36px_rgba(20,12,8,0.5)] backdrop-blur-md">
             <button
               type="button"
               onClick={voiceState !== 'idle' ? onStopControl : onMicPress}
               aria-label={voiceState !== 'idle' ? t.stop : micLabel}
-              className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors ${
+              className={`relative w-10 h-10 rounded-full flex items-center justify-center transition-all ${
                 voiceState === 'idle'
                   ? 'bg-cream/15 text-cream hover:bg-butter hover:text-charcoal'
+                  : voiceState === 'listening'
+                  ? 'bg-butter text-charcoal ring-2 ring-butter/50'
                   : micClass
               }`}
             >
+              {voiceState === 'listening' && (
+                <span
+                  aria-hidden="true"
+                  className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-tomato border border-charcoal animate-pulse"
+                />
+              )}
               {voiceState === 'speaking' || voiceState === 'thinking' ? (
                 <Square size={14} fill="currentColor" />
               ) : voiceState === 'listening' ? (
-                micIcon
+                <Square size={13} fill="currentColor" />
               ) : (
                 <Mic size={16} />
               )}
@@ -293,12 +301,20 @@ export default function MorphingAssistantBubble({
               data-agent-target="ai-corner-dock"
               onClick={handleExpandClick}
               aria-label={t.aiBubble.openAssistant}
-              className="inline-flex items-center gap-2 pl-2 pr-4 py-2 rounded-full bg-butter text-charcoal font-sans text-xs font-bold uppercase tracking-wider hover:opacity-95 transition-opacity"
+              className="inline-flex items-center gap-2 pl-2.5 pr-4 py-2 rounded-full bg-butter text-charcoal font-sans text-xs font-bold uppercase tracking-wider hover:opacity-95 transition-opacity"
             >
-              <Sparkles size={15} />
-              <span>{t.aiBubble.askAi}</span>
+              <Sparkles size={14} />
+              <span>
+                {voiceState === 'listening'
+                  ? 'Listening'
+                  : voiceState === 'thinking'
+                  ? 'Thinking'
+                  : voiceState === 'speaking'
+                  ? 'Speaking'
+                  : t.aiBubble.askAi}
+              </span>
               {alwaysOnMic && (
-                <span className="w-2 h-2 rounded-full bg-terracotta animate-pulse" />
+                <span className="w-2 h-2 rounded-full bg-tomato animate-pulse" />
               )}
             </button>
           </div>

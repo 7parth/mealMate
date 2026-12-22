@@ -44,6 +44,8 @@ interface PrefsState {
   favoriteCuisines: string[];
   speechRate: number;
   showActionFlow: boolean;
+  liveMcpMode: boolean;
+  selectedAddressId: string;
   mode: MealMateMode;
   dabbaState: DabbaState;
   favourites: FavouriteOrder[];
@@ -58,6 +60,8 @@ interface PrefsState {
   toggleFavoriteCuisine: (cuisine: string) => void;
   setSpeechRate: (rate: number) => void;
   toggleShowActionFlow: () => void;
+  setLiveMcpMode: (enabled: boolean) => void;
+  setSelectedAddressId: (addressId: string) => void;
   setMode: (mode: MealMateMode) => void;
   toggleMode: () => void;
   setDabbaState: (patch: Partial<DabbaState>) => void;
@@ -113,6 +117,8 @@ export const usePrefsStore = create<PrefsState>()(
       favoriteCuisines: [],
       speechRate: 1.0,
       showActionFlow: true,
+      liveMcpMode: false,
+      selectedAddressId: '',
       mode: 'food_order',
       dabbaState: { ...DEFAULT_DABBA_STATE },
       favourites: [],
@@ -161,6 +167,8 @@ export const usePrefsStore = create<PrefsState>()(
         }),
       setSpeechRate: (speechRate) => set({ speechRate }),
       toggleShowActionFlow: () => set((s) => ({ showActionFlow: !s.showActionFlow })),
+      setLiveMcpMode: (liveMcpMode) => set({ liveMcpMode }),
+      setSelectedAddressId: (selectedAddressId) => set({ selectedAddressId }),
       setMode: (mode) => set({ mode }),
       toggleMode: () =>
         set((s) => ({ mode: s.mode === 'food_order' ? 'dabba' : 'food_order' })),

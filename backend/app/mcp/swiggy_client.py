@@ -11,10 +11,13 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import hmac
 import json
+import os
 import secrets
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import urlencode
 
@@ -50,10 +53,88 @@ class _TokenBundle:
     expires_at: float
 
 
-# In-memory state (never persisted to disk in plaintext per Swiggy docs)
+# In-memory state + encrypted local cache (never persisted in plaintext)
 _registered_clients: dict[str, str] = {}   # redirect_uri -> client_id
 _pending_states: dict[str, _PendingAuth] = {}  # state -> _PendingAuth
 _token_store: dict[str, _TokenBundle] = {}     # key ("default") -> _TokenBundle
+_TOKEN_CACHE_PATH = Path(__file__).resolve().parents[3] / "data" / ".swiggy_token.enc"
+
+
+def _token_cipher_key() -> bytes:
+    secret = (
+        os.getenv("SWIGGY_TOKEN_SECRET")
+        or os.getenv("AUTH_SECRET")
+        or os.getenv("DATABASE_URL")
+        or "mealmate-local-swiggy-mcp-key"
+    )
+    return hashlib.sha256(secret.encode("utf-8")).digest()
+
+
+def _xor_keystream(data: bytes, key: bytes, nonce: bytes) -> bytes:
+    out = bytearray(len(data))
+    counter = 0
+    offset = 0
+    while offset < len(data):
+        block = hashlib.sha256(key + nonce + counter.to_bytes(4, "big")).digest()
+        take = min(len(block), len(data) - offset)
+        for i in range(take):
+            out[offset + i] = data[offset + i] ^ block[i]
+        offset += take
+        counter += 1
+    return bytes(out)
+
+
+def _save_token_cache() -> None:
+    try:
+        payload = json.dumps(
+            {
+                k: {
+                    "access_token": v.access_token,
+                    "refresh_token": v.refresh_token,
+                    "expires_at": v.expires_at,
+                }
+                for k, v in _token_store.items()
+            }
+        ).encode("utf-8")
+        key = _token_cipher_key()
+        nonce = os.urandom(16)
+        ciphertext = _xor_keystream(payload, key, nonce)
+        mac = hmac.new(key, nonce + ciphertext, hashlib.sha256).digest()
+        _TOKEN_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        _TOKEN_CACHE_PATH.write_text(
+            base64.urlsafe_b64encode(nonce + mac + ciphertext).decode("ascii"),
+            encoding="utf-8",
+        )
+    except Exception:
+        pass
+
+
+def _load_token_cache() -> None:
+    if not _TOKEN_CACHE_PATH.exists():
+        return
+    try:
+        raw = base64.urlsafe_b64decode(_TOKEN_CACHE_PATH.read_text(encoding="utf-8").strip())
+        if len(raw) < 48:
+            return
+        nonce, mac, ciphertext = raw[:16], raw[16:48], raw[48:]
+        key = _token_cipher_key()
+        expected_mac = hmac.new(key, nonce + ciphertext, hashlib.sha256).digest()
+        if not hmac.compare_digest(mac, expected_mac):
+            return
+        plaintext = _xor_keystream(ciphertext, key, nonce)
+        parsed = json.loads(plaintext.decode("utf-8"))
+        for k, v in parsed.items():
+            if isinstance(v, dict) and v.get("access_token"):
+                _token_store[k] = _TokenBundle(
+                    access_token=str(v["access_token"]),
+                    refresh_token=v.get("refresh_token"),
+                    expires_at=float(v.get("expires_at", 0.0)),
+                )
+    except Exception:
+        pass
+
+
+_load_token_cache()
 
 
 def _pkce_pair() -> tuple[str, str]:
@@ -140,6 +221,7 @@ async def exchange_code(code: str, state: str, key: str = "default") -> dict[str
         refresh_token=data.get("refresh_token"),
         expires_at=time.time() + expires_in,
     )
+    _save_token_cache()
     return {"connected": True, "expires_in": expires_in}
 
 
@@ -168,6 +250,7 @@ async def _refresh_token(bundle: _TokenBundle, key: str = "default") -> _TokenBu
         expires_at=time.time() + expires_in,
     )
     _token_store[key] = updated
+    _save_token_cache()
     return updated
 
 
@@ -182,12 +265,21 @@ async def get_valid_access_token(key: str = "default") -> str:
 
 
 def is_connected(key: str = "default") -> bool:
+    if key not in _token_store:
+        _load_token_cache()
     bundle = _token_store.get(key)
     return bool(bundle and bundle.access_token)
 
 
 def disconnect(key: str = "default") -> None:
     _token_store.pop(key, None)
+    if not _token_store:
+        try:
+            _TOKEN_CACHE_PATH.unlink(missing_ok=True)
+        except Exception:
+            pass
+    else:
+        _save_token_cache()
 
 
 # ── Tool result parsing (from Swiggy Builders Club read-tool-results.md) ──────

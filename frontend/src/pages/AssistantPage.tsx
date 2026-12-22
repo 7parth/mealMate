@@ -223,6 +223,10 @@ export default function AssistantPage() {
     addSavedAddress,
     showActionFlow,
     toggleShowActionFlow,
+    liveMcpMode,
+    setLiveMcpMode,
+    selectedAddressId,
+    setSelectedAddressId,
     user,
     mode,
     setMode,
@@ -392,10 +396,8 @@ export default function AssistantPage() {
   }, [stopTTS, stopRecognition, stopVadMonitor]);
 
   // Live Swiggy MCP mode (search & cart preview; explicit read-back before live confirmation)
-  const [liveMcpMode, setLiveMcpMode] = useState(false);
   const [mcpConnected, setMcpConnected] = useState(false);
   const [mcpAddresses, setMcpAddresses] = useState<SwiggyMcpAddress[]>([]);
-  const [selectedAddressId, setSelectedAddressId] = useState<string>('');
   const [mcpAddressConfirmed, setMcpAddressConfirmed] = useState(false);
   const [showMcpAddressPicker, setShowMcpAddressPicker] = useState(false);
   const [lastLiveQuery, setLastLiveQuery] = useState<string>('');
@@ -427,7 +429,7 @@ export default function AssistantPage() {
   const [pickedForYou, setPickedForYou] = useState<CatalogMenuItem[]>([]);
   const [mealSlot, setMealSlot] = useState<string | undefined>(undefined);
   const [catalogCuisines, setCatalogCuisines] = useState<string[]>([]);
-  const [catalogLoading, setCatalogLoading] = useState(false);
+  const [catalogLoading, setCatalogLoading] = useState(true);
   const [menuSearchQuery, setMenuSearchQuery] = useState('');
   const [menuDietFilter, setMenuDietFilter] = useState<'all' | 'veg' | 'non_veg'>(() =>
     vegOnly ? 'veg' : 'all'
@@ -649,6 +651,12 @@ export default function AssistantPage() {
           if (!cancelled) {
             setSessionId(persisted);
             usePrefsStore.getState().setSessionId(persisted);
+            if (Array.isArray(s.cart) && s.cart.length > 0) {
+              setCartState(s.cart);
+            }
+            if (typeof s.current_address === 'string' && s.current_address.trim()) {
+              setConfirmedAddress(s.current_address);
+            }
             const sLang = (s.language === 'hi-IN' || s.language === 'mr-IN' ? s.language : 'en-IN') as AppLanguage;
             setMessages([{ role: 'assistant', text: welcomeMessage(sLang) }]);
           }
@@ -1151,43 +1159,58 @@ export default function AssistantPage() {
       }, delayMs);
     };
 
-    const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-    const recordedChunksRef = useRef<BlobPart[]>([]);
-    if (typeof MediaRecorder !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
-      navigator.mediaDevices
-        .getUserMedia({ audio: true })
-        .then((stream) => {
-          if (handled) {
-            stream.getTracks().forEach((t) => t.stop());
-            return;
-          }
-          const mr = new MediaRecorder(stream);
-          mediaRecorderRef.current = mr;
-          mr.ondataavailable = (ev) => {
-            if (ev.data && ev.data.size > 0) recordedChunksRef.current.push(ev.data);
-          };
-          mr.start();
-        })
-        .catch(() => {
-          /* MediaRecorder optional; SpeechRecognition continues */
-        });
+    let activeMediaRecorder: MediaRecorder | null = null;
+    let ownsTempStream = false;
+    const recordedChunks: BlobPart[] = [];
+    const existingVadStream = mediaStreamRef.current;
+    const hasLiveVadStream = Boolean(
+      existingVadStream && existingVadStream.getAudioTracks().some((t) => t.readyState === 'live')
+    );
+
+    const attachRecorder = (stream: MediaStream, isTempStream: boolean) => {
+      if (handled) {
+        if (isTempStream) stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      ownsTempStream = isTempStream;
+      const mr = new MediaRecorder(stream);
+      activeMediaRecorder = mr;
+      mr.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) recordedChunks.push(ev.data);
+      };
+      mr.start();
+    };
+
+    if (typeof MediaRecorder !== 'undefined') {
+      if (hasLiveVadStream && existingVadStream) {
+        attachRecorder(existingVadStream, false);
+      } else if (navigator.mediaDevices?.getUserMedia) {
+        navigator.mediaDevices
+          .getUserMedia({ audio: true })
+          .then((stream) => attachRecorder(stream, true))
+          .catch(() => {
+            /* MediaRecorder optional; SpeechRecognition continues */
+          });
+      }
     }
 
     const stopMediaRecorder = (): Promise<Blob | null> =>
       new Promise((resolve) => {
-        const mr = mediaRecorderRef.current;
+        const mr = activeMediaRecorder;
         if (!mr || mr.state === 'inactive') {
           resolve(null);
           return;
         }
         mr.onstop = () => {
           const blob =
-            recordedChunksRef.current.length > 0
-              ? new Blob(recordedChunksRef.current, { type: mr.mimeType || 'audio/webm' })
+            recordedChunks.length > 0
+              ? new Blob(recordedChunks, { type: mr.mimeType || 'audio/webm' })
               : null;
-          mr.stream.getTracks().forEach((t) => t.stop());
-          mediaRecorderRef.current = null;
-          recordedChunksRef.current = [];
+          if (ownsTempStream) {
+            mr.stream.getTracks().forEach((t) => t.stop());
+          }
+          activeMediaRecorder = null;
+          recordedChunks.length = 0;
           resolve(blob);
         };
         try {
@@ -1309,6 +1332,7 @@ export default function AssistantPage() {
     r.onerror = (e: SpeechRecognitionErrorEvent) => {
       if (handled) return;
       handled = true;
+      void stopMediaRecorder();
       stopRecognition();
       // In always-on mode, no-speech and aborted are normal idle pauses — silently keep listening
       if (alwaysOnMicRef.current && (e.error === 'no-speech' || e.error === 'aborted')) {
@@ -1382,11 +1406,14 @@ export default function AssistantPage() {
       const res = await getSwiggyMcpAddresses(sessionId ?? 'default');
       const list = res.addresses ?? [];
       setMcpAddresses(list);
+      const persistedAddr = usePrefsStore.getState().selectedAddressId;
       const defaultId = res.resolution?.defaultAddressId ?? '';
-      const validDefault = list.some((a) => a.id === defaultId) ? defaultId : '';
-      setSelectedAddressId(validDefault);
+      const validAddr =
+        (persistedAddr && list.some((a) => a.id === persistedAddr) ? persistedAddr : '') ||
+        (list.some((a) => a.id === defaultId) ? defaultId : '');
+      setSelectedAddressId(validAddr);
       setMcpAddressConfirmed(false);
-      setShowMcpAddressPicker(list.length > 0 && !validDefault);
+      setShowMcpAddressPicker(list.length > 0 && !validAddr);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to load Swiggy addresses';
       if (msg.includes('401')) {
@@ -1930,7 +1957,17 @@ export default function AssistantPage() {
       if (typeof snapAddr === 'string' && snapAddr.trim()) {
         setConfirmedAddress(snapAddr);
       }
-      const pq = res.state_snapshot?.pending_question as { type?: string } | null | undefined;
+      const pq = res.state_snapshot?.pending_question as
+        | {
+            type?: string;
+            listing_id?: number;
+            quantity?: number;
+            current_restaurant?: string;
+            new_item?: string;
+            new_restaurant?: string;
+          }
+        | null
+        | undefined;
       setPendingQuestionType(pq?.type ?? null);
 
       const addedOrUpdated = nextCart.find((nextItem) => {
@@ -2032,17 +2069,44 @@ export default function AssistantPage() {
         ]);
       } else {
         commitTurnState();
+        const isReplaceCart = pq?.type === 'replace_cart';
+        if (isReplaceCart && pq) {
+          const conflictListingId = pq.listing_id ?? nextResults[0]?.listing_id;
+          const conflictNewItem = pq.new_item ?? nextResults[0]?.dish ?? 'New item';
+          const conflictNewRestaurant =
+            pq.new_restaurant ?? nextResults[0]?.restaurant ?? 'another restaurant';
+          const conflictCurrentRestaurant =
+            pq.current_restaurant ?? prevCartSnapshot[0]?.restaurant_name ?? 'current restaurant';
+          if (typeof conflictListingId === 'number') {
+            setCartConflict({
+              type: 'replace_cart',
+              listing_id: conflictListingId,
+              quantity: pq.quantity ?? 1,
+              current_restaurant: conflictCurrentRestaurant,
+              new_item: conflictNewItem,
+              new_restaurant: conflictNewRestaurant,
+            });
+          }
+        }
         if (isFoodMode) {
           const replyRunId = ++flowRunIdRef.current;
           setAssistantExpanded(false);
-          setFlowSteps([{ id: 'reply', label: 'MealMate AI', status: 'done' }]);
+          setFlowSteps([
+            {
+              id: 'reply',
+              label: isReplaceCart ? 'Confirm Cart Change' : 'MealMate AI',
+              status: 'done',
+            },
+          ]);
           setCornerMessage(res.response_text);
-          window.setTimeout(() => {
-            if (flowRunIdRef.current === replyRunId) {
-              setFlowSteps([]);
-              setCornerMessage(null);
-            }
-          }, 7000);
+          if (!isReplaceCart) {
+            window.setTimeout(() => {
+              if (flowRunIdRef.current === replyRunId) {
+                setFlowSteps([]);
+                setCornerMessage(null);
+              }
+            }, 7000);
+          }
         }
       }
       spoke = true;
@@ -2082,6 +2146,7 @@ export default function AssistantPage() {
     try {
       const s = await createSession(language);
       setSessionId(s.session_id);
+      usePrefsStore.getState().setSessionId(s.session_id);
       const hint = getTimeGreetingHint(language);
       setMessages([
         {
@@ -2418,7 +2483,7 @@ export default function AssistantPage() {
           {!assistantSettingsOpen ? (
             <>
               {/* Zero-scroll Voice Orb Stage (ChatGPT Voice / Gemini Live inspired) */}
-              <div className="flex flex-col items-center justify-center gap-3 py-2">
+              <div className="flex flex-col items-center justify-center gap-3 py-1">
                 <VoiceOrb
                   voiceState={voiceState}
                   alwaysOnMic={alwaysOnMic}
@@ -2427,10 +2492,41 @@ export default function AssistantPage() {
                   ariaLabel={alwaysOnMic ? t.turnOffHandsFree : micLabel}
                 />
 
-                {/* Single-turn live caption (no scrolling chat wall) */}
+                {/* Quick voice controls right beneath the orb */}
+                <div className="flex items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !muted;
+                      setMuted(next);
+                      mutedRef.current = next;
+                      if (next) stopTTS();
+                    }}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-sans border transition-colors ${
+                      muted
+                        ? 'bg-tomato/25 border-tomato/50 text-cream'
+                        : 'bg-cream/10 border-cream/20 text-cream/85 hover:bg-cream/20'
+                    }`}
+                  >
+                    {muted ? <VolumeX size={12} /> : <Volume2 size={12} />}
+                    <span>{muted ? 'Voice muted' : 'Voice on'}</span>
+                  </button>
+
+                  {voiceState !== 'idle' && (
+                    <button
+                      type="button"
+                      onClick={handleStopControl}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-sans font-semibold bg-butter text-charcoal hover:opacity-95 transition-opacity"
+                    >
+                      <span>{t.stop}</span>
+                    </button>
+                  )}
+                </div>
+
+                {/* Single-turn live caption card (no scrolling chat wall) */}
                 <div
                   aria-live="polite"
-                  className="w-full max-w-md min-h-[4.75rem] flex flex-col items-center justify-center text-center gap-1.5 px-2"
+                  className="w-full max-w-md min-h-[4.5rem] rounded-2xl bg-chocolate/35 border border-cream/15 px-4 py-3 flex flex-col items-center justify-center text-center gap-1.5"
                 >
                   {(() => {
                     const lastUser = [...messages].reverse().find((m) => m.role === 'user');
@@ -2440,18 +2536,13 @@ export default function AssistantPage() {
 
                     if (voiceState === 'listening') {
                       return (
-                        <>
-                          <span className="text-[11px] font-sans uppercase tracking-wider text-butter font-semibold">
-                            {alwaysOnMic ? t.listeningHandsFree : t.listening}
-                          </span>
-                          <p className="text-sm font-sans text-cream/95 line-clamp-2">
-                            {interimTranscript
-                              ? `“${interimTranscript}”`
-                              : alwaysOnMic
-                              ? t.micHandsFreeHint
-                              : t.micListeningHint}
-                          </p>
-                        </>
+                        <p className="text-sm font-sans text-cream/95 line-clamp-2">
+                          {interimTranscript
+                            ? `“${interimTranscript}”`
+                            : alwaysOnMic
+                            ? t.micHandsFreeHint
+                            : t.micListeningHint}
+                        </p>
                       );
                     }
 
@@ -2933,9 +3024,30 @@ export default function AssistantPage() {
 
               {dabbaLoading && dabbaPlans.length === 0 ? (
                 <div className="flex flex-col gap-3" aria-busy="true" aria-label="Loading Campus Dabba">
-                  <div className="bg-cream/90 rounded-2xl p-5 h-20 animate-pulse" />
-                  <div className="bg-cream/90 rounded-2xl p-5 h-36 animate-pulse" />
-                  <div className="bg-cream/90 rounded-2xl p-5 h-36 animate-pulse" />
+                  <div className="bg-cream/90 rounded-2xl p-5 flex items-center justify-between gap-4 animate-pulse motion-reduce:animate-none">
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-full bg-charcoal/15" />
+                      <div className="flex flex-col gap-2">
+                        <div className="h-3 w-28 rounded-full bg-charcoal/15" />
+                        <div className="h-5 w-36 rounded-lg bg-charcoal/20" />
+                      </div>
+                    </div>
+                    <div className="h-9 w-24 rounded-full bg-terracotta/25" />
+                  </div>
+                  {[0, 1].map((idx) => (
+                    <div
+                      key={idx}
+                      className="bg-cream/90 rounded-2xl p-5 flex flex-col gap-3 animate-pulse motion-reduce:animate-none"
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="h-4 w-36 rounded-full bg-charcoal/15" />
+                        <div className="h-5 w-20 rounded-lg bg-charcoal/20" />
+                      </div>
+                      <div className="h-6 w-2/3 rounded-lg bg-charcoal/20" />
+                      <div className="h-3.5 w-1/2 rounded-full bg-charcoal/12" />
+                      <div className="h-10 w-full rounded-full bg-terracotta/25 mt-1" />
+                    </div>
+                  ))}
                 </div>
               ) : null}
               <DabbaSubscriptionCard
@@ -3175,7 +3287,7 @@ export default function AssistantPage() {
                           <span className="font-medium">
                             {c.quantity}× {c.name}
                           </span>
-                          <span className="font-serif font-bold">₹{c.final_price}</span>
+                          <span className="font-sans font-semibold tabular-nums">₹{c.final_price}</span>
                         </div>
                       ))}
                     </div>
@@ -3188,7 +3300,7 @@ export default function AssistantPage() {
                         <span>Taxes &amp; charges</span>
                         <span className="text-right">₹{liveCart.pricing.taxes_and_charges}</span>
                         <span className="font-bold text-charcoal pt-1">To pay</span>
-                        <span className="text-right font-serif font-bold text-base text-charcoal pt-1">
+                        <span className="text-right font-sans font-semibold tabular-nums text-base text-charcoal pt-1">
                           ₹{liveCart.pricing.to_pay}
                         </span>
                       </div>
@@ -3247,14 +3359,14 @@ export default function AssistantPage() {
                               </span>
                             )}
                           </div>
-                          <h3 className="font-serif text-xl font-bold">{item.name}</h3>
+                          <h3 className="font-sans text-lg font-semibold tracking-tight">{item.name}</h3>
                           <p className="text-xs font-sans text-charcoal/70">
                             {item.restaurant_name ?? 'Swiggy Restaurant'}
                             {item.rating ? ` · ★ ${item.rating}` : ''}
                           </p>
                         </div>
                         {item.price !== undefined && (
-                          <p className="font-serif text-2xl font-bold flex-shrink-0">
+                          <p className="font-sans text-xl font-semibold tabular-nums flex-shrink-0">
                             ₹{item.price}
                           </p>
                         )}
@@ -3317,7 +3429,7 @@ export default function AssistantPage() {
                             {t.simulatedTag}
                           </span>
                         </div>
-                        <h3 className="font-serif text-xl font-bold">{item.dish}</h3>
+                        <h3 className="font-sans text-lg font-semibold tracking-tight">{item.dish}</h3>
                         <p className="text-xs font-sans text-charcoal/70">
                           {item.restaurant} · {item.delivery_time_minutes} {t.minUnit} · ★ {item.rating}
                           {typeof item.distance_km === 'number' && (
@@ -3329,7 +3441,7 @@ export default function AssistantPage() {
                       </div>
 
                       <div className="text-right flex-shrink-0">
-                        <p className="font-serif text-2xl font-bold">₹{item.grand_total}</p>
+                        <p className="font-sans text-xl font-semibold tabular-nums">₹{item.grand_total}</p>
                         <button
                           type="button"
                           onClick={() => setExpandedIdx(isExpanded ? null : idx)}
@@ -3469,7 +3581,7 @@ export default function AssistantPage() {
                           +
                         </button>
                       </div>
-                      <span className="font-serif font-bold text-base ml-1">
+                      <span className="font-sans font-semibold tabular-nums text-base ml-1">
                         ₹{c.grand_total_rupees}
                       </span>
                     </div>
@@ -3485,7 +3597,7 @@ export default function AssistantPage() {
               <div className="sticky bottom-3 mt-4 pt-3 border-t border-charcoal/15 bg-cream">
                 <div className="flex items-center justify-between text-sm font-sans mb-2.5">
                   <span className="text-charcoal/75">{t.total}</span>
-                  <span className="font-serif font-bold text-lg">
+                  <span className="font-sans font-semibold tabular-nums text-lg">
                     ₹{cart.reduce((sum, c) => sum + c.grand_total_rupees, 0).toFixed(0)}
                   </span>
                 </div>
@@ -3514,7 +3626,7 @@ export default function AssistantPage() {
               {cart.reduce((sum, c) => sum + c.quantity, 0)} {t.itemsSuffix}
             </span>{' '}
             ·{' '}
-            <span className="font-serif font-bold text-sm">
+            <span className="font-sans font-semibold tabular-nums text-sm">
               ₹{cart.reduce((sum, c) => sum + c.grand_total_rupees, 0).toFixed(0)}
             </span>
           </div>
@@ -3541,7 +3653,7 @@ export default function AssistantPage() {
             <p className="text-[10px] font-sans uppercase tracking-widest text-terracotta font-semibold mb-1">
               {t.simulatedDemoCheckout}
             </p>
-            <h2 className="font-serif text-2xl font-bold mb-3">
+            <h2 className="font-sans text-xl font-semibold tracking-tight mb-3">
               {cart[0]?.restaurant_name}
             </h2>
             <div className="flex flex-col gap-1.5 border-y border-charcoal/15 py-3 mb-3 text-sm font-sans">
@@ -3577,7 +3689,7 @@ export default function AssistantPage() {
                 </div>
               )}
             </div>
-            <div className="flex items-center justify-between font-serif text-lg font-bold mb-2">
+            <div className="flex items-center justify-between font-sans text-base font-semibold tabular-nums mb-2">
               <span>{t.total}</span>
               <span>₹{cart.reduce((sum, c) => sum + c.grand_total_rupees, 0).toFixed(0)}</span>
             </div>
