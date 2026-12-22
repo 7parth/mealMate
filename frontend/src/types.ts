@@ -9,6 +9,8 @@ export interface SessionResponse {
   session_id: string;
   language: string;
   status: string;
+  cart?: CartItem[];
+  current_address?: string | null;
 }
 
 export interface SearchResultItem {

@@ -223,6 +223,10 @@ export default function AssistantPage() {
     addSavedAddress,
     showActionFlow,
     toggleShowActionFlow,
+    liveMcpMode,
+    setLiveMcpMode,
+    selectedAddressId,
+    setSelectedAddressId,
     user,
     mode,
     setMode,
@@ -392,10 +396,8 @@ export default function AssistantPage() {
   }, [stopTTS, stopRecognition, stopVadMonitor]);
 
   // Live Swiggy MCP mode (search & cart preview; explicit read-back before live confirmation)
-  const [liveMcpMode, setLiveMcpMode] = useState(false);
   const [mcpConnected, setMcpConnected] = useState(false);
   const [mcpAddresses, setMcpAddresses] = useState<SwiggyMcpAddress[]>([]);
-  const [selectedAddressId, setSelectedAddressId] = useState<string>('');
   const [mcpAddressConfirmed, setMcpAddressConfirmed] = useState(false);
   const [showMcpAddressPicker, setShowMcpAddressPicker] = useState(false);
   const [lastLiveQuery, setLastLiveQuery] = useState<string>('');
@@ -649,6 +651,12 @@ export default function AssistantPage() {
           if (!cancelled) {
             setSessionId(persisted);
             usePrefsStore.getState().setSessionId(persisted);
+            if (Array.isArray(s.cart) && s.cart.length > 0) {
+              setCartState(s.cart);
+            }
+            if (typeof s.current_address === 'string' && s.current_address.trim()) {
+              setConfirmedAddress(s.current_address);
+            }
             const sLang = (s.language === 'hi-IN' || s.language === 'mr-IN' ? s.language : 'en-IN') as AppLanguage;
             setMessages([{ role: 'assistant', text: welcomeMessage(sLang) }]);
           }
@@ -1398,11 +1406,14 @@ export default function AssistantPage() {
       const res = await getSwiggyMcpAddresses(sessionId ?? 'default');
       const list = res.addresses ?? [];
       setMcpAddresses(list);
+      const persistedAddr = usePrefsStore.getState().selectedAddressId;
       const defaultId = res.resolution?.defaultAddressId ?? '';
-      const validDefault = list.some((a) => a.id === defaultId) ? defaultId : '';
-      setSelectedAddressId(validDefault);
+      const validAddr =
+        (persistedAddr && list.some((a) => a.id === persistedAddr) ? persistedAddr : '') ||
+        (list.some((a) => a.id === defaultId) ? defaultId : '');
+      setSelectedAddressId(validAddr);
       setMcpAddressConfirmed(false);
-      setShowMcpAddressPicker(list.length > 0 && !validDefault);
+      setShowMcpAddressPicker(list.length > 0 && !validAddr);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to load Swiggy addresses';
       if (msg.includes('401')) {
@@ -2135,6 +2146,7 @@ export default function AssistantPage() {
     try {
       const s = await createSession(language);
       setSessionId(s.session_id);
+      usePrefsStore.getState().setSessionId(s.session_id);
       const hint = getTimeGreetingHint(language);
       setMessages([
         {
@@ -2471,7 +2483,7 @@ export default function AssistantPage() {
           {!assistantSettingsOpen ? (
             <>
               {/* Zero-scroll Voice Orb Stage (ChatGPT Voice / Gemini Live inspired) */}
-              <div className="flex flex-col items-center justify-center gap-3 py-2">
+              <div className="flex flex-col items-center justify-center gap-3 py-1">
                 <VoiceOrb
                   voiceState={voiceState}
                   alwaysOnMic={alwaysOnMic}
@@ -2480,10 +2492,41 @@ export default function AssistantPage() {
                   ariaLabel={alwaysOnMic ? t.turnOffHandsFree : micLabel}
                 />
 
-                {/* Single-turn live caption (no scrolling chat wall) */}
+                {/* Quick voice controls right beneath the orb */}
+                <div className="flex items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !muted;
+                      setMuted(next);
+                      mutedRef.current = next;
+                      if (next) stopTTS();
+                    }}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-sans border transition-colors ${
+                      muted
+                        ? 'bg-tomato/25 border-tomato/50 text-cream'
+                        : 'bg-cream/10 border-cream/20 text-cream/85 hover:bg-cream/20'
+                    }`}
+                  >
+                    {muted ? <VolumeX size={12} /> : <Volume2 size={12} />}
+                    <span>{muted ? 'Voice muted' : 'Voice on'}</span>
+                  </button>
+
+                  {voiceState !== 'idle' && (
+                    <button
+                      type="button"
+                      onClick={handleStopControl}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-sans font-semibold bg-butter text-charcoal hover:opacity-95 transition-opacity"
+                    >
+                      <span>{t.stop}</span>
+                    </button>
+                  )}
+                </div>
+
+                {/* Single-turn live caption card (no scrolling chat wall) */}
                 <div
                   aria-live="polite"
-                  className="w-full max-w-md min-h-[4.75rem] flex flex-col items-center justify-center text-center gap-1.5 px-2"
+                  className="w-full max-w-md min-h-[4.5rem] rounded-2xl bg-chocolate/35 border border-cream/15 px-4 py-3 flex flex-col items-center justify-center text-center gap-1.5"
                 >
                   {(() => {
                     const lastUser = [...messages].reverse().find((m) => m.role === 'user');
@@ -2493,18 +2536,13 @@ export default function AssistantPage() {
 
                     if (voiceState === 'listening') {
                       return (
-                        <>
-                          <span className="text-[11px] font-sans uppercase tracking-wider text-butter font-semibold">
-                            {alwaysOnMic ? t.listeningHandsFree : t.listening}
-                          </span>
-                          <p className="text-sm font-sans text-cream/95 line-clamp-2">
-                            {interimTranscript
-                              ? `“${interimTranscript}”`
-                              : alwaysOnMic
-                              ? t.micHandsFreeHint
-                              : t.micListeningHint}
-                          </p>
-                        </>
+                        <p className="text-sm font-sans text-cream/95 line-clamp-2">
+                          {interimTranscript
+                            ? `“${interimTranscript}”`
+                            : alwaysOnMic
+                            ? t.micHandsFreeHint
+                            : t.micListeningHint}
+                        </p>
                       );
                     }
 
