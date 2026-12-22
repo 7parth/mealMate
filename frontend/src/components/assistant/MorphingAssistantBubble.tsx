@@ -159,6 +159,7 @@ export default function MorphingAssistantBubble({
 
                 <button
                   type="button"
+                  data-tour="ai-settings"
                   onClick={onToggleSettings}
                   aria-label="Assistant settings"
                   aria-pressed={settingsOpen}
@@ -193,7 +194,7 @@ export default function MorphingAssistantBubble({
       {!expanded && (
         <div
           ref={dockRef}
-          className="fixed bottom-16 md:bottom-6 right-4 sm:right-6 z-40 flex flex-col items-end gap-2.5 max-w-[calc(100vw-2rem)]"
+          className="fixed bottom-16 md:bottom-6 right-4 sm:right-6 z-[55] flex flex-col items-end gap-2.5 max-w-[calc(100vw-2rem)]"
         >
           {showCornerPopup && (
             <div
@@ -299,6 +300,7 @@ export default function MorphingAssistantBubble({
             <button
               type="button"
               data-agent-target="ai-corner-dock"
+              data-tour="ai-dock"
               onClick={handleExpandClick}
               aria-label={t.aiBubble.openAssistant}
               className="inline-flex items-center gap-2 pl-2.5 pr-4 py-2 rounded-full bg-butter text-charcoal font-sans text-xs font-bold uppercase tracking-wider hover:opacity-95 transition-opacity"
