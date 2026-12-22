@@ -1,8 +1,24 @@
 # MealMate AI – Voice-First Multilingual Food Ordering & Campus Dabba Assistant
 
-A voice-first food ordering and Campus Dabba meal-subscription assistant for India. Speak or type in **English, Hindi, Marathi, Hinglish, or Marathlish** to browse **simulated** Swiggy restaurant options, subscribe to all-inclusive Campus Dabba weekly plans with phone-based cross-device identity, inspect the live **Judge Trace Drawer**, and place a **demo** order after explicit confirmation.
+A voice-first food ordering and Campus Dabba meal-subscription assistant for India. Speak or type in **English, Hindi, Marathi, Hinglish, or Marathlish** to browse **simulated** Swiggy restaurant options, build **multi-restaurant carts** (*"Orders will be separately delivered"*), subscribe to all-inclusive Campus Dabba weekly plans with demo phone OTP identity, inspect the live **Judge Trace & Action Logs Drawer**, and place a **demo** order after explicit confirmation.
 
-> **All simulated restaurants, dishes, prices, and Campus Dabba plans are mock/demo data. No real order or payment ever takes place (`place_food_order` is intentionally excluded).**
+> **All simulated restaurants, dishes, prices, and Campus Dabba plans are mock/placeholder data. No real order or payment ever takes place (`place_food_order` is intentionally excluded).**
+
+---
+
+## Screenshots
+
+### Assistant Storefront & Morphing AI Voice Orb (`/assistant`)
+![MealMate AI Assistant Storefront](docs/screenshots/assistant.png)
+
+### Landing Experience (`/`)
+![MealMate AI Landing Page](docs/screenshots/landing.png)
+
+---
+
+## Case Solution Deck
+
+- **[MealMate AI Case Solution (PDF)](docs/MealMate_AI_Case_Solution.pdf)** — 10-slide 16:9 deck backed by anonymous student survey research (*N = 35*).
 
 ---
 
@@ -16,41 +32,59 @@ docker compose up --build
 
 Then open **http://localhost:3000**.
 
-Or run the pre-built image:
-
-```bash
-docker run --rm -p 3000:3000 7parth/mealmate:latest
-```
-
-> Note: `7parth/mealmate:latest` is built for `linux/arm64` (Apple Silicon / ARM64). On `amd64` / x86_64 hosts, use `docker compose up --build`.
+### Cloud Deployment (Split Stack)
+- **Frontend (Vercel):** Import the repo with Root Directory `frontend` (`vercel.json` SPA rewrites included). No env vars required initially; set `VITE_API_URL=https://<your-backend>.onrender.com/api` once the backend is live.
+- **Backend (Render):** Root Directory `backend`, Build `pip install -r requirements.txt`, Start `alembic upgrade head && python -m app.seed.seed && python -m app.db.bootstrap && uvicorn app.main:app --host 0.0.0.0 --port $PORT`. Set `DATABASE_URL` (Neon Postgres), `ALLOWED_ORIGINS` (your Vercel URL), and `DISABLE_WHISPER_WARMUP=1` on 512 MB free instances.
 
 ---
 
 ## Key Features
 
-- **Zero-Scroll Voice Orb & Storefront UI (`/assistant`)**: Menu-first storefront (`StorefrontMenuGrid`), animated `VoiceOrb`, morphing corner action card with `GhostCursorLayer`, and `"heard: <original>"` + one-tap `Undo` (`skip_asr_correction`) for transparent ASR edits.
-- **Catalog-Grounded ASR Post-Correction**: Two-stage pipeline combining Web Speech `maxAlternatives=5` N-best rescoring (with dialogue priors) and `~O(1)` SymSpell + script-aware phonetic retrieval (English + Devanagari transliteration) + weighted interval scheduling DP.
-- **Tiered-Autonomy LLM Planner + Deterministic Policy Gate (`USE_LLM_PLANNER`)**: Typed Pydantic tools across `T0` (read), `T1` (reversible cart edits), and `T2` (irreversible/money/address requiring explicit confirmation + voice read-back), with untrusted-content sanitization, circuit breakers, PII-redacted logs, and a collapsible **Judge Trace Drawer**.
-- **Campus Dabba Mode**: Weekly all-inclusive meal plans, demo credit balance, campus drop-point picker, weekly menu voting, and squad invite codes.
-- **Optional Live Swiggy MCP & `DEMO_MODE=1` Replay**: OAuth 2.1 PKCE integration for `get_addresses`, `search_restaurants`, `search_menu`, `update_food_cart`, and `get_food_cart` only (`place_food_order` never exposed). Set `DEMO_MODE=1` to replay saved MCP fixtures offline under a `"Demo replay"` badge.
-- **Keyless Fallbacks**: Missing API keys never crash the app — browser Web Speech API, browser `speechSynthesis`, rule-based slot extraction, and local SQLite/seed fallbacks activate automatically with visible UI notices.
+- **Zero-Scroll Voice Orb & Storefront UI (`/assistant`)**: Menu-first storefront (`StorefrontMenuGrid`), dynamic IST `Picked For You` rail, animated `VoiceOrb`, morphing corner **Ask AI** bubble (`GhostCursorLayer`), and explicit separation of **AI Action Flow** vs. instant manual clicks (`+ ADD`, `Undo`, `Confirm`, `Cancel`).
+- **Swiggy-Style Multi-Restaurant Cart**: Order from multiple restaurants in a single cart with summary pills, *"Orders will be separately delivered"* grouping, per-item quantity controls, and a one-click **`Cart (N) · ₹Total ↓`** jump pill when options appear.
+- **Guided 6-Step Onboarding Tour**: Interactive spotlight walkthrough across **Language → Corner AI Button → Voice Orb → Settings Gear → Delivery Address → Simulated vs Live Swiggy MCP** in English, Hindi, and Marathi.
+- **Dual Speech Input & Echo-Safe Barge-In**: Browser Web Speech API (`mr-IN`, `hi-IN`, `en-IN`) by default or optional primary **Local Whisper (`faster-whisper` `small`, int8 CPU)** with dish-name `initial_prompt`, 8-second timeout fallback, and post-speech cooldown to prevent TTS self-interruption.
+- **Catalog-Grounded ASR Post-Correction**: SymSpell + script-aware phonetic retrieval (English + Devanagari transliteration) + weighted interval scheduling DP, with `"heard: <original>"` + one-tap `Undo` (`skip_asr_correction`).
+- **Mode-Scoped LLM Planner + `pgvector` Semantic Router**: 384-dim `paraphrase-multilingual-MiniLM-L12-v2` router (`pgvector` HNSW, 910 exemplars) paired with an optional `USE_LLM_PLANNER=1` planner (`gemini-3.5-flash-lite` / Groq) enforcing `T0` (read), `T1` (reversible), and `T2` (explicit read-back + confirmation) policy gates.
+- **Campus Dabba Mode (Demo Placeholder Pricing)**: Weekly all-inclusive meal plans, carry-forward demo credits, campus drop-point picker, weekly menu voting, squad invite codes, and keyless **demo OTP** sign-in.
+- **Optional Live Swiggy MCP & `DEMO_MODE=1` Replay**: OAuth 2.1 PKCE integration for `get_addresses`, `search_restaurants`, `search_menu`, `update_food_cart`, and `get_food_cart` only (`place_food_order` never exposed), with quick-search browse chips and smart `"lowest price"` / `"add it"` handling.
+- **Structured Logging & Judge Trace Drawer**: PII-redacted backend logs (`GET /api/logs`) + frontend **Action Logs** tab inside the collapsible **Judge Trace Drawer**.
 
 ---
 
-## Optional Environment Variables
+## Documentation
 
-Create a `.env` file (see `.env.example`, never commit `.env`) to enable optional cloud providers or modes:
+All project docs live in [`docs/`](docs/):
+
+- [Case Solution Deck (PDF)](docs/MealMate_AI_Case_Solution.pdf)
+- [What We Built](docs/WHAT_WE_BUILT.md)
+- [NLU Optimization](docs/NLU_OPTIMIZATION.md)
+- [Campus Dabba Implementation](docs/DABBA_IMPLEMENTATION.md)
+- [Audit Report](docs/AUDIT_REPORT.md)
+- [Codebase Audit](docs/CODEBASE_AUDIT.md)
+- [Setup Notes](docs/ANTIGRAVITY-SETUP.md)
+
+---
+
+## Environment Variables
+
+See [`.env.example`](.env.example) for all options (never commit `.env`):
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `DATABASE_URL` | `postgresql://mealmate:mealmate@db:5432/mealmate` (in Compose) / local SQLite | Postgres (`pgvector/pgvector:pg16` in `docker-compose.yml` or Neon) URL for semantic router, Dabba, auth, and recommender |
-| `LLM_PROVIDER` | `none` | Optional `groq` or `sarvam` provider |
-| `GROQ_API_KEY` | unset | Optional Groq Whisper STT / LLM slot & planner provider |
-| `GEMINI_API_KEY` | unset | Optional Gemini Flash planner / ASR selector (`google.genai`) |
-| `SARVAM_API_KEY` | unset | Optional Sarvam Saaras v4 STT & Bulbul TTS |
-| `USE_LLM_PLANNER` | `0` | Enable tiered-autonomy LLM planner (`1` requires a real LLM key; falls back to rule-based otherwise) |
-| `DEMO_MODE` | `0` | Set `1` to replay saved Swiggy MCP fixtures offline (`"Demo replay"` badge) |
-| `ENABLE_DEV_AUDIO_LOG` | `0` | Set `1` on localhost only to enable dev audio collection under gitignored `local_recordings/` |
+| `DATABASE_URL` | `postgresql://mealmate:mealmate@db:5432/mealmate` (Compose) / SQLite | Postgres (`pgvector`) URL for semantic router, Dabba, auth, and recommender |
+| `ALLOWED_ORIGINS` | `localhost:3000, localhost:5173` | Comma-separated CORS origins (e.g. your Vercel frontend URL) |
+| `LLM_PROVIDER` | `none` | `auto`, `groq`, `gemini`, `sarvam`, `openai`, `anthropic`, or `none` |
+| `GEMINI_API_KEY` | unset | Optional Gemini Flash planner (`GEMINI_PLANNER_MODEL`, default `gemini-3.5-flash-lite`) & NLU (`GEMINI_MODEL`) |
+| `GROQ_API_KEY` | unset | Optional Groq Whisper STT / LLM provider |
+| `SARVAM_API_KEY` | unset | Optional Sarvam Saaras v4 STT & Bulbul v4 Flash TTS |
+| `USE_LLM_PLANNER` | `0` | Enable tiered-autonomy `T0/T1/T2` LLM planner (`1` requires a real LLM key) |
+| `LOCAL_WHISPER_MODEL` | `small` | `base`, `small`, or `medium` (`int8` CPU) |
+| `WHISPER_CACHE_DIR` | unset | Model download directory (`/app/storage/whisper_models` in Docker) |
+| `DISABLE_WHISPER_WARMUP` | `0` | Set `1` on low-RAM hosts (e.g. Render Free 512 MB) |
+| `DEMO_MODE` | `0` | Set `1` to replay saved Swiggy MCP fixtures offline |
+| `ENABLE_FILE_LOGS` | `0` | Set `1` to persist structured backend logs to `storage/mealmate_events.log` |
+| `VITE_API_URL` | `/api` | Frontend (Vercel) override pointing to deployed backend `/api` |
 
 ---
 
@@ -69,20 +103,13 @@ npm run dev
 
 ---
 
-## Verification & Evaluation
+## Verification
 
 ```powershell
-# Backend unit, security, ASR, NLU, and planner tests (keyless)
+# Backend unit, planner, NLU, ASR, and MCP tests
 cd backend
 $env:LLM_PROVIDER='none'
 .\.venv\Scripts\python.exe -m pytest app/agent/planner/test_planner.py app/api/test_asr_security.py app/agent/test_asr_corrector.py app/agent/test_multilingual_nlu.py app/mcp/test_mcp_addresses.py -v
-
-# ASR dev / frozen-test / template-shift evaluations
-.\.venv\Scripts\python.exe -m app.agent.eval.run_ablations_and_errors
-.\.venv\Scripts\python.exe -m app.agent.eval.template_shift_check
-
-# Planner k=8 paired & adversarial evaluation
-.\.venv\Scripts\python.exe -m app.agent.planner.eval_planner
 
 # Frontend production build
 cd ..\frontend
@@ -93,7 +120,7 @@ npm run build
 
 ## Stack
 
-- **Frontend**: React 18, TypeScript, Vite, Tailwind CSS, Zustand, GSAP
-- **Backend**: Python 3.11, FastAPI, SQLAlchemy, Alembic, `psycopg`
-- **Voice & AI**: Web Speech API (`mr-IN`, `hi-IN`, `en-IN`), Catalog-Grounded SymSpell + Phonetic DP Corrector, FastEmbed + `pgvector` Semantic Router, optional Groq / Gemini / Sarvam providers
-- **Pricing**: Deterministic integer-paise engine (`app/pricing/engine.py`)
+- **Frontend**: React 18, TypeScript, Vite, Tailwind CSS, Zustand + Zundo undo, GSAP
+- **Backend**: Python 3.11, FastAPI, SQLAlchemy, Alembic, Pydantic v2, `psycopg`
+- **Voice & AI**: Web Speech API (`mr-IN`, `hi-IN`, `en-IN`), `faster-whisper`, SymSpell + Phonetic DP Corrector, FastEmbed + `pgvector` Semantic Router, optional Gemini / Groq / Sarvam providers
+- **Pricing**: Deterministic integer-paise engine (`backend/app/pricing/engine.py`)
