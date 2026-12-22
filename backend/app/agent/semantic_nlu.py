@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import math
+import os
 from typing import Optional
 
 logger = logging.getLogger(__name__)
@@ -108,6 +109,9 @@ class SemanticIntentMatcher:
         if self._model is not None:
             return True
         if self._load_failed:
+            return False
+        if os.getenv("DISABLE_EMBEDDINGS", "0") == "1" or os.getenv("DISABLE_ROUTER_WARMUP", "0") == "1":
+            self._load_failed = True
             return False
         try:
             from fastembed import TextEmbedding
