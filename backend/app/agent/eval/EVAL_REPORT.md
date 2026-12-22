@@ -8,11 +8,11 @@
 
 | Config | Entity Recall | Entity Precision | Overall WER | Translit WER | Clean False-Edit | Edit Footprint | p95 Latency |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| `baseline (default)` | 1.0000 | 1.0000 | 0.0511 | 0.0072 | 0.0000 | 0.1956 | 4.765 ms |
-| `+INDIC_XLIT` | 1.0000 | 1.0000 | 0.0511 | 0.0072 | 0.0000 | 0.1956 | 4.552 ms |
-| `+LLM_ASR_SELECT` | 1.0000 | 1.0000 | 0.0511 | 0.0072 | 0.0000 | 0.1956 | 4.470 ms |
-| `+WHISPER_NBEST` | 1.0000 | 1.0000 | 0.0511 | 0.0072 | 0.0000 | 0.1956 | 4.510 ms |
-| `combined (all flags)` | 1.0000 | 1.0000 | 0.0511 | 0.0072 | 0.0000 | 0.1956 | 4.530 ms |
+| `baseline (default)` | 1.0000 | 1.0000 | 0.0511 | 0.0072 | 0.0000 | 0.1956 | 4.560 ms |
+| `+INDIC_XLIT` | 1.0000 | 1.0000 | 0.0511 | 0.0072 | 0.0000 | 0.1956 | 4.546 ms |
+| `+LLM_ASR_SELECT` | 1.0000 | 1.0000 | 0.0511 | 0.0072 | 0.0000 | 0.1956 | 4.259 ms |
+| `+WHISPER_NBEST` | 1.0000 | 1.0000 | 0.0511 | 0.0072 | 0.0000 | 0.1956 | 4.286 ms |
+| `combined (all flags)` | 1.0000 | 1.0000 | 0.0511 | 0.0072 | 0.0000 | 0.1956 | 4.274 ms |
 
 ### Flag Defaults Recommendation
 - `USE_INDIC_XLIT=0`: Off by default because `ai4bharat-transliteration` requires `fairseq` and adds heavy startup/inference latency while rule-based transliteration already achieves strong translit-aware recall.
@@ -23,8 +23,8 @@
 
 | Split | N | Raw WER | Overall WER | Translit WER | Entity Recall | Entity Precision | Clean False-Edit | p95 Latency |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `dev` | 252 | 0.1512 | 0.0511 | 0.0072 | 1.0000 | 1.0000 | 0.0000 | 4.765 ms |
-| `test (frozen)` | 250 | 0.1609 | 0.0505 | 0.0084 | 1.0000 | 1.0000 | 0.0000 | 5.798 ms |
+| `dev` | 252 | 0.1512 | 0.0511 | 0.0072 | 1.0000 | 1.0000 | 0.0000 | 4.560 ms |
+| `test (frozen)` | 250 | 0.1609 | 0.0505 | 0.0084 | 1.0000 | 1.0000 | 0.0000 | 8.491 ms |
 | **Gap (test - dev)** | — | +0.0097 | -0.0006 | +0.0012 | +0.0000 | +0.0000 | +0.0000 | — |
 
 # Frozen Test Per-Slice Breakdown (Note: Translit WER is primary for Devanagari; Raw WER is diagnostic)
@@ -38,7 +38,7 @@
 - **Entity Precision:** 1.0000
 - **Edit Footprint:** 0.2033
 - **False-Correction Rate (Clean):** 0.0000
-- **Latency (p50 / p95):** 1.536 ms / 5.798 ms
+- **Latency (p50 / p95):** 2.019 ms / 8.491 ms
 
 ## Per-Slice Breakdown
 
