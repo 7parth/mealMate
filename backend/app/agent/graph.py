@@ -495,6 +495,8 @@ def run_turn(
         intent = extract_slots(user_message, "cancel", ctx)
     elif state.get("pending_confirmation") and _is_confirm(user_message):
         intent = extract_slots(user_message, "confirm_order", ctx)
+    elif state.get("cart") and re.fullmatch(r"\s*(?:order|checkout|place\s+order|confirm|confirm\s+order)\s*", user_message.lower()):
+        intent = extract_slots(user_message, "confirm_order", ctx)
     elif pq and pq.get("type") in ("address", "confirm_address") and (
         _extract_address(user_message, current_address=state.get("current_address")) or _is_confirm(user_message)
     ):
@@ -503,6 +505,21 @@ def run_turn(
         intent = extract_slots(user_message, "confirm_order", ctx)
     elif state.get("search_results") and _extract_result_index(user_message) is not None:
         intent = extract_slots(user_message, "select_result", ctx)
+    elif (
+        state.get("search_results")
+        and re.fullmatch(r"\s*(?:select|choose|pick)\s*(?:an?\s+|the\s+)?(?:option|result|one)?\s*", user_message.lower())
+    ):
+        opts = state.get("search_results") or []
+        if len(opts) >= 2:
+            early_response = {
+                "response_text": {
+                    "hi-IN": f"कृपया 1 से {len(opts)} के बीच एक विकल्प चुनें।",
+                    "mr-IN": f"कृपया 1 ते {len(opts)} मधील एक पर्याय निवडा.",
+                    "en-IN": f"Which option would you like? Say option 1 to {len(opts)}.",
+                }.get(lang, f"Which option would you like? Say option 1 to {len(opts)}."),
+            }
+        else:
+            intent = IntentResult(intent="select_result", result_index=0)
 
     # ── Optional Tiered-Autonomy LLM Planner (behind USE_LLM_PLANNER=1 + real key) ──
     planner_trace: dict = {
@@ -561,7 +578,9 @@ def run_turn(
                 if policy_eval.confirmation_card:
                     planner_trace["confirmation"] = policy_eval.confirmation_card
                     state["pending_t2_confirmation"] = policy_eval.confirmation_card
-                    state["pending_confirmation"] = True
+                    if policy_eval.confirmation_card.get("tool") == "place_order":
+                        state["pending_confirmation"] = True
+                        state["confirmation_read_back"] = True
                     early_response = {"response_text": policy_eval.clarifying_question or "Please confirm."}
                 elif policy_eval.clarifying_question and not policy_eval.decisions:
                     early_response = {"response_text": policy_eval.clarifying_question}
@@ -587,12 +606,40 @@ def run_turn(
                         "subscribe_plan": ("subscribe_plan", {}),
                     }
                     mapped_intent, mapped_fields = tool_to_intent.get(d0.tool, ("unknown", {}))
+                    mapped_result_index: Optional[int] = None
+                    if d0.tool == "add_item" and state.get("search_results"):
+                        target_dish = str(a0.get("dish_name") or "").strip().lower()
+                        target_rest = str(a0.get("restaurant_name") or "").strip().lower()
+                        for r_idx, r_item in enumerate(state.get("search_results") or []):
+                            r_dish = str(r_item.get("dish") or "").strip().lower()
+                            r_rest = str(r_item.get("restaurant") or "").strip().lower()
+                            if target_dish and r_dish == target_dish and (not target_rest or r_rest == target_rest):
+                                mapped_intent = "select_result"
+                                mapped_result_index = r_idx
+                                break
+                    elif d0.tool == "update_quantity":
+                        target_dish = str(a0.get("dish_name") or "").strip().lower()
+                        target_qty = int(a0.get("quantity") or 1)
+                        cur_item = next(
+                            (c for c in (state.get("cart") or []) if str(c.get("dish_name") or "").strip().lower() == target_dish),
+                            None,
+                        )
+                        if cur_item:
+                            cur_qty = int(cur_item.get("quantity") or 1)
+                            if target_qty <= 0:
+                                mapped_intent = "remove_item"
+                            elif target_qty < cur_qty:
+                                mapped_intent = "remove_one"
+                            elif target_qty > cur_qty:
+                                mapped_intent = "add_to_cart"
+                                mapped_fields = {**mapped_fields, "quantity": target_qty - cur_qty}
                     if mapped_intent != "unknown":
                         intent = IntentResult(
                             intent=mapped_intent,
                             dish_name=mapped_fields.get("dish_name"),
                             quantity=mapped_fields.get("quantity", 1),
                             address=mapped_fields.get("address"),
+                            result_index=mapped_result_index,
                             prefer_veg=mapped_fields.get("prefer_veg"),
                             budget_rupees=mapped_fields.get("budget_rupees"),
                             is_confirmation=bool(mapped_fields.get("is_confirmation", False)),
@@ -724,7 +771,10 @@ def run_turn(
                         and len(user_message.split()) <= 5
                         and not any(
                             w in lower_msg
-                            for w in ("undo", "cancel", "confirm", "address", "yes", "no", "cart", "hi", "hello")
+                            for w in (
+                                "undo", "cancel", "confirm", "address", "yes", "no", "cart", "hi", "hello",
+                                "select", "option", "choose", "pick", "result",
+                            )
                         )
                     )
                 )
@@ -1146,30 +1196,39 @@ def run_turn(
         intent.intent == "add_to_cart" and state.get("search_results") and not intent.address and not intent.dish_name
     ):
         results = state.get("search_results", [])
-        idx = intent.result_index if intent.result_index is not None else 0
-        if idx == -1 and results:
-            idx = len(results) - 1
-        if not state.get("current_address"):
-            # Fix B/C: ask for delivery address on selection and resume add_to_cart once answered
+        if intent.intent == "select_result" and intent.result_index is None and len(results) >= 2:
             result_updates = {
-                "pending_question": {
-                    "type": "address",
-                    "resume_intent": "add_to_cart",
-                    "resume_index": idx,
-                    "resume_quantity": intent.quantity or state.get("current_quantity", 1),
-                    "person_name": intent.person_name,
-                },
                 "response_text": {
-                    "hi-IN": "क्या हॉस्टल पर डिलीवर करें? हाँ बोलें, या दूसरा पता चुनें (हॉस्टल, घर, ऑफिस)।",
-                    "mr-IN": "होस्टेलवर डिलिव्हर करू का? होय म्हणा किंवा दुसरा पत्ता निवडा (होस्टेल, घर, ऑफिस).",
-                    "en-IN": "Deliver to Hostel? Say yes, or choose another (Hostel, Home, Office).",
-                }.get(lang, "Deliver to Hostel? Say yes, or choose another (Hostel, Home, Office)."),
+                    "hi-IN": f"कृपया 1 से {len(results)} के बीच एक विकल्प चुनें।",
+                    "mr-IN": f"कृपया 1 ते {len(results)} मधील एक पर्याय निवडा.",
+                    "en-IN": f"Which option would you like? Say option 1 to {len(results)}.",
+                }.get(lang, f"Which option would you like? Say option 1 to {len(results)}."),
             }
-        elif state.get("is_group_order"):
-            result_updates = node_add_to_cart(state, db, result_index=idx,
-                                               person_name=intent.person_name)
         else:
-            result_updates = node_add_to_cart(state, db, result_index=idx)
+            idx = intent.result_index if intent.result_index is not None else 0
+            if idx == -1 and results:
+                idx = len(results) - 1
+            if not state.get("current_address"):
+                # Fix B/C: ask for delivery address on selection and resume add_to_cart once answered
+                result_updates = {
+                    "pending_question": {
+                        "type": "address",
+                        "resume_intent": "add_to_cart",
+                        "resume_index": idx,
+                        "resume_quantity": intent.quantity or state.get("current_quantity", 1),
+                        "person_name": intent.person_name,
+                    },
+                    "response_text": {
+                        "hi-IN": "क्या हॉस्टल पर डिलीवर करें? हाँ बोलें, या दूसरा पता चुनें (हॉस्टल, घर, ऑफिस)।",
+                        "mr-IN": "होस्टेलवर डिलिव्हर करू का? होय म्हणा किंवा दुसरा पत्ता निवडा (होस्टेल, घर, ऑफिस).",
+                        "en-IN": "Deliver to Hostel? Say yes, or choose another (Hostel, Home, Office).",
+                    }.get(lang, "Deliver to Hostel? Say yes, or choose another (Hostel, Home, Office)."),
+                }
+            elif state.get("is_group_order"):
+                result_updates = node_add_to_cart(state, db, result_index=idx,
+                                                   person_name=intent.person_name)
+            else:
+                result_updates = node_add_to_cart(state, db, result_index=idx)
 
     elif intent.intent == "add_to_cart" and intent.dish_name:
         # Fix 1: "add 4 biryani" / "चार बिरयानी ऐड कीजिए"
@@ -1209,7 +1268,7 @@ def run_turn(
     elif intent.intent == "set_quantity" and state.get("cart") and not intent.dish_name:
         result_updates = node_update_cart_quantity(state, db, intent.quantity or 1)
 
-    elif intent.intent in ("search", "set_address", "set_quantity", "add_to_cart") or intent.dish_name:
+    elif intent.intent in ("search", "set_quantity", "add_to_cart") or intent.dish_name:
         # Group order with all dishes already known — only need address
         if state.get("is_group_order") and state.get("group_members"):
             if not state.get("current_address"):
@@ -1225,7 +1284,12 @@ def run_turn(
             result_updates = node_search(state, db, user_coords=user_coords)
 
     elif intent.intent == "set_address":
-        if state.get("current_dish") and not state.get("search_results"):
+        if (
+            state.get("current_dish")
+            and not state.get("search_results")
+            and not state.get("cart")
+            and not state.get("pending_confirmation")
+        ):
             result_updates = node_search(state, db, user_coords=user_coords)
         elif state.get("current_address"):
             lang = state.get("language", "en-IN")
@@ -1237,6 +1301,9 @@ def run_turn(
                     "en-IN": f"Delivery address set to {addr}.",
                 }.get(lang, f"Delivery address set to {addr}.")
             }
+            if state.get("pending_confirmation"):
+                result_updates["pending_confirmation"] = False
+                result_updates["confirmation_read_back"] = False
         else:
             result_updates = node_ask_missing(state, db, "dish")
 
