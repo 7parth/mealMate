@@ -11,7 +11,7 @@ from pathlib import Path
 import httpx
 from fastapi import APIRouter, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
 from app.api.asr import router as asr_router
@@ -198,6 +198,11 @@ def health() -> dict:
     return _health_payload()
 
 
+@app.head("/health")
+def health_head() -> Response:
+    return Response(status_code=200)
+
+
 class ClaimIn(BaseModel):
     session_id: str
     phone: str
@@ -247,6 +252,11 @@ def api_identity_me(session_id: str):
 @api_router.get("/health")
 def api_health() -> dict:
     return _health_payload()
+
+
+@api_router.head("/health")
+def api_health_head() -> Response:
+    return Response(status_code=200)
 
 
 @api_router.get("/logs")
