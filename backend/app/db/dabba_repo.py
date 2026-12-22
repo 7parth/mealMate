@@ -15,6 +15,7 @@ import psycopg
 from psycopg_pool import ConnectionPool
 from dotenv import load_dotenv
 
+from app.db.postgres import require_postgres
 from app.pricing.engine import compute_total
 
 _POOL: Optional[ConnectionPool] = None
@@ -35,11 +36,7 @@ def _get_dsn() -> str:
             or os.environ.get("DATABASE_URL")
             or ""
         ).strip()
-    if not url:
-        raise RuntimeError(
-            "DATABASE_URL is required (or set NEON_DATABASE_URL / VECTOR_DATABASE_URL to override)"
-        )
-    return url
+    return require_postgres(url)
 
 
 def _connect():

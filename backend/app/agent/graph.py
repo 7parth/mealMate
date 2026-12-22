@@ -23,8 +23,10 @@ ConversationState and receives the updated state.
 
 from __future__ import annotations
 
+import logging
 import os
 import re
+import time
 import uuid
 from typing import Optional
 
@@ -33,12 +35,14 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 from app.agent.llm import (
+    extract_intent,
     ConversationContext,
     IntentResult,
     _extract_address,
     _extract_result_index,
     _is_cancel,
     _is_confirm,
+    _is_weak_confirm,
     extract_slots,
 )
 from app.agent.nodes import (
@@ -112,6 +116,13 @@ def default_state(session_id: Optional[str] = None, language: str = "en-IN") -> 
 # ── Main turn function ─────────────────────────────────────────────────────────
 
 _DEFAULT_ROUTER = None
+_ROUTER_RETRY_AT = 0.0
+_router_logger = logging.getLogger("mealmate.router")
+_ADD_OFFERED_RE = re.compile(
+    r"^\s*(?:(?:yes|ok|okay)[\s,]+)?(?:add\s+(?:it|this|that)(?:\s+to\s+(?:my\s+)?cart)?"
+    r"|(?:(?:isko|ise|ye|yeh|ek|he)\s+)?add\s+(?:karo|kar\s+do|kara))\W*$",
+    re.IGNORECASE,
+)
 
 _HUMANIZED_INTENTS: dict[str, dict[str, str]] = {
     "search": {"en-IN": "search for a dish", "hi-IN": "कोई डिश खोजना चाहते हैं", "mr-IN": "डिश शोधायची आहे"},
@@ -140,15 +151,21 @@ def _humanize_intent(intent_name: str, lang: str = "en-IN") -> str:
 
 
 def get_semantic_router():
-    """Lazy-init SemanticRouter backed by NeonVectorStore (fails fast if DATABASE_URL missing)."""
-    global _DEFAULT_ROUTER
+    """Lazy-init SemanticRouter. Raises if it cannot run; a failure is cached for 5 minutes."""
+    global _DEFAULT_ROUTER, _ROUTER_RETRY_AT
     if _DEFAULT_ROUTER is None:
-        from app.agent.semantic_router import SemanticRouter
-        from app.db.vector_store import NeonVectorStore, seed_exemplars
+        if time.monotonic() < _ROUTER_RETRY_AT:
+            raise RuntimeError("semantic router unavailable")
+        try:
+            from app.agent.semantic_router import SemanticRouter
+            from app.db.vector_store import NeonVectorStore, seed_exemplars
 
-        store = NeonVectorStore()
-        seed_exemplars(store=store)
-        _DEFAULT_ROUTER = SemanticRouter(store=store)
+            store = NeonVectorStore()
+            seed_exemplars(store=store)
+            _DEFAULT_ROUTER = SemanticRouter(store=store)
+        except Exception:
+            _ROUTER_RETRY_AT = time.monotonic() + 300
+            raise
     return _DEFAULT_ROUTER
 
 
@@ -588,6 +605,36 @@ def run_turn(
                     policy_eval.reason if policy_eval is not None else "planner_timeout_or_error"
                 )
 
+    # "add it" / "yes" accepts the option the assistant just offered
+    results = state.get("search_results") or []
+    if (
+        intent is None
+        and early_response is None
+        and not state.get("pending_question")
+        and not state.get("pending_confirmation")
+        and state.get("mode", "food_order") == "food_order"
+        and results
+    ):
+        said_add = _ADD_OFFERED_RE.match(user_message) is not None
+        said_yes = (
+            _is_confirm(user_message)
+            and not _is_weak_confirm(user_message)
+            and len(user_message.split()) <= 3
+            and results[0].get("listing_id") not in [c["listing_id"] for c in state.get("cart", [])]
+        )
+        if said_add or said_yes:
+            intent = IntentResult(intent="select_result", result_index=0)
+
+    # 2. only an explicit yes places an order
+    if state.get("pending_confirmation") and _is_weak_confirm(user_message):
+        intent = None
+        early_response = {
+            "response_text": {
+                "hi-IN": "ऑर्डर करने के लिए हाँ बोलें, या रद्द करने के लिए नहीं।",
+                "mr-IN": "ऑर्डर करण्यासाठी होय म्हणा, किंवा रद्द करण्यासाठी नाही.",
+            }.get(lang, "Say yes to place the order, or cancel to stop.")
+        }
+
     if intent is None and early_response is None:
         from app.lang.normalize import normalize_code_mixed
 
@@ -618,105 +665,117 @@ def run_turn(
 
         cur_mode = state.get("mode", "food_order")
         normalized = normalize_code_mixed(user_message)
-        active_router = router or get_semantic_router()
-        route_result = active_router.route(normalized)
-        top_k = route_result.get("top_k")
-        if top_k:
-            if cur_mode == "food_order":
-                filtered_top_k = [(lbl, sc) for lbl, sc in top_k if lbl not in _DABBA_INTENTS]
-            elif cur_mode == "dabba":
-                filtered_top_k = [(lbl, sc) for lbl, sc in top_k if lbl not in _FOOD_INTENTS]
-            else:
-                filtered_top_k = top_k
+        try:
+            route_result = (router or get_semantic_router()).route(normalized)
+        except Exception as exc:  # no Postgres, or the embedding model is unavailable
+            _router_logger.warning("semantic router unavailable, using rules: %s", exc)
+            route_result = None
 
-            if filtered_top_k:
-                best_label = filtered_top_k[0][0]
-                best_score = float(filtered_top_k[0][1])
-                agreement = sum(1 for lbl, _ in filtered_top_k if lbl == best_label) / len(filtered_top_k)
-                confidence = float(best_score * agreement)
-            else:
-                best_label = "unknown"
-                confidence = 0.0
+        if route_result is None:
+            intent = extract_intent(user_message, ctx)
+            allergy = intent.allergy_mentioned
         else:
-            raw_intent = route_result.get("intent", "unknown")
-            if (cur_mode == "food_order" and raw_intent in _DABBA_INTENTS) or (
-                cur_mode == "dabba" and raw_intent in _FOOD_INTENTS
-            ):
-                best_label = "unknown"
-                confidence = 0.0
+            top_k = route_result.get("top_k")
+            if top_k:
+                if cur_mode == "food_order":
+                    filtered_top_k = [(lbl, sc) for lbl, sc in top_k if lbl not in _DABBA_INTENTS]
+                elif cur_mode == "dabba":
+                    filtered_top_k = [(lbl, sc) for lbl, sc in top_k if lbl not in _FOOD_INTENTS]
+                else:
+                    filtered_top_k = top_k
+
+                if filtered_top_k:
+                    best_label = filtered_top_k[0][0]
+                    best_score = float(filtered_top_k[0][1])
+                    agreement = sum(1 for lbl, _ in filtered_top_k if lbl == best_label) / len(filtered_top_k)
+                    confidence = float(best_score * agreement)
+                else:
+                    best_label = "unknown"
+                    confidence = 0.0
             else:
-                best_label = raw_intent
-                confidence = float(route_result.get("confidence", 0.0))
-            filtered_top_k = []
+                raw_intent = route_result.get("intent", "unknown")
+                if (cur_mode == "food_order" and raw_intent in _DABBA_INTENTS) or (
+                    cur_mode == "dabba" and raw_intent in _FOOD_INTENTS
+                ):
+                    best_label = "unknown"
+                    confidence = 0.0
+                else:
+                    best_label = raw_intent
+                    confidence = float(route_result.get("confidence", 0.0))
+                filtered_top_k = []
 
-        route_result["intent"] = best_label
-        route_result["confidence"] = confidence
-        route_result["top_k"] = filtered_top_k
+            route_result["intent"] = best_label
+            route_result["confidence"] = confidence
+            route_result["top_k"] = filtered_top_k
 
-        from app.agent.llm import _extract_dish as _rescue_dish
+            from app.agent.llm import _extract_dish as _rescue_dish
 
-        rescued_dish = _rescue_dish(user_message) if cur_mode == "food_order" else None
-        lower_msg = user_message.lower()
-        is_short_food_fallback = (
-            confidence < 0.60
-            and cur_mode == "food_order"
-            and (
-                rescued_dish is not None
-                or (
-                    db is not None
-                    and len(user_message.split()) <= 5
-                    and not any(
-                        w in lower_msg
-                        for w in ("undo", "cancel", "confirm", "address", "yes", "no", "cart", "hi", "hello")
+            rescued_dish = _rescue_dish(user_message) if cur_mode == "food_order" else None
+            lower_msg = user_message.lower()
+            is_short_food_fallback = (
+                confidence < 0.60
+                and cur_mode == "food_order"
+                and (
+                    rescued_dish is not None
+                    or (
+                        db is not None
+                        and len(user_message.split()) <= 5
+                        and not any(
+                            w in lower_msg
+                            for w in ("undo", "cancel", "confirm", "address", "yes", "no", "cart", "hi", "hello")
+                        )
                     )
                 )
             )
-        )
 
-        if is_short_food_fallback or (rescued_dish and confidence < 0.85):
-            target_intent = (
-                "add_to_cart"
-                if re.search(r"\b(add|daal|dal|jod)\b", lower_msg)
-                and state.get("search_results")
-                else "search"
-            )
-            intent = extract_slots(user_message, target_intent, ctx)
-            allergy = intent.allergy_mentioned
-        elif confidence >= 0.85 or (
-            confidence >= 0.60 and route_result.get("intent") == "vague_query"
-        ):
-            routed_intent = route_result["intent"]
-            intent = extract_slots(user_message, routed_intent, ctx)
-            allergy = intent.allergy_mentioned
-        elif confidence >= 0.60:
-            routed_intent = route_result["intent"]
-            humanized = _humanize_intent(routed_intent, lang)
-            early_response = {
-                "pending_question": {
-                    "type": "confirm_intent",
-                    "intent": routed_intent,
-                    "original_query": user_message,
-                },
-                "response_text": {
-                    "hi-IN": f"मुझे लगता है आप {humanized}। क्या मैंने सही समझा?",
-                    "mr-IN": f"मला वाटतं तुम्हाला {humanized}. मी बरोबर समजलो का?",
-                    "en-IN": f"I think you want to {humanized}. Did I get that right?",
-                }.get(lang, f"I think you want to {humanized}. Did I get that right?"),
-            }
-        else:
-            chips = [_humanize_intent(lbl, lang) for lbl, _ in filtered_top_k[:2]]
-            unique_chips = list(dict.fromkeys(chips))
-            chips_str = " or ".join(unique_chips) if unique_chips else "search for a dish or check your cart"
-            early_response = {
-                "clarification_chips": unique_chips,
-                "response_text": {
-                    "hi-IN": f"पक्का नहीं समझ आया — क्या आप {chips_str} चाहते हैं?",
-                    "mr-IN": f"नेमकं समजलं नाही — तुम्हाला {chips_str} का?",
-                    "en-IN": f"I'm not sure — did you want to {chips_str}?",
-                }.get(lang, f"I'm not sure — did you want to {chips_str}?"),
-            }
+            if is_short_food_fallback or (rescued_dish and confidence < 0.85):
+                target_intent = (
+                    "add_to_cart"
+                    if re.search(r"\b(add|daal|dal|jod)\b", lower_msg)
+                    and state.get("search_results")
+                    else "search"
+                )
+                intent = extract_slots(user_message, target_intent, ctx)
+                allergy = intent.allergy_mentioned
+            elif confidence >= 0.85 or (
+                confidence >= 0.60 and route_result.get("intent") == "vague_query"
+            ):
+                routed_intent = route_result["intent"]
+                intent = extract_slots(user_message, routed_intent, ctx)
+                allergy = intent.allergy_mentioned
+            elif confidence >= 0.60:
+                routed_intent = route_result["intent"]
+                humanized = _humanize_intent(routed_intent, lang)
+                early_response = {
+                    "pending_question": {
+                        "type": "confirm_intent",
+                        "intent": routed_intent,
+                        "original_query": user_message,
+                    },
+                    "response_text": {
+                        "hi-IN": f"मुझे लगता है आप {humanized}। क्या मैंने सही समझा?",
+                        "mr-IN": f"मला वाटतं तुम्हाला {humanized}. मी बरोबर समजलो का?",
+                        "en-IN": f"I think you want to {humanized}. Did I get that right?",
+                    }.get(lang, f"I think you want to {humanized}. Did I get that right?"),
+                }
+            else:
+                chips = [_humanize_intent(lbl, lang) for lbl, _ in filtered_top_k[:2]]
+                unique_chips = list(dict.fromkeys(chips))
+                chips_str = " or ".join(unique_chips) if unique_chips else "search for a dish or check your cart"
+                early_response = {
+                    "clarification_chips": unique_chips,
+                    "response_text": {
+                        "hi-IN": f"पक्का नहीं समझ आया — क्या आप {chips_str} चाहते हैं?",
+                        "mr-IN": f"नेमकं समजलं नाही — तुम्हाला {chips_str} का?",
+                        "en-IN": f"I'm not sure — did you want to {chips_str}?",
+                    }.get(lang, f"I'm not sure — did you want to {chips_str}?"),
+                }
 
     if intent is not None:
+        # 3. asking about another dish makes the earlier read-back stale
+        if intent.dish_name and not intent.is_confirmation:
+            state["pending_confirmation"] = False
+            state["confirmation_read_back"] = False
         if intent.dish_name:
             state["current_dish"] = intent.dish_name
         if intent.quantity:

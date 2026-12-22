@@ -13,6 +13,7 @@ from fastembed import TextEmbedding
 from pgvector.psycopg import register_vector
 from psycopg_pool import ConnectionPool
 
+from app.db.postgres import require_postgres
 from app.db.vector_store_base import VectorStoreBase
 
 logger = logging.getLogger(__name__)
@@ -56,7 +57,7 @@ class NeonVectorStore(VectorStoreBase):
             raise RuntimeError(
                 "DATABASE_URL is required (or set NEON_DATABASE_URL / VECTOR_DATABASE_URL to override)"
             )
-        self._dsn = conninfo
+        self._dsn = require_postgres(conninfo)
         # PgBouncer transaction-pooling mode requires disabling prepared statements
         # (psycopg v3 prepare_threshold=None, equivalent to asyncpg statement_cache_size=0).
         self._pool = ConnectionPool(

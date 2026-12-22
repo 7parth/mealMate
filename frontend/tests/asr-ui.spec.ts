@@ -89,12 +89,14 @@ test.describe('ASR Correction UI & Undo Affordance', () => {
     await page.goto('/assistant');
 
     // Open the AI bubble if docked, submit optimistic request
+    await page.getByRole('button', { name: 'Open AI Assistant' }).click();
     const input = page.getByLabel(/food request/i);
     await input.fill('Which Biryani under 200');
     await input.press('Enter');
 
     // Re-open the AI bubble to inspect the user caption + Undo affordance
-    await page.getByRole('button', { name: /ai assistant|expand/i }).first().click();
+    await expect(page.getByText('Found Veg Biryani options under ₹200.')).toBeVisible();
+    await page.getByRole('button', { name: 'Open AI Assistant' }).click();
 
     await expect(page.getByText('“veg biryani under 200”')).toBeVisible();
     await expect(page.getByText('heard: “Which Biryani under 200”')).toBeVisible();

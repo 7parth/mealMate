@@ -9,9 +9,9 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import httpx
-from fastapi import APIRouter, FastAPI, HTTPException
+from fastapi import APIRouter, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
 from app.api.asr import router as asr_router
@@ -26,6 +26,7 @@ from app.api.sessions import router as sessions_router
 from app.api.swiggy_mcp import router as swiggy_mcp_router
 from app.config import settings
 from app.db.identity_repo import identity_repo
+from app.db.postgres import PostgresRequired
 
 _KEEPALIVE_INTERVAL_SECONDS = 240  # 4 minutes to mitigate Neon scale-to-zero cold starts
 _STARTUP_WARMUP_METRICS: dict = {"router_ready": False, "db_ok": False, "cold_ms": None, "warm_ms": None}
@@ -74,7 +75,7 @@ def _run_startup_warmup() -> dict:
 
 
 async def _keepalive_loop() -> None:
-    url = f"http://127.0.0.1:{settings.backend_port}/health"
+    url = f"http://127.0.0.1:{os.environ.get('PORT') or settings.backend_port}/health"
     async with httpx.AsyncClient(timeout=5.0) as client:
         while True:
             await asyncio.sleep(_KEEPALIVE_INTERVAL_SECONDS)
@@ -126,6 +127,14 @@ def _health_payload() -> dict:
         "demo_mode": os.getenv("DEMO_MODE", "0") == "1",
         "startup_warmup": _STARTUP_WARMUP_METRICS,
     }
+
+
+@app.exception_handler(PostgresRequired)
+def _postgres_required(_request: Request, _exc: PostgresRequired) -> JSONResponse:
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "This feature is unavailable in offline mode. It needs a Postgres database."},
+    )
 
 
 # Direct routes (used by Vite dev proxy and unit tests)

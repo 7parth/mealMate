@@ -248,6 +248,8 @@ def _fuzzy_match_phrase(text: str, targets: list[str], threshold: int = 80) -> b
     if not norm or len(norm.split()) > 4:
         return False
     norm_targets = [_phonetic_normalize(t) for t in targets]
+    if len(norm) <= 3:  # "hi" scores 80 against "nhi"
+        return norm in norm_targets
     match = process.extractOne(norm, norm_targets, scorer=fuzz.token_sort_ratio)
     return bool(match and match[1] >= threshold)
 
@@ -268,6 +270,12 @@ def _is_cancel(text: str) -> bool:
     if any(_has_devanagari_word(t, phrase) for phrase in _CANCEL_DEVANAGARI):
         return True
     return _fuzzy_match_phrase(t, _CANCEL_COLLOQUIAL, threshold=80)
+
+
+def _is_weak_confirm(text: str) -> bool:
+    """A bare "okay"/"sure" is not enough to place an order."""
+    words = re.findall(r"\w+", text.lower())
+    return bool(words) and set(words) <= {"ok", "okay", "sure", "fine", "alright", "hmm"}
 
 
 # ── Rule-based fallback ────────────────────────────────────────────────────────
@@ -623,7 +631,7 @@ def _rule_based_extract(text: str, context: ConversationContext) -> IntentResult
         result.intent = "order_status"
         return result
 
-    m_rem_one = re.search(r'\b(?:remove|drop|minus)\s+(?:one|1)\s+(?:of\s+)?(.+)', lower)
+    m_rem_one = re.search(r'\b(?:remove|drop|minus)\s+(?:one|1)\b(?:\s+of\b)?\s*(.*)', lower)
     if m_rem_one or "एक कम" in t or "एक हटाओ" in t:
         rem_target = (
             (_extract_dish(m_rem_one.group(1)) or m_rem_one.group(1).strip())
