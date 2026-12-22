@@ -59,13 +59,15 @@ export default function SpotlightTour({
     measure();
 
     const raf = requestAnimationFrame(measure);
-    const timer = setTimeout(measure, 250);
+    const t1 = setTimeout(measure, 80);
+    const t2 = setTimeout(measure, 340);
     window.addEventListener('resize', measure);
     window.addEventListener('scroll', measure, true);
 
     return () => {
       cancelAnimationFrame(raf);
-      clearTimeout(timer);
+      clearTimeout(t1);
+      clearTimeout(t2);
       window.removeEventListener('resize', measure);
       window.removeEventListener('scroll', measure, true);
     };
@@ -114,7 +116,7 @@ export default function SpotlightTour({
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-50 pointer-events-none" aria-live="polite">
+    <div className="fixed inset-0 z-[60] pointer-events-none" aria-live="polite">
       {/* Blurred + shadowed backdrop with clear cutout over the target */}
       <div
         onClick={onClose}
