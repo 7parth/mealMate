@@ -31,6 +31,7 @@ from app.db.models import (
 )
 from app.db.recommender_repo import recommender_repo
 from app.db.session import get_db
+from app.logging_utils import log_action
 from app.pricing.engine import calculate_total, haversine_km
 from app.pricing.recommender import RecommendationContext, recommend_dishes
 
@@ -417,12 +418,22 @@ def menu_cart_action(
                 meal_slot=ist_meal_slot(datetime.now(_IST).hour),
             )
 
+    grand_total_rupees = round(
+        sum(c["grand_total_paise"] for c in state.get("cart", [])) / 100, 2
+    )
+    log_action(
+        "cart",
+        f"menu_{body.action}",
+        session_id=sid,
+        listing_id=body.listing_id,
+        conflict=bool(conflict),
+        cart_count=len(state.get("cart", [])),
+        grand_total_rupees=grand_total_rupees,
+    )
     return {
         "session_id": sid,
         "cart": _format_cart_out(state.get("cart", [])),
         "conflict": conflict,
         "pending_question_type": (state.get("pending_question") or {}).get("type"),
-        "grand_total_rupees": round(
-            sum(c["grand_total_paise"] for c in state.get("cart", [])) / 100, 2
-        ),
+        "grand_total_rupees": grand_total_rupees,
     }
