@@ -68,15 +68,14 @@ export function extractLiveDishQuery(text: string): { query: string; canonicalTe
     .replace(/(?:rs\.?|₹)?\s*\d+\s*(?:रुपये|रुपयों|रुपयां|रुपयांच्या|रुपयांमध्ये|रुपयांत|rupees|rs\.?|₹)?\s*(?:के\s*अंदर|के\s*नीचे|तक|से\s*कम|च्या\s*आत|च्या\s*खाली|पेक्षा\s*कमी|आत|खाली|मध्ये|में)/gi, ' ')
     .replace(/(?:rs\.?|₹)\s*\d+/gi, ' ')
     .replace(/\b\d+\b/g, ' ') // Never send raw numbers like "150" as search keywords
-    .replace(/\b(please|can you|i want to|i'd like to|i want|add|order|put|get me|show me|find|need)\b/gi, ' ')
-    .replace(/\b(in|to|into)\s+(my\s+)?cart\b/gi, ' ')
-    .replace(/\b(a|an|the|some)\b/gi, ' ')
-    .replace(/\b(food)\b/gi, ' ')
+    .replace(/\b(please|can you|i want to|i'd like to|i want|add|order|put|get me|show me|show|find|need|select|choose|pick)\b/gi, ' ')
+    .replace(/\b(in|to|into)\s+(the\s+|my\s+)?(cart|card)\b/gi, ' ')
+    .replace(/\b(lowest|cheapest|least|expensive|price|cost|option|result|one|this|that|it|them|me|my|cart|card|a|an|the|some|food|yes|no|ok|okay|keep|cancel|confirm)\b/gi, ' ')
     .replace(/[\u0900-\u097F]+/g, ' ') // strip leftover Devanagari filler words
     .replace(/\s+/g, ' ')
     .trim();
 
-  if (!cleaned || cleaned.length < 2) {
+  if (!cleaned || cleaned.length < 3) {
     return { query: '', canonicalTerms: [], isVague: true };
   }
 
