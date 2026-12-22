@@ -23,6 +23,17 @@ function notify() {
   });
 }
 
+export function isDebugUiEnabled(): boolean {
+  if (import.meta.env.DEV || import.meta.env.VITE_DEBUG_UI === 'true') {
+    return true;
+  }
+  try {
+    return typeof window !== 'undefined' && window.localStorage?.getItem('mealmate_debug') === '1';
+  } catch {
+    return false;
+  }
+}
+
 export function logFrontendAction(
   category: ActionLogCategory,
   action: string,
@@ -39,7 +50,7 @@ export function logFrontendAction(
   if (logs.length > MAX_LOGS) {
     logs.splice(0, logs.length - MAX_LOGS);
   }
-  if (typeof console !== 'undefined' && console.info) {
+  if (isDebugUiEnabled() && typeof console !== 'undefined' && console.info) {
     console.info(`[MealMate:${category}] ${action}`, data ?? '');
   }
   notify();
@@ -61,7 +72,7 @@ export function subscribeActionLogs(listener: () => void): () => void {
   };
 }
 
-if (typeof window !== 'undefined') {
+if (typeof window !== 'undefined' && isDebugUiEnabled()) {
   (window as unknown as { __mealmateLogs?: unknown }).__mealmateLogs = {
     get: getActionLogs,
     clear: clearActionLogs,

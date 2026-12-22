@@ -18,7 +18,7 @@ import {
 import SpotlightTour from '../components/SpotlightTour';
 import { UI_STRINGS } from '../i18n';
 import { useCartStore, usePrefsStore } from '../store/useMealMateStore';
-import { logFrontendAction } from '../utils/actionLogger';
+import { isDebugUiEnabled, logFrontendAction } from '../utils/actionLogger';
 import {
   detectLiveLanguage,
   extractLiveBudget,
@@ -2594,13 +2594,15 @@ export default function AssistantPage() {
         <div className="border-t border-cream/10 bg-chocolate/30">
           <div className="page-content py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-sans uppercase tracking-wider text-cream/90">
             <div className="flex items-center gap-2">
-              <span className="px-2.5 py-0.5 rounded-full bg-cream/10">
-                {backendOnline
-                  ? llmProvider === 'none'
-                    ? t.offlineMode
-                    : `${t.aiModePrefix}: ${llmProvider}`
-                  : t.backendDisconnected}
-              </span>
+              {(!backendOnline || llmProvider === 'none' || isDebugUiEnabled()) && (
+                <span className="px-2.5 py-0.5 rounded-full bg-cream/10">
+                  {backendOnline
+                    ? llmProvider === 'none'
+                      ? t.offlineMode
+                      : `${t.aiModePrefix}: ${llmProvider}`
+                    : t.backendDisconnected}
+                </span>
+              )}
               <span
                 className={`px-2.5 py-0.5 rounded-full font-semibold ${
                   liveMcpMode ? 'bg-butter text-charcoal' : 'bg-cream/10 text-cream/90'

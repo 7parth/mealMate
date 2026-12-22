@@ -4,6 +4,7 @@ import type { TurnTrace } from '../../types';
 import {
   clearActionLogs,
   getActionLogs,
+  isDebugUiEnabled,
   subscribeActionLogs,
   type ActionLogEntry,
 } from '../../utils/actionLogger';
@@ -29,6 +30,7 @@ export default function JudgeTraceDrawer({ trace }: JudgeTraceDrawerProps) {
     });
   }, []);
 
+  if (!isDebugUiEnabled()) return null;
   if (!trace && actionLogs.length === 0) return null;
 
   return (
