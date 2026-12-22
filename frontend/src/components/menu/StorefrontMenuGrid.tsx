@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronDown, Loader2, Receipt, Search, Sparkles, X } from 'lucide-react';
+import { ChevronDown, Receipt, Search, Sparkles, X } from 'lucide-react';
 import type { UIStrings } from '../../i18n';
 import type { CartItem, CatalogMenuItem, MenuCartConflict } from '../../types';
 
@@ -441,9 +441,32 @@ export default function StorefrontMenuGrid({
 
       {/* Menu Grid */}
       {loading ? (
-        <div className="bg-chocolate/30 border border-cream/15 rounded-2xl p-10 flex items-center justify-center gap-2 text-xs font-sans text-cream/80">
-          <Loader2 size={16} className="animate-spin" />
-          <span>Loading Swiggy menu...</span>
+        <div
+          className="grid sm:grid-cols-2 gap-3.5 items-stretch"
+          aria-busy="true"
+          aria-label="Loading Swiggy menu"
+        >
+          {Array.from({ length: 6 }).map((_, idx) => (
+            <div
+              key={idx}
+              className="rounded-2xl bg-cream/90 border border-charcoal/10 p-4 flex flex-col justify-between gap-4 animate-pulse motion-reduce:animate-none"
+            >
+              <div className="flex flex-col gap-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="h-3 w-28 rounded-full bg-charcoal/15" />
+                  <div className="h-3 w-16 rounded-full bg-charcoal/10" />
+                </div>
+                <div className="h-5 w-3/4 rounded-lg bg-charcoal/20" />
+                <div className="h-3.5 w-1/2 rounded-full bg-charcoal/12" />
+                <div className="h-3 w-full rounded-full bg-charcoal/10 mt-1" />
+                <div className="h-3 w-4/5 rounded-full bg-charcoal/10" />
+              </div>
+              <div className="pt-2 border-t border-charcoal/10 flex items-center justify-between">
+                <div className="h-5 w-16 rounded-lg bg-charcoal/20" />
+                <div className="h-9 w-20 rounded-full bg-lettuce/25" />
+              </div>
+            </div>
+          ))}
         </div>
       ) : items.length === 0 ? (
         <div className="bg-chocolate/30 border border-cream/15 rounded-2xl p-8 text-center text-xs font-sans text-cream/80">

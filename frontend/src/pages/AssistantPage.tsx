@@ -2934,9 +2934,30 @@ export default function AssistantPage() {
 
               {dabbaLoading && dabbaPlans.length === 0 ? (
                 <div className="flex flex-col gap-3" aria-busy="true" aria-label="Loading Campus Dabba">
-                  <div className="bg-cream/90 rounded-2xl p-5 h-20 animate-pulse" />
-                  <div className="bg-cream/90 rounded-2xl p-5 h-36 animate-pulse" />
-                  <div className="bg-cream/90 rounded-2xl p-5 h-36 animate-pulse" />
+                  <div className="bg-cream/90 rounded-2xl p-5 flex items-center justify-between gap-4 animate-pulse motion-reduce:animate-none">
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-full bg-charcoal/15" />
+                      <div className="flex flex-col gap-2">
+                        <div className="h-3 w-28 rounded-full bg-charcoal/15" />
+                        <div className="h-5 w-36 rounded-lg bg-charcoal/20" />
+                      </div>
+                    </div>
+                    <div className="h-9 w-24 rounded-full bg-terracotta/25" />
+                  </div>
+                  {[0, 1].map((idx) => (
+                    <div
+                      key={idx}
+                      className="bg-cream/90 rounded-2xl p-5 flex flex-col gap-3 animate-pulse motion-reduce:animate-none"
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="h-4 w-36 rounded-full bg-charcoal/15" />
+                        <div className="h-5 w-20 rounded-lg bg-charcoal/20" />
+                      </div>
+                      <div className="h-6 w-2/3 rounded-lg bg-charcoal/20" />
+                      <div className="h-3.5 w-1/2 rounded-full bg-charcoal/12" />
+                      <div className="h-10 w-full rounded-full bg-terracotta/25 mt-1" />
+                    </div>
+                  ))}
                 </div>
               ) : null}
               <DabbaSubscriptionCard
