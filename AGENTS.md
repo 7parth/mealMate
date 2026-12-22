@@ -14,11 +14,12 @@ Prototype scope: request -> Swiggy restaurant results with final prices -> modif
 6. No external database. Seed data lives in `data/*.json`. Demo orders go to a JSON file in a Docker volume.
 7. Never scrape or call real Swiggy. Never add a dependency that needs a paid account just to boot.
 
-## Layout (single container)
+## Layout (Docker Compose: `app` + `db`)
 
-- `frontend/`: React + Vite + Tailwind. Built in the Dockerfile and copied into `backend/public`.
-- `backend/`: Node 20 + Express. Serves the UI and the API (`/api/chat`, `/api/search`, `/api/price`, `/api/cart`, `/api/order`, `/api/health`). `backend/src/ai/` holds intent, speech-to-text and text-to-speech providers plus the rule-based fallback. Keep `ai/` behind a clean interface so it can become its own service at the finale.
-- `data/`: restaurants, dishes, platform prices, fees, coupons (JSON).
+- `frontend/`: React + Vite + TypeScript + Tailwind + Zustand. Built in the `Dockerfile` and copied into `backend/public`.
+- `backend/`: Python 3.11 + FastAPI + SQLAlchemy + Alembic (`backend/app/`). Serves the UI and the API (`/api/chat`, `/api/sessions`, `/api/menu`, `/api/orders`, `/api/dabba/*`, `/api/auth/*`, `/api/recommender/*`, `/api/swiggy-mcp/*`, `/api/asr/*`, `/api/sarvam/*`, `/api/health`). `backend/app/agent/` holds the semantic router, planner, ASR corrector, and rule-based fallback.
+- `db` service (`docker-compose.yml`): Local `pgvector/pgvector:pg16` container wired via `DATABASE_URL=postgresql://mealmate:mealmate@db:5432/mealmate` for Campus Dabba, phone auth, recommendations, and `pgvector` semantic routing. Core food-order flows can also run on local SQLite (`mealmate.db`) when `DATABASE_URL` is unset.
+- `data/`: restaurants, dishes, platform prices, fees, coupons (JSON), seeded by `python -m app.seed.seed` and `python -m app.db.bootstrap`.
 - Root: `Dockerfile`, `docker-compose.yml`, `.env.example`, `README.md`.
 
 ## Fallback chains
@@ -41,8 +42,8 @@ Prototype scope: request -> Swiggy restaurant results with final prices -> modif
 
 ## Commands
 
-- Run everything: `docker compose up --build`
-- Backend tests: `cd backend && npm test`
+- Run everything: `docker compose up --build` (starts `app` on port 3000 and `db` on `pgvector/pgvector:pg16`)
+- Backend tests: `cd backend && pytest`
 - Frontend build: `cd frontend && npm run build`
 
 ## Done means
