@@ -1151,8 +1151,8 @@ export default function AssistantPage() {
       }, delayMs);
     };
 
-    const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-    const recordedChunksRef = useRef<BlobPart[]>([]);
+    let activeMediaRecorder: MediaRecorder | null = null;
+    const recordedChunks: BlobPart[] = [];
     if (typeof MediaRecorder !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
       navigator.mediaDevices
         .getUserMedia({ audio: true })
@@ -1162,9 +1162,9 @@ export default function AssistantPage() {
             return;
           }
           const mr = new MediaRecorder(stream);
-          mediaRecorderRef.current = mr;
+          activeMediaRecorder = mr;
           mr.ondataavailable = (ev) => {
-            if (ev.data && ev.data.size > 0) recordedChunksRef.current.push(ev.data);
+            if (ev.data && ev.data.size > 0) recordedChunks.push(ev.data);
           };
           mr.start();
         })
@@ -1175,19 +1175,19 @@ export default function AssistantPage() {
 
     const stopMediaRecorder = (): Promise<Blob | null> =>
       new Promise((resolve) => {
-        const mr = mediaRecorderRef.current;
+        const mr = activeMediaRecorder;
         if (!mr || mr.state === 'inactive') {
           resolve(null);
           return;
         }
         mr.onstop = () => {
           const blob =
-            recordedChunksRef.current.length > 0
-              ? new Blob(recordedChunksRef.current, { type: mr.mimeType || 'audio/webm' })
+            recordedChunks.length > 0
+              ? new Blob(recordedChunks, { type: mr.mimeType || 'audio/webm' })
               : null;
           mr.stream.getTracks().forEach((t) => t.stop());
-          mediaRecorderRef.current = null;
-          recordedChunksRef.current = [];
+          activeMediaRecorder = null;
+          recordedChunks.length = 0;
           resolve(blob);
         };
         try {
@@ -1309,6 +1309,7 @@ export default function AssistantPage() {
     r.onerror = (e: SpeechRecognitionErrorEvent) => {
       if (handled) return;
       handled = true;
+      void stopMediaRecorder();
       stopRecognition();
       // In always-on mode, no-speech and aborted are normal idle pauses — silently keep listening
       if (alwaysOnMicRef.current && (e.error === 'no-speech' || e.error === 'aborted')) {
