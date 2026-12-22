@@ -99,6 +99,7 @@
     }
     .pill {
       display: inline-block;
+      white-space: nowrap;
       padding: 4pt 10pt;
       border-radius: 999px;
       font-size: 9pt;
@@ -143,7 +144,8 @@
       padding: 14pt 16pt;
       display: flex;
       flex-direction: column;
-      justify-content: space-between;
+      justify-content: flex-start;
+      gap: 8pt;
     }
     .dark .card, .terracotta .card {
       background: rgba(255, 249, 233, 0.08);
