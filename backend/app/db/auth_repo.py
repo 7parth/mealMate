@@ -124,17 +124,14 @@ class AuthRepo:
                     (challenge_id, norm_phone, code_hash, expires_at),
                 )
 
-        # No paid SMS provider is configured by default; expose demo_otp only in keyless/demo mode
-        sms_configured = bool(os.environ.get("SMS_PROVIDER", "").strip())
-        out: dict[str, Any] = {
+        # Demo OTP mode only (no real SMS provider is wired)
+        return {
             "challenge_id": challenge_id,
             "phone": norm_phone,
             "expires_in_seconds": _OTP_TTL_SECONDS,
-            "delivery_mode": "sms" if sms_configured else "demo",
+            "delivery_mode": "demo",
+            "demo_otp": code,
         }
-        if not sms_configured:
-            out["demo_otp"] = code
-        return out
 
     def verify_otp(
         self,
