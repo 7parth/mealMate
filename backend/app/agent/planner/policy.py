@@ -219,7 +219,28 @@ def evaluate_plan(
 
         # Entity grounding checks
         if call.tool in ("add_item", "remove_item", "update_quantity", "vote_menu"):
-            ok, grounded_dish = _ground_entity(args_dict["dish_name"], catalog_index)
+            raw_dish = args_dict["dish_name"]
+            ok, grounded_dish = _ground_entity(raw_dish, catalog_index)
+            if not ok or not grounded_dish:
+                norm_raw = raw_dish.strip().lower()
+                in_results = next(
+                    (
+                        str(r.get("dish") or "").strip().lower()
+                        for r in (state.get("search_results") or [])
+                        if str(r.get("dish") or "").strip().lower() == norm_raw
+                    ),
+                    None,
+                )
+                in_cart = next(
+                    (
+                        str(c.get("dish_name") or "").strip().lower()
+                        for c in cart
+                        if str(c.get("dish_name") or "").strip().lower() == norm_raw
+                    ),
+                    None,
+                )
+                grounded_dish = in_results or in_cart
+                ok = grounded_dish is not None
             if not ok or not grounded_dish:
                 return PolicyEvaluation(
                     accepted=False,
