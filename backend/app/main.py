@@ -27,6 +27,9 @@ from app.api.swiggy_mcp import router as swiggy_mcp_router
 from app.config import settings
 from app.db.identity_repo import identity_repo
 from app.db.postgres import PostgresRequired
+from app.logging_utils import configure_logging, get_recent_events, log_action
+
+configure_logging()
 
 _KEEPALIVE_INTERVAL_SECONDS = 240  # 4 minutes to mitigate Neon scale-to-zero cold starts
 _STARTUP_WARMUP_METRICS: dict = {"router_ready": False, "db_ok": False, "cold_ms": None, "warm_ms": None}
@@ -118,6 +121,22 @@ app.add_middleware(
 )
 
 
+@app.middleware("http")
+async def _request_logger_middleware(request: Request, call_next):
+    t0 = time.perf_counter()
+    response = await call_next(request)
+    path = request.url.path
+    if path.startswith("/api") or path in ("/chat", "/sessions", "/orders"):
+        if not (path.endswith("/health") and response.status_code == 200):
+            log_action(
+                "http",
+                f"{request.method} {path}",
+                status=response.status_code,
+                duration_ms=round((time.perf_counter() - t0) * 1000.0, 2),
+            )
+    return response
+
+
 def _health_payload() -> dict:
     from app.agent.llm import _resolve_llm_provider
 
@@ -204,6 +223,11 @@ def api_identity_me(session_id: str):
 @api_router.get("/health")
 def api_health() -> dict:
     return _health_payload()
+
+
+@api_router.get("/logs")
+def api_logs(limit: int = 100) -> dict:
+    return {"events": get_recent_events(limit=min(max(limit, 1), 250))}
 
 
 app.include_router(api_router)
