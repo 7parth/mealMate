@@ -1152,25 +1152,38 @@ export default function AssistantPage() {
     };
 
     let activeMediaRecorder: MediaRecorder | null = null;
+    let ownsTempStream = false;
     const recordedChunks: BlobPart[] = [];
-    if (typeof MediaRecorder !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
-      navigator.mediaDevices
-        .getUserMedia({ audio: true })
-        .then((stream) => {
-          if (handled) {
-            stream.getTracks().forEach((t) => t.stop());
-            return;
-          }
-          const mr = new MediaRecorder(stream);
-          activeMediaRecorder = mr;
-          mr.ondataavailable = (ev) => {
-            if (ev.data && ev.data.size > 0) recordedChunks.push(ev.data);
-          };
-          mr.start();
-        })
-        .catch(() => {
-          /* MediaRecorder optional; SpeechRecognition continues */
-        });
+    const existingVadStream = mediaStreamRef.current;
+    const hasLiveVadStream = Boolean(
+      existingVadStream && existingVadStream.getAudioTracks().some((t) => t.readyState === 'live')
+    );
+
+    const attachRecorder = (stream: MediaStream, isTempStream: boolean) => {
+      if (handled) {
+        if (isTempStream) stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      ownsTempStream = isTempStream;
+      const mr = new MediaRecorder(stream);
+      activeMediaRecorder = mr;
+      mr.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) recordedChunks.push(ev.data);
+      };
+      mr.start();
+    };
+
+    if (typeof MediaRecorder !== 'undefined') {
+      if (hasLiveVadStream && existingVadStream) {
+        attachRecorder(existingVadStream, false);
+      } else if (navigator.mediaDevices?.getUserMedia) {
+        navigator.mediaDevices
+          .getUserMedia({ audio: true })
+          .then((stream) => attachRecorder(stream, true))
+          .catch(() => {
+            /* MediaRecorder optional; SpeechRecognition continues */
+          });
+      }
     }
 
     const stopMediaRecorder = (): Promise<Blob | null> =>
@@ -1185,7 +1198,9 @@ export default function AssistantPage() {
             recordedChunks.length > 0
               ? new Blob(recordedChunks, { type: mr.mimeType || 'audio/webm' })
               : null;
-          mr.stream.getTracks().forEach((t) => t.stop());
+          if (ownsTempStream) {
+            mr.stream.getTracks().forEach((t) => t.stop());
+          }
           activeMediaRecorder = null;
           recordedChunks.length = 0;
           resolve(blob);
@@ -1931,7 +1946,17 @@ export default function AssistantPage() {
       if (typeof snapAddr === 'string' && snapAddr.trim()) {
         setConfirmedAddress(snapAddr);
       }
-      const pq = res.state_snapshot?.pending_question as { type?: string } | null | undefined;
+      const pq = res.state_snapshot?.pending_question as
+        | {
+            type?: string;
+            listing_id?: number;
+            quantity?: number;
+            current_restaurant?: string;
+            new_item?: string;
+            new_restaurant?: string;
+          }
+        | null
+        | undefined;
       setPendingQuestionType(pq?.type ?? null);
 
       const addedOrUpdated = nextCart.find((nextItem) => {
@@ -2033,17 +2058,44 @@ export default function AssistantPage() {
         ]);
       } else {
         commitTurnState();
+        const isReplaceCart = pq?.type === 'replace_cart';
+        if (isReplaceCart && pq) {
+          const conflictListingId = pq.listing_id ?? nextResults[0]?.listing_id;
+          const conflictNewItem = pq.new_item ?? nextResults[0]?.dish ?? 'New item';
+          const conflictNewRestaurant =
+            pq.new_restaurant ?? nextResults[0]?.restaurant ?? 'another restaurant';
+          const conflictCurrentRestaurant =
+            pq.current_restaurant ?? prevCartSnapshot[0]?.restaurant_name ?? 'current restaurant';
+          if (typeof conflictListingId === 'number') {
+            setCartConflict({
+              type: 'replace_cart',
+              listing_id: conflictListingId,
+              quantity: pq.quantity ?? 1,
+              current_restaurant: conflictCurrentRestaurant,
+              new_item: conflictNewItem,
+              new_restaurant: conflictNewRestaurant,
+            });
+          }
+        }
         if (isFoodMode) {
           const replyRunId = ++flowRunIdRef.current;
           setAssistantExpanded(false);
-          setFlowSteps([{ id: 'reply', label: 'MealMate AI', status: 'done' }]);
+          setFlowSteps([
+            {
+              id: 'reply',
+              label: isReplaceCart ? 'Confirm Cart Change' : 'MealMate AI',
+              status: 'done',
+            },
+          ]);
           setCornerMessage(res.response_text);
-          window.setTimeout(() => {
-            if (flowRunIdRef.current === replyRunId) {
-              setFlowSteps([]);
-              setCornerMessage(null);
-            }
-          }, 7000);
+          if (!isReplaceCart) {
+            window.setTimeout(() => {
+              if (flowRunIdRef.current === replyRunId) {
+                setFlowSteps([]);
+                setCornerMessage(null);
+              }
+            }, 7000);
+          }
         }
       }
       spoke = true;
