@@ -30,8 +30,6 @@ import time
 import uuid
 from typing import Optional
 
-from typing import Optional
-
 from sqlalchemy.orm import Session
 
 from app.agent.llm import (
@@ -110,8 +108,12 @@ def default_state(session_id: Optional[str] = None, language: str = "en-IN") -> 
             "pending_dabba_confirmation": None,
             "shown_plans": [],
         },
+        asr_original_text=None,
+        asr_corrected_text=None,
+        asr_edits=[],
+        turn_trace=None,
+        pending_t2_confirmation=None,
     )
-
 
 # ── Main turn function ─────────────────────────────────────────────────────────
 
