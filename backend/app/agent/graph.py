@@ -155,6 +155,8 @@ def _humanize_intent(intent_name: str, lang: str = "en-IN") -> str:
 def get_semantic_router():
     """Lazy-init SemanticRouter. Raises if it cannot run; a failure is cached for 5 minutes."""
     global _DEFAULT_ROUTER, _ROUTER_RETRY_AT
+    if os.getenv("DISABLE_ROUTER_WARMUP", "0") == "1" or os.getenv("DISABLE_EMBEDDINGS", "0") == "1":
+        raise RuntimeError("semantic router disabled")
     if _DEFAULT_ROUTER is None:
         if time.monotonic() < _ROUTER_RETRY_AT:
             raise RuntimeError("semantic router unavailable")

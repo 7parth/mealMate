@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import math
+import os
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
@@ -53,6 +54,9 @@ def _get_embedder() -> Any:
     if _EMBEDDER is not None:
         return _EMBEDDER
     if _EMBEDDER_FAILED:
+        return None
+    if os.getenv("DISABLE_EMBEDDINGS", "0") == "1" or os.getenv("DISABLE_ROUTER_WARMUP", "0") == "1":
+        _EMBEDDER_FAILED = True
         return None
     try:
         from fastembed import TextEmbedding
