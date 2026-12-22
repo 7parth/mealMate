@@ -292,27 +292,13 @@ def menu_cart_action(
         )
 
         if body.action in ("add", "replace"):
-            if (
-                body.action == "add"
-                and prev_cart
-                and prev_cart[0]["restaurant_name"] != rest_name
-            ):
-                conflict = {
-                    "type": "replace_cart",
-                    "listing_id": listing.id,
-                    "quantity": qty_delta,
-                    "current_restaurant": prev_cart[0]["restaurant_name"],
-                    "new_item": listing.dish.name,
-                    "new_restaurant": rest_name,
-                }
-                new_cart = prev_cart
-                pending_question = conflict
+            # Swiggy-style multi-restaurant cart: allow items from multiple restaurants
+            # (each restaurant is grouped and delivered separately in the cart UI).
+            if body.action == "replace" and prev_cart and prev_cart[0]["restaurant_name"] != rest_name:
+                working_cart: list[CartItemState] = []
+                existing_idx = None
             else:
-                if body.action == "replace" and prev_cart and prev_cart[0]["restaurant_name"] != rest_name:
-                    working_cart: list[CartItemState] = []
-                    existing_idx = None
-                else:
-                    working_cart = prev_cart
+                working_cart = prev_cart
 
                 if existing_idx is not None:
                     new_qty = min(10, working_cart[existing_idx]["quantity"] + qty_delta)
