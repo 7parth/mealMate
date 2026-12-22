@@ -1,6 +1,12 @@
-import { useState } from 'react';
-import { ChevronDown, ChevronUp, ShieldCheck } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ChevronDown, ChevronUp, ShieldCheck, Terminal, Trash2 } from 'lucide-react';
 import type { TurnTrace } from '../../types';
+import {
+  clearActionLogs,
+  getActionLogs,
+  subscribeActionLogs,
+  type ActionLogEntry,
+} from '../../utils/actionLogger';
 
 interface JudgeTraceDrawerProps {
   trace: TurnTrace | null;
@@ -14,8 +20,16 @@ const TIER_BADGE: Record<string, string> = {
 
 export default function JudgeTraceDrawer({ trace }: JudgeTraceDrawerProps) {
   const [open, setOpen] = useState(false);
+  const [tab, setTab] = useState<'trace' | 'logs'>('trace');
+  const [actionLogs, setActionLogs] = useState<ActionLogEntry[]>(() => getActionLogs());
 
-  if (!trace) return null;
+  useEffect(() => {
+    return subscribeActionLogs(() => {
+      setActionLogs(getActionLogs());
+    });
+  }, []);
+
+  if (!trace && actionLogs.length === 0) return null;
 
   return (
     <div className="page-content pt-2">
@@ -28,8 +42,13 @@ export default function JudgeTraceDrawer({ trace }: JudgeTraceDrawerProps) {
         >
           <span className="inline-flex items-center gap-2 font-semibold uppercase tracking-wider text-[11px]">
             <ShieldCheck size={14} className="text-butter" />
-            Judge Trace ({trace.trace_id}) · {trace.path === 'planner' ? 'LLM Planner' : 'Rule / Semantic Path'}
-            {trace.tool_calls.map((tc, i) => (
+            {trace
+              ? `Judge Trace (${trace.trace_id}) · ${trace.path === 'planner' ? 'LLM Planner' : 'Rule / Semantic Path'}`
+              : 'Action & Chat Logger'}
+            <span className="px-2 py-0.5 rounded-full text-[10px] bg-cream/15 text-cream/90">
+              {actionLogs.length} logs
+            </span>
+            {trace?.tool_calls.map((tc, i) => (
               <span
                 key={`${tc.tool}-${i}`}
                 className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${TIER_BADGE[tc.tier] ?? 'bg-cream/20 text-cream'}`}
@@ -42,7 +61,45 @@ export default function JudgeTraceDrawer({ trace }: JudgeTraceDrawerProps) {
         </button>
 
         {open && (
-          <div className="px-4 pb-3 pt-1 border-t border-cream/10 grid grid-cols-1 md:grid-cols-2 gap-2.5 text-[11px]">
+          <div className="px-4 pb-3 pt-2 border-t border-cream/10 flex flex-col gap-2.5 text-[11px]">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                {trace && (
+                  <button
+                    type="button"
+                    onClick={() => setTab('trace')}
+                    className={`px-2.5 py-1 rounded-full text-[10px] font-semibold uppercase tracking-wider ${
+                      tab === 'trace' ? 'bg-butter text-charcoal' : 'bg-cream/10 text-cream/80'
+                    }`}
+                  >
+                    Turn Trace
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setTab('logs')}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-semibold uppercase tracking-wider ${
+                    tab === 'logs' || !trace ? 'bg-butter text-charcoal' : 'bg-cream/10 text-cream/80'
+                  }`}
+                >
+                  <Terminal size={11} />
+                  Action Logs ({actionLogs.length})
+                </button>
+              </div>
+              {(tab === 'logs' || !trace) && actionLogs.length > 0 && (
+                <button
+                  type="button"
+                  onClick={clearActionLogs}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-cream/10 hover:bg-cream/20 text-[10px] text-cream/80"
+                >
+                  <Trash2 size={11} />
+                  Clear
+                </button>
+              )}
+            </div>
+
+            {tab === 'trace' && trace ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
             <div>
               <span className="text-cream/60 uppercase tracking-wider">Heard Text:</span>{' '}
               <span className="text-cream font-medium">“{trace.heard_text}”</span>
@@ -90,6 +147,31 @@ export default function JudgeTraceDrawer({ trace }: JudgeTraceDrawerProps) {
                   Confirmation:
                 </span>
                 {JSON.stringify(trace.confirmation)}
+              </div>
+            )}
+              </div>
+            ) : (
+              <div className="max-h-56 overflow-y-auto rounded-xl bg-charcoal/70 border border-cream/10 p-2.5 font-mono text-[11px] flex flex-col gap-1">
+                {actionLogs.length === 0 ? (
+                  <p className="text-cream/60">No actions logged yet.</p>
+                ) : (
+                  [...actionLogs].reverse().map((entry) => (
+                    <div key={entry.id} className="flex items-start gap-2 border-b border-cream/5 pb-1 last:border-0">
+                      <span className="text-cream/45 flex-shrink-0">
+                        {entry.ts.slice(11, 23)}
+                      </span>
+                      <span className="px-1.5 py-0.2 rounded bg-butter/20 text-butter uppercase text-[9px] font-bold flex-shrink-0">
+                        {entry.category}
+                      </span>
+                      <span className="text-cream font-semibold flex-shrink-0">{entry.action}</span>
+                      {entry.data && (
+                        <span className="text-cream/75 break-all">
+                          {JSON.stringify(entry.data)}
+                        </span>
+                      )}
+                    </div>
+                  ))
+                )}
               </div>
             )}
           </div>
