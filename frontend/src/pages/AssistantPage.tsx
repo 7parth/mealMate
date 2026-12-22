@@ -3197,7 +3197,7 @@ export default function AssistantPage() {
                           <span className="font-medium">
                             {c.quantity}× {c.name}
                           </span>
-                          <span className="font-serif font-bold">₹{c.final_price}</span>
+                          <span className="font-sans font-semibold tabular-nums">₹{c.final_price}</span>
                         </div>
                       ))}
                     </div>
@@ -3210,7 +3210,7 @@ export default function AssistantPage() {
                         <span>Taxes &amp; charges</span>
                         <span className="text-right">₹{liveCart.pricing.taxes_and_charges}</span>
                         <span className="font-bold text-charcoal pt-1">To pay</span>
-                        <span className="text-right font-serif font-bold text-base text-charcoal pt-1">
+                        <span className="text-right font-sans font-semibold tabular-nums text-base text-charcoal pt-1">
                           ₹{liveCart.pricing.to_pay}
                         </span>
                       </div>
@@ -3269,14 +3269,14 @@ export default function AssistantPage() {
                               </span>
                             )}
                           </div>
-                          <h3 className="font-serif text-xl font-bold">{item.name}</h3>
+                          <h3 className="font-sans text-lg font-semibold tracking-tight">{item.name}</h3>
                           <p className="text-xs font-sans text-charcoal/70">
                             {item.restaurant_name ?? 'Swiggy Restaurant'}
                             {item.rating ? ` · ★ ${item.rating}` : ''}
                           </p>
                         </div>
                         {item.price !== undefined && (
-                          <p className="font-serif text-2xl font-bold flex-shrink-0">
+                          <p className="font-sans text-xl font-semibold tabular-nums flex-shrink-0">
                             ₹{item.price}
                           </p>
                         )}
@@ -3339,7 +3339,7 @@ export default function AssistantPage() {
                             {t.simulatedTag}
                           </span>
                         </div>
-                        <h3 className="font-serif text-xl font-bold">{item.dish}</h3>
+                        <h3 className="font-sans text-lg font-semibold tracking-tight">{item.dish}</h3>
                         <p className="text-xs font-sans text-charcoal/70">
                           {item.restaurant} · {item.delivery_time_minutes} {t.minUnit} · ★ {item.rating}
                           {typeof item.distance_km === 'number' && (
@@ -3351,7 +3351,7 @@ export default function AssistantPage() {
                       </div>
 
                       <div className="text-right flex-shrink-0">
-                        <p className="font-serif text-2xl font-bold">₹{item.grand_total}</p>
+                        <p className="font-sans text-xl font-semibold tabular-nums">₹{item.grand_total}</p>
                         <button
                           type="button"
                           onClick={() => setExpandedIdx(isExpanded ? null : idx)}
@@ -3491,7 +3491,7 @@ export default function AssistantPage() {
                           +
                         </button>
                       </div>
-                      <span className="font-serif font-bold text-base ml-1">
+                      <span className="font-sans font-semibold tabular-nums text-base ml-1">
                         ₹{c.grand_total_rupees}
                       </span>
                     </div>
@@ -3507,7 +3507,7 @@ export default function AssistantPage() {
               <div className="sticky bottom-3 mt-4 pt-3 border-t border-charcoal/15 bg-cream">
                 <div className="flex items-center justify-between text-sm font-sans mb-2.5">
                   <span className="text-charcoal/75">{t.total}</span>
-                  <span className="font-serif font-bold text-lg">
+                  <span className="font-sans font-semibold tabular-nums text-lg">
                     ₹{cart.reduce((sum, c) => sum + c.grand_total_rupees, 0).toFixed(0)}
                   </span>
                 </div>
@@ -3536,7 +3536,7 @@ export default function AssistantPage() {
               {cart.reduce((sum, c) => sum + c.quantity, 0)} {t.itemsSuffix}
             </span>{' '}
             ·{' '}
-            <span className="font-serif font-bold text-sm">
+            <span className="font-sans font-semibold tabular-nums text-sm">
               ₹{cart.reduce((sum, c) => sum + c.grand_total_rupees, 0).toFixed(0)}
             </span>
           </div>
@@ -3563,7 +3563,7 @@ export default function AssistantPage() {
             <p className="text-[10px] font-sans uppercase tracking-widest text-terracotta font-semibold mb-1">
               {t.simulatedDemoCheckout}
             </p>
-            <h2 className="font-serif text-2xl font-bold mb-3">
+            <h2 className="font-sans text-xl font-semibold tracking-tight mb-3">
               {cart[0]?.restaurant_name}
             </h2>
             <div className="flex flex-col gap-1.5 border-y border-charcoal/15 py-3 mb-3 text-sm font-sans">
@@ -3599,7 +3599,7 @@ export default function AssistantPage() {
                 </div>
               )}
             </div>
-            <div className="flex items-center justify-between font-serif text-lg font-bold mb-2">
+            <div className="flex items-center justify-between font-sans text-base font-semibold tabular-nums mb-2">
               <span>{t.total}</span>
               <span>₹{cart.reduce((sum, c) => sum + c.grand_total_rupees, 0).toFixed(0)}</span>
             </div>

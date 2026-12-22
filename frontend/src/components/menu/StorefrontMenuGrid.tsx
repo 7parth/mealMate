@@ -261,7 +261,7 @@ export default function StorefrontMenuGrid({
                         </span>
                       </div>
                     )}
-                    <h3 className="font-serif text-base font-bold leading-snug line-clamp-1">
+                    <h3 className="font-sans text-[15px] font-semibold tracking-tight leading-snug line-clamp-1">
                       {item.dish}
                     </h3>
                     <p className="text-[11px] font-sans text-charcoal/70 truncate">
@@ -276,7 +276,7 @@ export default function StorefrontMenuGrid({
                   </div>
                   <div className="flex items-center justify-between gap-2 pt-1 border-t border-charcoal/10">
                     <div>
-                      <span className="font-serif font-bold text-base">₹{item.grand_total}</span>
+                      <span className="font-sans font-semibold tabular-nums text-base">₹{item.grand_total}</span>
                       {item.coupon_discount > 0 && (
                         <span className="ml-1.5 text-[10px] font-sans font-semibold text-lettuce">
                           -₹{item.coupon_discount}
@@ -530,7 +530,7 @@ export default function StorefrontMenuGrid({
                     </span>
                   </div>
 
-                  <h3 className="font-serif text-lg font-bold leading-snug">{item.dish}</h3>
+                  <h3 className="font-sans text-[17px] font-semibold tracking-tight leading-snug">{item.dish}</h3>
                   <p className="text-xs font-sans text-charcoal/70 mt-0.5">
                     {item.restaurant} · ★ {item.rating.toFixed(1)} · {item.delivery_time_minutes}{' '}
                     {t.minUnit}
@@ -566,7 +566,7 @@ export default function StorefrontMenuGrid({
                   <div className="flex items-center justify-between gap-2 pt-2 border-t border-charcoal/10">
                     <div>
                       <div className="flex items-baseline gap-1.5">
-                        <span className="font-serif text-xl font-bold">₹{item.grand_total}</span>
+                        <span className="font-sans text-lg font-semibold tabular-nums">₹{item.grand_total}</span>
                         {item.coupon_discount > 0 && (
                           <span className="text-[10px] font-sans font-semibold px-1.5 py-0.5 rounded bg-lettuce/15 text-lettuce">
                             -₹{item.coupon_discount}
@@ -604,7 +604,7 @@ export default function StorefrontMenuGrid({
                           {t.breakdown}
                         </span>
                       </div>
-                      <h4 className="font-serif text-sm font-bold text-charcoal truncate">
+                      <h4 className="font-sans text-sm font-semibold tracking-tight text-charcoal truncate">
                         {item.dish}
                       </h4>
                     </div>
@@ -655,7 +655,7 @@ export default function StorefrontMenuGrid({
                       <span className="text-[10px] font-sans uppercase tracking-wider text-charcoal/60 block leading-none">
                         {t.total}
                       </span>
-                      <span className="font-serif text-lg font-bold text-charcoal leading-tight">
+                      <span className="font-sans text-base font-semibold tabular-nums text-charcoal leading-tight">
                         ₹{item.grand_total}
                       </span>
                     </div>
