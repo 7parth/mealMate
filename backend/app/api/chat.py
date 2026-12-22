@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 import uuid
 from typing import Optional
 
@@ -14,6 +15,7 @@ from app.agent.graph import default_state, run_turn
 from app.agent.state import ConversationState
 from app.db.models import ConversationSession, SessionStatus
 from app.db.session import get_db
+from app.logging_utils import log_action
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 
@@ -134,6 +136,16 @@ def chat_turn(
         )
 
     # Run one conversation turn — pass coords in memory only for distance ranking
+    t0 = time.perf_counter()
+    log_action(
+        "chat",
+        "turn_start",
+        session_id=sid,
+        lang=state.get("language", "en-IN"),
+        mode=state.get("mode", "food_order"),
+        message=body.message,
+        skip_asr_correction=body.skip_asr_correction,
+    )
     coords = (body.lat, body.lng) if body.lat is not None and body.lng is not None else None
     updated_state = run_turn(
         state,
@@ -143,6 +155,21 @@ def chat_turn(
         alternatives=body.alternatives,
         alt_confidences=body.alt_confidences,
         skip_asr_correction=body.skip_asr_correction,
+    )
+    duration_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+    trace = updated_state.get("turn_trace") or {}
+    log_action(
+        "chat",
+        "turn_done",
+        session_id=sid,
+        trace_id=trace.get("trace_id"),
+        path=trace.get("path"),
+        intent=trace.get("routed_intent"),
+        plan=(trace.get("plan") or {}).get("tool") if isinstance(trace.get("plan"), dict) else None,
+        cart_count=len(updated_state.get("cart", [])),
+        pending_confirmation=bool(updated_state.get("pending_confirmation")),
+        order_placed=bool(updated_state.get("order_placed")),
+        duration_ms=duration_ms,
     )
 
     # Persist updated state (no coordinates stored)
