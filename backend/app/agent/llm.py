@@ -924,9 +924,10 @@ def _llm_extract(text: str, context: ConversationContext, provider_override: Opt
             raw = llm.invoke(lc).content
 
         elif provider == "gemini":
+            import os
             from langchain_google_genai import ChatGoogleGenerativeAI
             from langchain_core.messages import HumanMessage, SystemMessage, AIMessage
-            llm = ChatGoogleGenerativeAI(model="gemini-1.5-flash", temperature=0, google_api_key=settings.gemini_api_key)
+            llm = ChatGoogleGenerativeAI(model=os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"), temperature=0, google_api_key=settings.gemini_api_key)
             lc = [SystemMessage(content=m["content"]) if m["role"] == "system"
                   else HumanMessage(content=m["content"]) if m["role"] == "user"
                   else AIMessage(content=m["content"]) for m in messages]
