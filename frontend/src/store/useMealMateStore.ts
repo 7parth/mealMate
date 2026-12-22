@@ -43,6 +43,7 @@ interface PrefsState {
   spiceLevel: string | null;
   favoriteCuisines: string[];
   speechRate: number;
+  asrMode: 'browser' | 'local_whisper';
   showActionFlow: boolean;
   liveMcpMode: boolean;
   selectedAddressId: string;
@@ -59,6 +60,7 @@ interface PrefsState {
   setSpiceLevel: (spice: string | null) => void;
   toggleFavoriteCuisine: (cuisine: string) => void;
   setSpeechRate: (rate: number) => void;
+  setAsrMode: (mode: 'browser' | 'local_whisper') => void;
   toggleShowActionFlow: () => void;
   setLiveMcpMode: (enabled: boolean) => void;
   setSelectedAddressId: (addressId: string) => void;
@@ -116,6 +118,7 @@ export const usePrefsStore = create<PrefsState>()(
       spiceLevel: null,
       favoriteCuisines: [],
       speechRate: 1.0,
+      asrMode: 'browser',
       showActionFlow: true,
       liveMcpMode: false,
       selectedAddressId: '',
@@ -166,6 +169,7 @@ export const usePrefsStore = create<PrefsState>()(
           };
         }),
       setSpeechRate: (speechRate) => set({ speechRate }),
+      setAsrMode: (asrMode) => set({ asrMode }),
       toggleShowActionFlow: () => set((s) => ({ showActionFlow: !s.showActionFlow })),
       setLiveMcpMode: (liveMcpMode) => set({ liveMcpMode }),
       setSelectedAddressId: (selectedAddressId) => set({ selectedAddressId }),
