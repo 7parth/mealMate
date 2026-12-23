@@ -68,7 +68,7 @@ export default function DabbaSquadPanel({
                 setCode('');
               }
             }}
-            className="flex items-center gap-1.5 flex-1 min-w-[180px]"
+            className="flex items-center gap-1.5 flex-1 min-w-0 w-full sm:w-auto sm:min-w-[180px]"
           >
             <input
               type="text"

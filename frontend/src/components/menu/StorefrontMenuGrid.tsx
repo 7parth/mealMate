@@ -238,7 +238,7 @@ export default function StorefrontMenuGrid({
                 <div
                   key={`picked-${item.listing_id}`}
                   data-agent-target={cardTarget}
-                  className={`snap-start min-w-[242px] max-w-[260px] flex-shrink-0 bg-cream text-charcoal rounded-2xl p-3.5 shadow-md flex flex-col justify-between gap-2.5 transition-all ${
+                  className={`snap-start min-w-[min(242px,82vw)] max-w-[260px] flex-shrink-0 bg-cream text-charcoal rounded-2xl p-3.5 shadow-md flex flex-col justify-between gap-2.5 transition-all ${
                     isTargeted ? 'ring-4 ring-butter scale-[1.02]' : ''
                   }`}
                 >
@@ -304,7 +304,7 @@ export default function StorefrontMenuGrid({
             </span>
           </div>
 
-          <div className="relative flex-1 min-w-[200px] max-w-xs">
+          <div className="relative flex-1 min-w-0 w-full sm:w-auto sm:min-w-[200px] sm:max-w-xs">
             <Search
               size={14}
               className="absolute left-3.5 top-1/2 -translate-y-1/2 text-cream/55 pointer-events-none"
@@ -371,7 +371,7 @@ export default function StorefrontMenuGrid({
             {t.noOnionGarlic}
           </button>
 
-          <span className="h-4 w-px bg-cream/20 mx-0.5" aria-hidden="true" />
+          <span className="hidden sm:inline-block h-4 w-px bg-cream/20 mx-0.5" aria-hidden="true" />
 
           {[
             { value: null, label: t.menuStore.allBudgets, target: 'filter-budget-all' },

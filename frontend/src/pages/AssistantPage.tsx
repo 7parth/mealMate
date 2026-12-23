@@ -2479,11 +2479,11 @@ export default function AssistantPage() {
       : 'bg-cream/15 text-cream border border-cream/35 hover:bg-cream/25';
 
   return (
-    <div className="min-h-screen bg-terracotta text-cream flex flex-col">
+    <div className="min-h-[100dvh] bg-terracotta text-cream flex flex-col">
       {/* ── Header ─────────────────────────────────────────────────────────── */}
       <header className="border-b border-cream/15">
         <div className="page-content flex flex-wrap items-center justify-between gap-3 py-3.5">
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3 min-w-0">
             <a
               href="/"
               onClick={(e) => {
@@ -2516,7 +2516,7 @@ export default function AssistantPage() {
             />
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             {/* Language switcher */}
             <div
               data-tour="language"
@@ -2650,7 +2650,7 @@ export default function AssistantPage() {
       <JudgeTraceDrawer trace={latestTrace} />
 
       {/* ── Main Storefront-First Workspace ─────────────────────────────────── */}
-      <main className="flex-1 page-content py-6 sm:py-8 pb-28 lg:pb-16 grid lg:grid-cols-12 gap-8 items-start">
+      <main className="flex-1 page-content py-6 sm:py-8 pb-36 md:pb-28 lg:pb-16 grid lg:grid-cols-12 gap-8 items-start">
         <div
           className={`flex flex-col gap-5 ${
             mode === 'food_order' && !liveMcpMode ? 'lg:col-span-8' : 'lg:col-span-12'
@@ -4050,7 +4050,7 @@ export default function AssistantPage() {
 
       {/* Mobile sticky bottom checkout bar (always reachable on 390px viewports) */}
       {!liveMcpMode && (
-        <div className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-chocolate/95 backdrop-blur-md border-t border-cream/20 px-4 py-2.5 flex items-center justify-between gap-3">
+        <div className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-chocolate/95 backdrop-blur-md border-t border-cream/20 px-4 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] flex items-center justify-between gap-3">
           <div className="text-xs font-sans text-cream">
             <span className="font-semibold">
               {cart.reduce((sum, c) => sum + c.quantity, 0)} {t.itemsSuffix}
@@ -4079,7 +4079,7 @@ export default function AssistantPage() {
           aria-label={t.confirmBtn}
           className="fixed inset-0 z-50 bg-charcoal/70 backdrop-blur-sm flex items-center justify-center p-4"
         >
-          <div className="bg-cream text-charcoal rounded-2xl p-6 max-w-md w-full shadow-2xl border-2 border-butter">
+          <div className="bg-cream text-charcoal rounded-2xl p-5 sm:p-6 max-w-md w-full max-h-[90dvh] overflow-y-auto shadow-2xl border-2 border-butter">
             <p className="text-[10px] font-sans uppercase tracking-widest text-terracotta font-semibold mb-1">
               {t.simulatedDemoCheckout}
             </p>
@@ -4189,7 +4189,7 @@ export default function AssistantPage() {
       {identityToast && (
         <div
           role="status"
-          className="fixed bottom-5 right-5 z-50 bg-charcoal text-cream text-xs font-sans px-4 py-3 rounded-xl shadow-xl border border-butter/40"
+          className="fixed bottom-20 md:bottom-5 left-4 right-4 sm:left-auto sm:right-5 z-50 bg-charcoal text-cream text-xs font-sans px-4 py-3 rounded-xl shadow-xl border border-butter/40"
         >
           {identityToast}
         </div>

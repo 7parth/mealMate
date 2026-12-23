@@ -181,7 +181,7 @@ export default function LandingPage() {
         <div className="pinned-stage bg-terracotta">
           <div className="page-content h-full relative flex flex-col md:flex-row items-center justify-between pt-24 pb-12 gap-8">
             {/* ── LEFT COPY STAGE (38-44% width, safely inside viewport) ── */}
-            <div className="relative w-full md:w-[42%] min-h-[340px] md:h-[460px] flex items-center z-10 pl-2 sm:pl-4 md:pl-[3vw]">
+            <div className="relative w-full md:w-[42%] min-h-0 md:min-h-[340px] md:h-[460px] flex items-center z-10 pl-0 sm:pl-4 md:pl-[3vw]">
               {/* 01. THE ASK */}
               <div className="hero-copy w-full">
                 <p className="text-xs font-sans uppercase tracking-[0.22em] text-cream/70 mb-5">
@@ -190,7 +190,7 @@ export default function LandingPage() {
                 <h1
                   className="font-serif font-bold uppercase text-cream mb-6"
                   style={{
-                    fontSize: 'clamp(44px, 5.4vw, 92px)',
+                    fontSize: 'clamp(36px, 5.4vw, 92px)',
                     lineHeight: 0.94,
                     maxWidth: '640px',
                   }}

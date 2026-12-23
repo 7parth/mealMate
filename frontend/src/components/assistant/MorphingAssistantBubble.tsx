@@ -123,7 +123,7 @@ export default function MorphingAssistantBubble({
         >
           <div
             ref={modalRef}
-            className="w-full max-w-xl overflow-hidden rounded-3xl bg-gradient-to-b from-chocolate via-terracotta/95 to-chocolate text-cream border border-cream/25 shadow-[0_28px_80px_rgba(20,12,8,0.6)] p-5 sm:p-6 flex flex-col gap-4"
+            className="w-full max-w-xl max-h-[92dvh] overflow-y-auto rounded-3xl bg-gradient-to-b from-chocolate via-terracotta/95 to-chocolate text-cream border border-cream/25 shadow-[0_28px_80px_rgba(20,12,8,0.6)] p-4 sm:p-6 flex flex-col gap-4"
           >
             {/* Minimal Header: Title + Flow Toggle + Settings Gear + Dock */}
             <div className="flex items-center justify-between gap-2 pb-2 border-b border-cream/15">
@@ -194,13 +194,13 @@ export default function MorphingAssistantBubble({
       {!expanded && (
         <div
           ref={dockRef}
-          className="fixed bottom-16 md:bottom-6 right-4 sm:right-6 z-[55] flex flex-col items-end gap-2.5 max-w-[calc(100vw-2rem)]"
+          className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:bottom-6 right-3 sm:right-6 z-[55] flex flex-col items-end gap-2.5 max-w-[calc(100vw-1.5rem)]"
         >
           {showCornerPopup && (
             <div
               role="status"
               aria-live="polite"
-              className="bg-charcoal/95 text-cream border border-butter/60 rounded-2xl px-4 py-3 shadow-2xl backdrop-blur-md flex flex-col gap-2 min-w-[260px] max-w-xs"
+              className="bg-charcoal/95 text-cream border border-butter/60 rounded-2xl px-4 py-3 shadow-2xl backdrop-blur-md flex flex-col gap-2 min-w-0 w-[min(20rem,calc(100vw-1.5rem))]"
             >
               <div className="flex items-center justify-between gap-2 text-[10px] font-sans uppercase tracking-wider text-butter font-semibold">
                 <span className="inline-flex items-center gap-1.5">

@@ -23,7 +23,7 @@ export default function DabbaModeToggle({
   const dabbaDisabled = liveMcpMode && !dabbaLiveMcpSupported;
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex flex-wrap items-center gap-2">
       <div className="flex items-center bg-cream/10 rounded-full p-1 text-xs font-sans">
         <button
           type="button"

@@ -54,8 +54,14 @@
 }
 
 .page-content {
-  width: min(100% - 48px, 1440px);
+  width: min(100% - 32px, 1440px);
   margin-inline: auto;
+}
+
+@media (min-width: 640px) {
+  .page-content {
+    width: min(100% - 48px, 1440px);
+  }
 }
 
 .scroll-sequence {
@@ -67,6 +73,7 @@
   position: relative;
   width: 100%;
   height: 100vh;
+  height: 100dvh;
   min-height: 680px;
   overflow: hidden;
 }
@@ -134,17 +141,18 @@
   .pinned-stage {
     height: auto;
     min-height: 100vh;
+    min-height: 100dvh;
     overflow: visible;
   }
 
   .burger-stage {
     width: 100%;
-    height: 360px;
+    height: min(360px, 85vw);
   }
 
   .burger-composition {
-    width: 300px;
-    height: 320px;
+    width: min(300px, 100%);
+    height: min(320px, 80vw);
   }
 }
 
